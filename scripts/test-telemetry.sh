@@ -335,6 +335,12 @@ make_tool_boundary_fixture() {
         pattern_event($time; "Glob"; "claude-glob-embedded-organization-id-pattern"; "xorganization_idz"),
         pattern_event($time; "Grep"; "claude-grep-class-slash-pattern"; "^[/]Users/alice/private"),
         pattern_event($time; "Glob"; "claude-glob-escaped-slash-pattern"; "^\\/Users/alice/private"),
+        pattern_event($time; "Grep"; "claude-grep-operator-path-pattern"; "^[.-0]Users[.-0]alice[.-0]private"),
+        pattern_event($time; "Glob"; "claude-glob-operator-account-pattern"; "account[_]id.*alice"),
+        pattern_event($time; "Grep"; "claude-grep-operator-email-pattern"; "alice[?-A]example[.]invalid"),
+        pattern_event($time; "Glob"; "claude-glob-operator-secret-pattern"; "se[c]ret.*hunter2"),
+        pattern_event($time; "Grep"; "claude-grep-operator-entropy-pattern"; "A9b8C7d6E5f4()G3h2I1j0K9l8()M7n6O5p4"),
+        pattern_event($time; "Glob"; "claude-glob-operator-dot-pattern"; "render.dashboard"),
         pattern_event($time; "Grep"; "claude-grep-safe-pattern"; "^render_[a-z]+$"),
         pattern_event($time; "Glob"; "claude-glob-safe-code-pattern"; "render_dashboard")
       ]
@@ -594,7 +600,13 @@ assert_normalized_logs() {
         {session: "claude-glob-embedded-organization-id-pattern", expected: "[REDACTED]"},
         {session: "claude-grep-class-slash-pattern", expected: "[REDACTED]"},
         {session: "claude-glob-escaped-slash-pattern", expected: "[REDACTED]"},
-        {session: "claude-grep-safe-pattern", expected: "^render_[a-z]+$"},
+        {session: "claude-grep-operator-path-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-operator-account-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-operator-email-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-operator-secret-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-operator-entropy-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-operator-dot-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-safe-pattern", expected: "[REDACTED]"},
         {session: "claude-glob-safe-code-pattern", expected: "render_dashboard"}
       ] as $expected
     | all($expected[];
@@ -609,7 +621,7 @@ assert_normalized_logs() {
     jq -c '[
       .data.result[].values[]?[1]
       | fromjson
-      | select((.session_id // "") | test("^claude-(grep|glob)-(anchored|account|user-account|organization|json|embedded|class-slash|escaped-slash|safe)"))
+      | select((.session_id // "") | test("^claude-(grep|glob)-(anchored|account|user-account|organization|json|embedded|class-slash|escaped-slash|operator|safe)"))
       | {session_id, search_pattern}
     ]' "$result_file" >&2
     return 1
