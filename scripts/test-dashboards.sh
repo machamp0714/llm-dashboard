@@ -51,14 +51,20 @@ def data_panels(dashboard)
   Array(dashboard["panels"]).reject { |panel| %w[row text].include?(panel["type"]) }
 end
 
-def has_fixed_color?(panel, color)
+def has_fixed_color?(panel, matcher, color)
   Array(panel.dig("fieldConfig", "overrides")).any? do |override|
+    next false unless override.dig("matcher", "id") == "byRegexp" && override.dig("matcher", "options") == matcher
+
     Array(override["properties"]).any? do |property|
       property["id"] == "color" &&
         property.dig("value", "mode") == "fixed" &&
         property.dig("value", "fixedColor") == color
     end
   end
+end
+
+def forbidden_amount_text?(text)
+  text.match?(/cost|usd|価格|費用/i)
 end
 
 def has_agent_rename?(panel, source, replacement)
@@ -93,6 +99,10 @@ def has_session_percentiles?(panel)
 end
 
 assert_contract(File.file?(overview_path), "Agent Comparison overview がありません: #{overview_path}")
+
+%w[failed_cost_total usage_USD_sum].each do |fixture|
+  assert_contract(forbidden_amount_text?(fixture), "underscore区切りの金額語を検出できません: #{fixture}")
+end
 
 dashboard_files = Dir.glob(File.join(dashboard_root, "**", "*.json")).sort
 assert_contract(!dashboard_files.empty?, "dashboard JSON がありません")
@@ -182,13 +192,13 @@ comparison_dashboards.each do |path, dashboard|
   walk(dashboard) do |value|
     next unless value.is_a?(Hash)
 
-    %w[title expr query].each do |key|
+    %w[title description expr query].each do |key|
       text = value[key]
       searchable_text << text if text.is_a?(String)
     end
   end
-  forbidden = searchable_text.grep(/\b(?:usd|cost)\b|コスト|価格|費用/i)
-  assert_contract(forbidden.empty?, "Agent Comparisonに金額query/titleがあります: #{path}")
+  forbidden = searchable_text.select { |text| forbidden_amount_text?(text) }
+  assert_contract(forbidden.empty?, "Agent Comparisonに金額query/title/descriptionがあります: #{path}")
 
   loki_queries = []
   variables.each do |variable|
@@ -261,8 +271,8 @@ overview_data_panels.each do |panel|
     assert_contract(has_agent_value_mapping?(panel, "claude_code", "Claude Code", claude_color), "Claudeのtable laneが統一されていません: #{panel['title']}")
     assert_contract(has_agent_value_mapping?(panel, "codex", "Codex", codex_color), "Codexのtable laneが統一されていません: #{panel['title']}")
   else
-    assert_contract(has_fixed_color?(panel, claude_color), "Claude色が固定されていません: #{panel['title']}")
-    assert_contract(has_fixed_color?(panel, codex_color), "Codex色が固定されていません: #{panel['title']}")
+    assert_contract(has_fixed_color?(panel, "^Claude Code", claude_color), "Claudeの表示名/color matcherが統一されていません: #{panel['title']}")
+    assert_contract(has_fixed_color?(panel, "^Codex", codex_color), "Codexの表示名/color matcherが統一されていません: #{panel['title']}")
     assert_contract(has_agent_rename?(panel, "claude_code", "Claude Code"), "Claude legend名が統一されていません: #{panel['title']}")
     assert_contract(has_agent_rename?(panel, "codex", "Codex"), "Codex legend名が統一されていません: #{panel['title']}")
   end
@@ -278,9 +288,23 @@ end
 
 all_panel_expressions = overview_data_panels.flat_map { |panel| panel_expressions(panel) }
 
+observed_session_panel = overview_data_panels.find { |panel| panel["title"] == "観測セッション" }
+observed_session_query = panel_expressions(observed_session_panel || {}).join("\n")
+assert_contract(observed_session_panel, "観測セッションpanelがありません")
+assert_contract(observed_session_panel["description"].to_s.include?("期間内に観測されたsession"), "観測セッションの定義がdescriptionにありません")
 assert_contract(
-  all_panel_expressions.any? { |query| query.include?('event_kind="session_start"') && query.include?("session_id") && query.include?("count by (agent)") },
-  "session_idをdistinct集計するpanelがありません"
+  observed_session_query.include?("session_id") && observed_session_query.include?("count by (agent)") &&
+    observed_session_query.include?("sum by (agent, session_id)") && !observed_session_query.include?("event_kind="),
+  "全正規化eventの非空session_idをdistinct集計していません"
+)
+
+client_panel = overview_data_panels.find { |panel| panel["title"] == "観測セッションのclient構成" }
+client_query = panel_expressions(client_panel || {}).join("\n")
+assert_contract(client_panel, "観測セッションのclient構成panelがありません")
+assert_contract(
+  client_query.include?("count by (agent, client)") && client_query.include?("sum by (agent, client, session_id)") &&
+    !client_query.include?("event_kind="),
+  "client構成が観測sessionをdistinct集計していません"
 )
 assert_contract(
   all_panel_expressions.any? { |query| query.include?('event_kind="token_usage"') && query.include?('usage_scope="model_response"') && query.include?("event_id") && query.include?("count_over_time") && query.include?("count by (agent)") },
@@ -299,8 +323,12 @@ assert_contract(
   "tool activityをevent_id単位で重複排除するpanelがありません"
 )
 assert_contract(
-  all_panel_expressions.any? { |query| query.include?('success="false"') && query.include?('success=~"true|false"') && query.include?("count by (agent)") && query.include?("/") },
-  "successが存在するeventだけを分母にする失敗率panelがありません"
+  all_panel_expressions.any? do |query|
+    query.include?('success="false"') && query.include?('success=~"true|false"') &&
+      query.include?("count by (agent)") && query.include?("/") && query.match?(/or\s+on\s*\(agent\)/) &&
+      query.match?(/success=~"true\|false"[\s\S]*\*\s*0/)
+  end,
+  "successが存在するeventだけを分母にし、trueのみを0%にする失敗率panelがありません"
 )
 assert_contract(
   overview_data_panels.count { |panel| panel_expressions(panel).any? { |query| query.include?("session_id") } && has_session_percentiles?(panel) } >= 2,

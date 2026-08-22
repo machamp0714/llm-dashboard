@@ -89,10 +89,47 @@ processors:
       - context: log
         statements:
           - set(cache["safe"], ParseJSON("{}"))
+          - set(cache["success_input"], attributes["success"]) where attributes["success"] != nil
+          - set(cache["is_error_input"], attributes["is_error"]) where attributes["is_error"] != nil
+          - set(cache["duration_input"], attributes["duration_ms"]) where attributes["duration_ms"] != nil
+          - set(cache["duration_input"], attributes["latency_ms"]) where cache["duration_input"] == nil and attributes["latency_ms"] != nil
+          - set(cache["duration_input"], attributes["elapsed_ms"]) where cache["duration_input"] == nil and attributes["elapsed_ms"] != nil
+          - set(cache["duration_input"], attributes["duration.ms"]) where cache["duration_input"] == nil and attributes["duration.ms"] != nil
+          - set(cache["duration_input"], attributes["gen_ai.operation.duration_ms"]) where cache["duration_input"] == nil and attributes["gen_ai.operation.duration_ms"] != nil
+          - set(cache["duration_input"], attributes["gen_ai.client.operation.duration_ms"]) where cache["duration_input"] == nil and attributes["gen_ai.client.operation.duration_ms"] != nil
+          - set(cache["duration_input"], resource.attributes["duration_ms"]) where cache["duration_input"] == nil and resource.attributes["duration_ms"] != nil
+          - set(cache["duration_input"], resource.attributes["latency_ms"]) where cache["duration_input"] == nil and resource.attributes["latency_ms"] != nil
+          - set(cache["duration_input"], resource.attributes["elapsed_ms"]) where cache["duration_input"] == nil and resource.attributes["elapsed_ms"] != nil
+          - set(cache["model_input"], attributes["model"]) where attributes["model"] != nil
+          - set(cache["model_input"], attributes["model_name"]) where cache["model_input"] == nil and attributes["model_name"] != nil
+          - set(cache["model_input"], attributes["gen_ai.request.model"]) where cache["model_input"] == nil and attributes["gen_ai.request.model"] != nil
+          - set(cache["model_input"], attributes["gen_ai.response.model"]) where cache["model_input"] == nil and attributes["gen_ai.response.model"] != nil
+          - set(cache["model_input"], resource.attributes["model"]) where cache["model_input"] == nil and resource.attributes["model"] != nil
+          - set(cache["model_input"], resource.attributes["model_name"]) where cache["model_input"] == nil and resource.attributes["model_name"] != nil
+          - set(cache["model_input"], resource.attributes["gen_ai.request.model"]) where cache["model_input"] == nil and resource.attributes["gen_ai.request.model"] != nil
+          - set(cache["model_input"], resource.attributes["gen_ai.response.model"]) where cache["model_input"] == nil and resource.attributes["gen_ai.response.model"] != nil
+          - set(cache["originator_input"], attributes["originator"]) where attributes["originator"] != nil
+          - set(cache["originator_input"], resource.attributes["originator"]) where cache["originator_input"] == nil and resource.attributes["originator"] != nil
+          - set(cache["session_source_input"], attributes["session_source"]) where attributes["session_source"] != nil
+          - set(cache["session_source_input"], resource.attributes["session_source"]) where cache["session_source_input"] == nil and resource.attributes["session_source"] != nil
           - delete_key(attributes, "event_kind")
           - delete_key(attributes, "tool_category")
           - delete_key(attributes, "success")
           - set(cache["safe"]["normalization_status"], "complete")
+          - set(cache["safe"]["success"], cache["success_input"]) where IsBool(cache["success_input"])
+          - set(cache["safe"]["success"], true) where cache["success_input"] == nil and IsBool(cache["is_error_input"]) and cache["is_error_input"] == false
+          - set(cache["safe"]["success"], false) where cache["success_input"] == nil and IsBool(cache["is_error_input"]) and cache["is_error_input"] == true
+          - set(cache["safe"]["normalization_status"], "partial") where cache["success_input"] != nil and not IsBool(cache["success_input"])
+          - set(cache["safe"]["normalization_status"], "partial") where cache["success_input"] == nil and cache["is_error_input"] != nil and not IsBool(cache["is_error_input"])
+          - set(cache["safe"]["duration_ms"], cache["duration_input"]) where IsInt(cache["duration_input"]) and cache["duration_input"] >= 0
+          - set(cache["safe"]["duration_ms"], cache["duration_input"]) where IsDouble(cache["duration_input"]) and cache["duration_input"] >= 0 and cache["duration_input"] <= 1.7976931348623157e308
+          - set(cache["safe"]["normalization_status"], "partial") where cache["duration_input"] != nil and cache["safe"]["duration_ms"] == nil
+          - set(cache["safe"]["model"], cache["model_input"]) where IsString(cache["model_input"]) and IsMatch(cache["model_input"], "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$") and not IsMatch(cache["model_input"], "(?i)(^|[._:-])(api[-_]?key|token|secret|password|sk)([._:-]|$)")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["model_input"] != nil and cache["safe"]["model"] == nil
+          - set(cache["safe"]["originator"], cache["originator_input"]) where IsString(cache["originator_input"]) and IsMatch(cache["originator_input"], "^(codex_cli_rs|cli|exec|codex_desktop|desktop|app|vscode|jetbrains|ide)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["originator_input"] != nil and cache["safe"]["originator"] == nil
+          - set(cache["safe"]["session_source"], cache["session_source_input"]) where IsString(cache["session_source_input"]) and IsMatch(cache["session_source_input"], "^(codex_cli_rs|cli|exec|codex_desktop|desktop|app|vscode|jetbrains|ide)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["session_source_input"] != nil and cache["safe"]["session_source"] == nil
           - set(cache["safe"]["source_event"], attributes["event.name"]) where IsString(attributes["event.name"])
           - set(cache["safe"]["source_event"], attributes["event_name"]) where cache["safe"]["source_event"] == nil and IsString(attributes["event_name"])
           - set(cache["safe"]["source_event"], "unknown") where cache["safe"]["source_event"] == nil
@@ -120,6 +157,9 @@ processors:
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_cli_rs|cli|exec)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_cli_rs|cli|exec)$")))
+          - set(cache["client"], "desktop") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_desktop|desktop|app)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_desktop|desktop|app)$")))
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(vscode|jetbrains|ide)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(vscode|jetbrains|ide)$")))
 
           - set(cache["usage_scope"], "model_response") where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(api_request|claude([_-]code)?[.:]api_request)$")
           - set(cache["usage_scope"], "model_response") where cache["agent"] == "codex" and IsMatch(cache["safe"]["source_event"], "^codex([.:]sse_event)?[:.]response[._]completed$")
@@ -267,12 +307,12 @@ processors:
           - set(cache["cwd_root"], Substring(cache["cwd_root"], 0, Len(cache["cwd_root"]) - 1)) where cache["cwd_root"] != nil and Len(cache["cwd_root"]) > 1 and IsMatch(cache["cwd_root"], "/$")
           - set(cache["path_root"], cache["repo_root"]) where cache["repo_root"] != nil
           - set(cache["path_root"], cache["cwd_root"]) where cache["path_root"] == nil and cache["cwd_root"] != nil
-          - set(cache["safe"]["workspace_basis"], "repo") where cache["event_kind"] == "tool_activity" and cache["repo_root"] != nil
-          - set(cache["safe"]["workspace_basis"], "cwd") where cache["event_kind"] == "tool_activity" and cache["repo_root"] == nil and cache["cwd_root"] != nil
+          - set(cache["safe"]["workspace_basis"], "repo") where cache["repo_root"] != nil
+          - set(cache["safe"]["workspace_basis"], "cwd") where cache["repo_root"] == nil and cache["cwd_root"] != nil
           - set(cache["safe"]["workspace_basis"], "unknown") where cache["event_kind"] == "tool_activity" and cache["path_root"] == nil
-          - set(cache["workspace_match"], ExtractPatterns(cache["path_root"], "(?P<workspace>[^/]+)$")) where cache["event_kind"] == "tool_activity" and cache["path_root"] != nil
+          - set(cache["workspace_match"], ExtractPatterns(cache["path_root"], "(?P<workspace>[^/]+)$")) where cache["path_root"] != nil
           - set(cache["safe"]["workspace"], cache["workspace_match"]["workspace"]) where cache["workspace_match"] != nil and IsString(cache["workspace_match"]["workspace"]) and IsMatch(cache["workspace_match"]["workspace"], "^[A-Za-z0-9._-]{1,128}$")
-          - set(cache["safe"]["normalization_status"], "partial") where cache["event_kind"] == "tool_activity" and cache["path_root"] != nil and cache["safe"]["workspace"] == nil
+          - set(cache["safe"]["normalization_status"], "partial") where cache["path_root"] != nil and cache["safe"]["workspace"] == nil
 
           - set(cache["path_input"], attributes["tool.path"]) where (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and IsString(attributes["tool.path"])
           - set(cache["path_input"], attributes["file_path"]) where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and IsString(attributes["file_path"])
@@ -390,6 +430,7 @@ processors:
           - set(attributes["client"], cache["client"])
           - set(attributes["event_kind"], cache["event_kind"]) where cache["event_kind"] != nil
           - set(attributes["tool_category"], cache["tool_category"]) where cache["tool_category"] != nil
+          - set(attributes["success"], cache["safe"]["success"]) where IsBool(cache["safe"]["success"])
           - set(attributes["schema_version"], "1")
           - set(attributes["normalization_complete"], "true")
 
@@ -408,8 +449,7 @@ processors:
         statements:
           - set(severity_text, "")
           - delete_key(attributes, "normalization_complete")
-          - delete_key(attributes, "success")
-          - keep_keys(attributes, ["agent", "client", "event_kind", "tool_category", "schema_version"])
+          - keep_keys(attributes, ["agent", "client", "event_kind", "tool_category", "success", "schema_version"])
       - context: scope
         statements:
           - set(name, "")

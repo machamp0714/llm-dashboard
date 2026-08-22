@@ -230,6 +230,118 @@
             {
               "timeUnixNano": "__TIME_UNIX_NANO__",
               "severityText": "INFO",
+              "body": {"stringValue": "comparison session started"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.conversation_starts"}},
+                {"key": "event.id", "value": {"stringValue": "codex-dashboard-session-start-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-dashboard-session"}},
+                {"key": "success", "value": {"boolValue": true}},
+                {"key": "duration_ms", "value": {"intValue": "7"}},
+                {"key": "model", "value": {"stringValue": "gpt-5.6-sol"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "comparison response completed"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "codex-dashboard-token-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-dashboard-session"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "cached_token_count", "value": {"intValue": "60"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "20"}},
+                {"key": "output_token_count", "value": {"intValue": "30"}},
+                {"key": "reasoning_token_count", "value": {"intValue": "5"}},
+                {"key": "total_token_count", "value": {"intValue": "130"}},
+                {"key": "success", "value": {"boolValue": true}},
+                {"key": "duration_ms", "value": {"intValue": "150"}},
+                {"key": "model_name", "value": {"stringValue": "gpt-5.6-sol"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "comparison patch completed"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "event.id", "value": {"stringValue": "codex-dashboard-tool-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-dashboard-session"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "tool.patch", "value": {"stringValue": "*** Begin Patch\n*** Update File: src/main.ts\n*** End Patch"}},
+                {"key": "is_error", "value": {"boolValue": false}},
+                {"key": "elapsed_ms", "value": {"intValue": "30"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "gpt-5.6-sol"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "desktop response failed"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "codex-dashboard-desktop-failure-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-dashboard-desktop-failure"}},
+                {"key": "input_token_count", "value": {"intValue": "50"}},
+                {"key": "cached_token_count", "value": {"intValue": "20"}},
+                {"key": "output_token_count", "value": {"intValue": "10"}},
+                {"key": "success", "value": {"boolValue": false}},
+                {"key": "elapsed_ms", "value": {"doubleValue": 90.25}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "gpt-5.6-terra"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_desktop"}},
+                {"key": "session_source", "value": {"stringValue": "desktop"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "ide event without success"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.turn.token_usage"}},
+                {"key": "event.id", "value": {"stringValue": "codex-dashboard-ide-missing-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-dashboard-ide-missing"}},
+                {"key": "input_token_count", "value": {"intValue": "20"}},
+                {"key": "cached_token_count", "value": {"intValue": "5"}},
+                {"key": "output_token_count", "value": {"intValue": "4"}},
+                {"key": "model", "value": {"stringValue": "gpt-5.6-sol"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "vscode"}},
+                {"key": "session_source", "value": {"stringValue": "ide"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "invalid explicit schema fields"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "codex-schema-invalid-event"}},
+                {"key": "session.id", "value": {"stringValue": "codex-schema-invalid"}},
+                {"key": "input_token_count", "value": {"intValue": "2"}},
+                {"key": "cached_token_count", "value": {"intValue": "1"}},
+                {"key": "output_token_count", "value": {"intValue": "1"}},
+                {"key": "success", "value": {"stringValue": "true"}},
+                {"key": "duration_ms", "value": {"intValue": "-1"}},
+                {"key": "duration", "value": {"intValue": "99"}},
+                {"key": "model", "value": {"stringValue": "api-key"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "unknown-client"}},
+                {"key": "session_source", "value": {"stringValue": "fixture-user@example.invalid"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
               "body": {"stringValue": "PROMPT_SHOULD_NOT_SURVIVE"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "codex.user_prompt"}}

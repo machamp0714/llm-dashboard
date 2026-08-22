@@ -130,8 +130,8 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "ユニークセッション",
-      "description": "集計単位: 表示interval内のagent別session_id。session_idの重複を一度にまとめます。session_id欠損は数えず、0へ補完しません。",
+      "title": "観測セッション",
+      "description": "集計単位: 期間内に観測されたsession。全正規化eventの非空session_idをagentごとに一度だけ数えて重複を除外します。session_id欠損は0へ補完しません。",
       "gridPos": {"h": 8, "w": 8, "x": 0, "y": 5},
       "datasource": {"type": "loki", "uid": "loki"},
       "targets": [
@@ -139,14 +139,14 @@
           "refId": "A",
           "queryType": "range",
           "legendFormat": "{{agent}}",
-          "expr": "count by (agent) (sum by (agent, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"session_start\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
+          "expr": "count by (agent) (sum by (agent, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
         }
       ],
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -173,8 +173,8 @@
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -186,8 +186,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "client構成",
-      "description": "集計単位: 表示interval内のagent/client別session_id。session_id重複を除外します。clientまたはsession_id欠損は推測せず、0へ補完しません。",
+      "title": "観測セッションのclient構成",
+      "description": "集計単位: 期間内に観測されたsession。全正規化eventの非空session_idをagent/clientごとに一度だけ数えて重複を除外します。clientまたはsession_id欠損は推測せず、0へ補完しません。",
       "gridPos": {"h": 8, "w": 8, "x": 16, "y": 5},
       "datasource": {"type": "loki", "uid": "loki"},
       "targets": [
@@ -195,14 +195,14 @@
           "refId": "A",
           "queryType": "range",
           "legendFormat": "{{agent}} · {{client}}",
-          "expr": "count by (agent, client) (sum by (agent, client, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"session_start\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
+          "expr": "count by (agent, client) (sum by (agent, client, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
         }
       ],
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 45, "showPoints": "never", "stacking": {"mode": "normal", "group": "A"}}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -237,8 +237,8 @@
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -265,8 +265,8 @@
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -293,8 +293,8 @@
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "thresholds": {"mode": "absolute", "steps": [{"color": "#8A94A6", "value": null}, {"color": "#3FAF8F", "value": 1}]}, "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -358,8 +358,8 @@
       "fieldConfig": {
         "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 35, "showPoints": "never", "stacking": {"mode": "normal", "group": "A"}}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
@@ -372,7 +372,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "失敗率",
-      "description": "集計単位: 表示interval内でsuccessが存在するevent。false eventと分母をevent_id別seriesとして一度ずつ数え、再送重複を除外します。success欠損は分母へ含めず0扱いしません。",
+      "description": "集計単位: 表示interval内でsuccessが存在するevent。false eventと分母をevent_id別seriesとして一度ずつ数え、再送重複を除外します。success=trueのみのagentは0%、success自体の欠損agentはN/Aとします。",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 31},
       "datasource": {"type": "loki", "uid": "loki"},
       "targets": [
@@ -380,14 +380,14 @@
           "refId": "A",
           "queryType": "range",
           "legendFormat": "{{agent}}",
-          "expr": "100 * count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval]))) / count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))"
+          "expr": "(100 * count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval]))) / count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))) or on (agent) (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval]))) * 0)"
         }
       ],
       "fieldConfig": {
         "defaults": {"unit": "percent", "noValue": "N/A", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "#8A94A6", "value": null}, {"color": "#E05D5D", "value": 5}]}, "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 5, "showPoints": "never", "thresholdsStyle": {"mode": "line"}}},
         "overrides": [
-          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+          {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
         ]
       },
       "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},

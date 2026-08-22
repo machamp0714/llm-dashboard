@@ -454,20 +454,22 @@ add_fixture_event_ids() {
     | .resourceLogs[].scopeLogs[].logRecords |= (
       to_entries
       | map(
-          .value.attributes += [
-            {
-              "key": "event.id",
-              "value": {"stringValue": ("codex-fixture-event-" + (.key | tostring))}
-            },
-            {
-              "key": "tool_category",
-              "value": {"stringValue": "RAW_LOG_TOOL_CATEGORY_SHOULD_NOT_SURVIVE"}
-            },
-            {
-              "key": "success",
-              "value": {"stringValue": "RAW_LOG_SUCCESS_SHOULD_NOT_SURVIVE"}
-            }
-          ]
+          (if .key == 0 and (any(.value.attributes[]; .key == "success" or .key == "is_error") | not) then [
+              {
+                "key": "success",
+                "value": {"stringValue": "RAW_LOG_SUCCESS_SHOULD_NOT_SURVIVE"}
+              }
+            ] else [] end) as $raw_success_canary
+          | .value.attributes += ([
+              {
+                "key": "event.id",
+                "value": {"stringValue": ("codex-fixture-event-" + (.key | tostring))}
+              },
+              {
+                "key": "tool_category",
+                "value": {"stringValue": "RAW_LOG_TOOL_CATEGORY_SHOULD_NOT_SURVIVE"}
+              }
+            ] + $raw_success_canary)
           | .value
         )
     )
@@ -856,7 +858,7 @@ assert_normalized_logs() {
   local allowed_keys
   local allowed_label_keys
   allowed_keys='[
-    "event_id", "source_event", "normalization_status", "session_id", "turn_id",
+    "event_id", "source_event", "normalization_status", "session_id", "turn_id", "success",
     "event_timestamp", "model", "workspace", "workspace_basis", "originator",
     "session_source", "duration_ms", "app_version", "approval_policy", "sandbox_policy",
     "usage_scope", "input_tokens", "cached_input_tokens", "cache_write_input_tokens",
@@ -960,6 +962,105 @@ assert_normalized_logs() {
   ' "$result_file" >/dev/null; then
     echo 'NG: Loki stream labelのkeyまたは値が設計6.1の閉集合外です' >&2
     jq -c '[.data.result[].stream] | unique' "$result_file" >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | {stream: $result.stream, line: .}
+    ] as $events
+    | all($events[];
+        if (.line | has("success")) then
+          (.line.success | type) == "boolean"
+          and .stream.success == (.line.success | tostring)
+        else
+          (.stream | has("success") | not)
+        end
+      )
+      and any($events[];
+        .line.session_id == "claude-dashboard-session"
+        and .line.source_event == "claude_code.session_start"
+        and .line.success == true
+        and .line.duration_ms == 8
+        and .line.model == "claude-3-7-sonnet"
+        and .line.workspace == "comparison-bench"
+        and .line.workspace_basis == "repo"
+        and .line.originator == "cli"
+        and .line.session_source == "cli"
+      )
+      and any($events[];
+        .line.session_id == "claude-dashboard-session"
+        and .line.source_event == "api_request"
+        and .line.success == false
+        and .line.duration_ms == 120.5
+        and .line.model == "claude-3-7-sonnet"
+        and .line.workspace == "comparison-bench"
+        and .line.originator == "cli"
+        and .line.session_source == "cli"
+      )
+      and any($events[];
+        .line.session_id == "claude-dashboard-session"
+        and .line.source_event == "tool_result:Read"
+        and .line.success == true
+        and .line.duration_ms == 25
+      )
+      and any($events[];
+        .line.session_id == "codex-dashboard-session"
+        and .line.source_event == "codex.conversation_starts"
+        and .line.success == true
+        and .line.duration_ms == 7
+        and .line.model == "gpt-5.6-sol"
+        and .line.workspace == "comparison-bench"
+        and .line.workspace_basis == "repo"
+        and .line.originator == "codex_cli_rs"
+        and .line.session_source == "cli"
+      )
+      and any($events[];
+        .line.session_id == "codex-dashboard-session"
+        and .line.source_event == "codex.sse_event:response.completed"
+        and .line.success == true
+        and .line.duration_ms == 150
+        and .line.model == "gpt-5.6-sol"
+        and .line.workspace == "comparison-bench"
+        and .line.originator == "codex_cli_rs"
+        and .line.session_source == "cli"
+      )
+      and any($events[];
+        .line.session_id == "codex-dashboard-session"
+        and .line.source_event == "codex.tool_result:apply_patch"
+        and .line.success == true
+        and .line.duration_ms == 30
+      )
+      and any($events[];
+        .line.session_id == "codex-dashboard-desktop-failure"
+        and .stream.client == "desktop"
+        and .line.success == false
+        and .line.duration_ms == 90.25
+      )
+      and all(["claude-schema-invalid", "codex-schema-invalid"][];
+        . as $session
+        | any($events[];
+          .line.session_id == $session
+          and .line.normalization_status == "partial"
+          and (.line | has("success") | not)
+          and (.line | has("duration_ms") | not)
+          and (.line | has("model") | not)
+          and (.line | has("originator") | not)
+          and (.line | has("session_source") | not)
+        )
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: success/duration/common fieldのsafe schemaまたはbody/label型境界が一致しません' >&2
+    jq -c '[
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(claude|codex)-(dashboard|schema)"))
+      | {stream: $result.stream, line: .}
+    ]' "$result_file" >&2
     return 1
   fi
 
@@ -1085,7 +1186,7 @@ assert_normalized_logs() {
     [
       .data.result[].values[]?[1]
       | fromjson
-      | select(.source_event == "codex.conversation_starts")
+      | select(.source_event == "codex.conversation_starts" and (has("session_id") | not))
       | .event_id
     ] as $event_ids
     | ($event_ids | length == 2)
@@ -1457,6 +1558,109 @@ assert_normalized_logs() {
   ' "$result_file" >/dev/null; then
     echo 'NG: token eventのevent_kindがtoken_usageへ固定されていません' >&2
     jq -c '[.data.result[].stream] | unique' "$result_file" >&2
+    return 1
+  fi
+}
+
+run_overview_query() {
+  local title=$1
+  local agent=$2
+  local client=$3
+  local workspace=$4
+  local model=$5
+  local originator=$6
+  local session_source=$7
+  local result_file=$8
+  local query
+
+  query="$(jq -er --arg title "$title" '
+    .panels[]
+    | select(.title == $title)
+    | .targets[0].expr
+  ' grafana/provisioning/dashboards/agent-comparison/overview.json)"
+  query="${query//\$__interval/10m}"
+  query="${query//\$__range/10m}"
+  query="${query//\$agent/$agent}"
+  query="${query//\$client/$client}"
+  query="${query//\$workspace/$workspace}"
+  query="${query//\$model/$model}"
+  query="${query//\$originator/$originator}"
+  query="${query//\$session_source/$session_source}"
+
+  curl -fsS -G --data-urlencode "query=$query" \
+    http://127.0.0.1:13100/loki/api/v1/query >"$result_file"
+  if ! jq -e '.status == "success"' "$result_file" >/dev/null; then
+    echo "NG: overview queryをLokiが実行できません: $title" >&2
+    cat "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_overview_query_contract() {
+  local observed_file="$tmp_dir/dashboard-observed.json"
+  local codex_observed_file="$tmp_dir/dashboard-observed-codex.json"
+  local failure_cli_file="$tmp_dir/dashboard-failure-cli.json"
+  local failure_desktop_file="$tmp_dir/dashboard-failure-desktop.json"
+  local failure_ide_file="$tmp_dir/dashboard-failure-ide.json"
+  local duration_file="$tmp_dir/dashboard-duration.json"
+
+  run_overview_query "観測セッション" "claude_code" "cli" \
+    "comparison-bench" "claude-3-7-sonnet" "cli" "cli" "$observed_file"
+  if ! jq -e '
+    any(.data.result[];
+      .metric.agent == "claude_code" and (.["value"][1] | tonumber) == 1
+    )
+  ' "$observed_file" >/dev/null; then
+    echo 'NG: common field完全一致filterでClaudeの同一session eventが保持されません' >&2
+    cat "$observed_file" >&2
+    return 1
+  fi
+
+  run_overview_query "観測セッション" "codex" "cli" \
+    "comparison-bench" "gpt-5.6-sol" "codex_cli_rs" "cli" "$codex_observed_file"
+  if ! jq -e '
+    any(.data.result[];
+      .metric.agent == "codex" and (.["value"][1] | tonumber) == 1
+    )
+  ' "$codex_observed_file" >/dev/null; then
+    echo 'NG: common field完全一致filterでCodexの同一session eventが保持されません' >&2
+    cat "$codex_observed_file" >&2
+    return 1
+  fi
+
+  run_overview_query "失敗率" ".*" "cli" ".*" ".*" ".*" ".*" "$failure_cli_file"
+  if ! jq -e '
+    any(.data.result[]; .metric.agent == "claude_code" and (.["value"][1] | tonumber) > 0)
+    and any(.data.result[]; .metric.agent == "codex" and (.["value"][1] | tonumber) == 0)
+  ' "$failure_cli_file" >/dev/null; then
+    echo 'NG: 失敗率queryが非0 agentとtrue-only 0% agentを区別できません' >&2
+    cat "$failure_cli_file" >&2
+    return 1
+  fi
+
+  run_overview_query "失敗率" "codex" "desktop" ".*" ".*" ".*" ".*" "$failure_desktop_file"
+  if ! jq -e '
+    any(.data.result[]; .metric.agent == "codex" and (.["value"][1] | tonumber) > 0)
+  ' "$failure_desktop_file" >/dev/null; then
+    echo 'NG: success=falseを持つCodex desktopの失敗率が非0になりません' >&2
+    cat "$failure_desktop_file" >&2
+    return 1
+  fi
+
+  run_overview_query "失敗率" "codex" "ide" ".*" ".*" ".*" ".*" "$failure_ide_file"
+  if ! jq -e '.data.result | length == 0' "$failure_ide_file" >/dev/null; then
+    echo 'NG: success telemetry欠損agent/clientがN/Aになりません' >&2
+    cat "$failure_ide_file" >&2
+    return 1
+  fi
+
+  run_overview_query "セッション別 平均response時間分布" ".*" ".*" ".*" ".*" ".*" ".*" "$duration_file"
+  if ! jq -e '
+    any(.data.result[]; .metric.agent == "claude_code")
+    and any(.data.result[]; .metric.agent == "codex")
+  ' "$duration_file" >/dev/null; then
+    echo 'NG: 両agentのduration dashboard queryが非空になりません' >&2
+    cat "$duration_file" >&2
     return 1
   fi
 }
@@ -2061,6 +2265,7 @@ curl -fsS -H 'Content-Type: application/json' \
 
 wait_for_ingestion
 assert_normalized_logs
+assert_overview_query_contract
 assert_normalized_log_count
 
 task5_failures=0

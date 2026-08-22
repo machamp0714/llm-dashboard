@@ -250,6 +250,82 @@
             {
               "timeUnixNano": "__TIME_UNIX_NANO__",
               "severityText": "INFO",
+              "body": {"stringValue": "comparison session started"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "claude_code.session_start"}},
+                {"key": "event.id", "value": {"stringValue": "claude-dashboard-session-start-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-dashboard-session"}},
+                {"key": "success", "value": {"boolValue": true}},
+                {"key": "duration_ms", "value": {"intValue": "8"}},
+                {"key": "model", "value": {"stringValue": "claude-3-7-sonnet"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "cli"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "comparison response completed"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-dashboard-token-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-dashboard-session"}},
+                {"key": "input_tokens", "value": {"intValue": "100"}},
+                {"key": "cache_read_tokens", "value": {"intValue": "60"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "20"}},
+                {"key": "output_tokens", "value": {"intValue": "30"}},
+                {"key": "total_tokens", "value": {"intValue": "210"}},
+                {"key": "success", "value": {"boolValue": false}},
+                {"key": "duration_ms", "value": {"doubleValue": 120.5}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "claude-3-7-sonnet"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "cli"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "comparison read completed"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-dashboard-tool-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-dashboard-session"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench/src/main.ts"}},
+                {"key": "is_error", "value": {"boolValue": false}},
+                {"key": "latency_ms", "value": {"intValue": "25"}},
+                {"key": "model_name", "value": {"stringValue": "claude-3-7-sonnet"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "cli"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "invalid explicit schema fields"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-schema-invalid-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-schema-invalid"}},
+                {"key": "input_tokens", "value": {"intValue": "2"}},
+                {"key": "cache_read_tokens", "value": {"intValue": "1"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "1"}},
+                {"key": "output_tokens", "value": {"intValue": "1"}},
+                {"key": "success", "value": {"stringValue": "false"}},
+                {"key": "duration_ms", "value": {"stringValue": "12"}},
+                {"key": "duration", "value": {"intValue": "99"}},
+                {"key": "model", "value": {"stringValue": "/Users/fixture-user/private/model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/comparison-bench"}},
+                {"key": "originator", "value": {"stringValue": "fixture-user@example.invalid"}},
+                {"key": "session_source", "value": {"stringValue": "secret"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
               "body": {"stringValue": "TOOL_SPOOF_OUTPUT_SHOULD_NOT_SURVIVE"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "evil:Read"}},
