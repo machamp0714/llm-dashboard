@@ -53,10 +53,20 @@ add_fixture_event_ids() {
     | .resourceLogs[].scopeLogs[].logRecords |= (
       to_entries
       | map(
-          .value.attributes += [{
-            "key": "event.id",
-            "value": {"stringValue": ("codex-fixture-event-" + (.key | tostring))}
-          }]
+          .value.attributes += [
+            {
+              "key": "event.id",
+              "value": {"stringValue": ("codex-fixture-event-" + (.key | tostring))}
+            },
+            {
+              "key": "tool_category",
+              "value": {"stringValue": "RAW_LOG_TOOL_CATEGORY_SHOULD_NOT_SURVIVE"}
+            },
+            {
+              "key": "success",
+              "value": {"stringValue": "RAW_LOG_SUCCESS_SHOULD_NOT_SURVIVE"}
+            }
+          ]
           | .value
         )
     )
@@ -68,14 +78,22 @@ add_privacy_boundary_cases() {
   local rendered_file=$2
 
   jq '
+    ([range(0; 128) | "a"] | join("")) as $source_event_prefix
+    |
     ([range(0; 300) | "a"] | join("")) as $long_session
-    | (.resourceLogs[].scopeLogs[].logRecords[2].attributes[]
+    | (.resourceLogs[].scopeLogs[].logRecords[0].attributes[]
       | select(.key == "event.name").value.stringValue) =
-        "unsafe/PROMPT_SHOULD_NOT_SURVIVE"
-    | .resourceLogs[].scopeLogs[].logRecords[2].attributes += [{
-        "key": "session.id",
-        "value": {"stringValue": ($long_session + "SESSION_TAIL_SHOULD_NOT_SURVIVE")}
-      }]
+        ($source_event_prefix + "/PROMPT_SHOULD_NOT_SURVIVE")
+    | .resourceLogs[].scopeLogs[].logRecords[0].attributes += [
+        {
+          "key": "session.id",
+          "value": {"stringValue": ($long_session + "SESSION_TAIL_SHOULD_NOT_SURVIVE")}
+        },
+        {
+          "key": "turn.id",
+          "value": {"stringValue": "source-event-boundary-fixture"}
+        }
+      ]
   ' "$source_file" >"$rendered_file"
 }
 
@@ -118,6 +136,36 @@ make_service_name_client_fixture() {
   ' "$source_file" >"$rendered_file"
 }
 
+make_resource_label_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+
+  jq '
+    .resourceLogs[].resource.attributes += [
+      {
+        "key": "tool_category",
+        "value": {"stringValue": "RAW_RESOURCE_TOOL_CATEGORY_SHOULD_NOT_SURVIVE"}
+      },
+      {
+        "key": "success",
+        "value": {"stringValue": "RAW_RESOURCE_SUCCESS_SHOULD_NOT_SURVIVE"}
+      }
+    ]
+    | .resourceLogs[].scopeLogs[].logRecords |= .[:1]
+    | .resourceLogs[].scopeLogs[].logRecords[0].body.stringValue = "safe"
+    | .resourceLogs[].scopeLogs[].logRecords[0].attributes = [
+        {
+          "key": "event.name",
+          "value": {"stringValue": "codex.resource_label_fixture"}
+        },
+        {
+          "key": "event.id",
+          "value": {"stringValue": "codex-resource-label-fixture"}
+        }
+      ]
+  ' "$source_file" >"$rendered_file"
+}
+
 wait_for_otlp_endpoint() {
   local deadline=$((SECONDS + 30))
 
@@ -136,7 +184,7 @@ wait_for_ingestion() {
   local deadline=$((SECONDS + 30))
 
   while (( SECONDS < deadline )); do
-    if curl -fsS -G --data-urlencode 'query={service_name=~".+"}' http://127.0.0.1:13100/loki/api/v1/query_range \
+    if curl -fsS -G --data-urlencode 'query={schema_version="1"}' http://127.0.0.1:13100/loki/api/v1/query_range \
       | jq -e '.status == "success" and (.data.result | length > 0)' >/dev/null \
       && curl -fsS http://127.0.0.1:18889/metrics \
       | grep -q 'claude_code_token_usage' \
@@ -154,6 +202,7 @@ wait_for_ingestion() {
 assert_normalized_logs() {
   local result_file="$tmp_dir/loki-result.json"
   local allowed_keys
+  local allowed_label_keys
   allowed_keys='[
     "event_id", "source_event", "normalization_status", "session_id", "turn_id",
     "event_timestamp", "model", "workspace", "workspace_basis", "originator",
@@ -165,9 +214,12 @@ assert_normalized_logs() {
     "reference_confidence", "search_pattern", "command_category", "detection_source",
     "targets_truncated"
   ]'
+  allowed_label_keys='[
+    "agent", "client", "event_kind", "tool_category", "success", "schema_version"
+  ]'
 
   curl -fsS -G \
-    --data-urlencode 'query={service_name=~".+"}' \
+    --data-urlencode 'query={schema_version="1"}' \
     --data-urlencode "start=$query_start" \
     --data-urlencode 'direction=forward' \
     --data-urlencode 'limit=1000' \
@@ -182,12 +234,76 @@ assert_normalized_logs() {
     return 1
   fi
 
+  if ! jq -e --argjson allowed "$allowed_label_keys" '
+    all(.data.result[];
+      (((.stream | keys) - $allowed) | length == 0)
+      and (.stream.agent == "claude_code" or .stream.agent == "codex")
+      and (
+        .stream.client == "cli"
+        or .stream.client == "desktop"
+        or .stream.client == "ide"
+        or .stream.client == "unknown"
+      )
+      and (
+        (.stream | has("event_kind") | not)
+        or .stream.event_kind == "session_start"
+        or .stream.event_kind == "token_usage"
+        or .stream.event_kind == "tool_activity"
+        or .stream.event_kind == "approval"
+        or .stream.event_kind == "error"
+      )
+      and (
+        (.stream | has("tool_category") | not)
+        or .stream.tool_category == "file"
+        or .stream.tool_category == "search"
+        or .stream.tool_category == "shell"
+        or .stream.tool_category == "edit"
+        or .stream.tool_category == "test"
+        or .stream.tool_category == "vcs"
+        or .stream.tool_category == "web"
+        or .stream.tool_category == "mcp"
+        or .stream.tool_category == "skill"
+        or .stream.tool_category == "subagent"
+        or .stream.tool_category == "other"
+      )
+      and (
+        (.stream | has("success") | not)
+        or .stream.success == "true"
+        or .stream.success == "false"
+      )
+      and .stream.schema_version == "1"
+    )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Loki stream labelのkeyまたは値が設計6.1の閉集合外です' >&2
+    jq -c '[.data.result[].stream] | unique' "$result_file" >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    any(.data.result[].values[]?[1];
+      (fromjson | select(.turn_id == "source-event-boundary-fixture")) as $line
+      | $line.source_event == "unknown"
+        and $line.normalization_status == "partial"
+    )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: 129文字目が禁止文字のsource_eventがunknown/partialになりません' >&2
+    jq -c '[
+      .data.result[].values[]?[1]
+      | fromjson
+      | select(.turn_id == "source-event-boundary-fixture")
+      | {source_event, normalization_status, turn_id}
+    ]' "$result_file" >&2
+    return 1
+  fi
+
   local forbidden
   for forbidden in \
     PROMPT_SHOULD_NOT_SURVIVE OUTPUT_SHOULD_NOT_SURVIVE \
     PATCH_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive \
     SESSION_TAIL_SHOULD_NOT_SURVIVE UNSUPPORTED_EVENT_SHOULD_NOT_SURVIVE \
     RAW_SERVICE_SHOULD_NOT_SURVIVE RESOURCE_ATTRIBUTE_SHOULD_NOT_SURVIVE \
+    RAW_LOG_TOOL_CATEGORY_SHOULD_NOT_SURVIVE RAW_LOG_SUCCESS_SHOULD_NOT_SURVIVE \
+    RAW_RESOURCE_TOOL_CATEGORY_SHOULD_NOT_SURVIVE RAW_RESOURCE_SUCCESS_SHOULD_NOT_SURVIVE \
     SCOPE_NAME_SHOULD_NOT_SURVIVE SCOPE_VERSION_SHOULD_NOT_SURVIVE \
     SCOPE_ATTRIBUTE_SHOULD_NOT_SURVIVE SEVERITY_TEXT_SHOULD_NOT_SURVIVE \
     codex.user_prompt unsafe.fixture \
@@ -250,6 +366,7 @@ add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-log
 make_unsupported_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/unsupported-logs.json"
 render_fixture tests/fixtures/codex-logs.json "$tmp_dir/codex-logs-base.json"
 make_service_name_client_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-service-name-client.json"
+make_resource_label_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-resource-labels.json"
 add_fixture_event_ids "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-logs.json"
 jq --arg duplicate_time "$(( $(date +%s) + 1 ))000000000" '
   (.resourceLogs[].scopeLogs[].logRecords[].timeUnixNano) = $duplicate_time
@@ -271,6 +388,9 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-service-name-client.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/codex-resource-labels.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-metrics.json" \

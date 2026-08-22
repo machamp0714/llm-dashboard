@@ -14,13 +14,16 @@ processors:
       - context: log
         statements:
           - set(cache["safe"], ParseJSON("{}"))
+          - delete_key(attributes, "event_kind")
+          - delete_key(attributes, "tool_category")
+          - delete_key(attributes, "success")
           - set(cache["safe"]["normalization_status"], "complete")
           - set(cache["safe"]["source_event"], attributes["event.name"]) where IsString(attributes["event.name"])
           - set(cache["safe"]["source_event"], attributes["event_name"]) where cache["safe"]["source_event"] == nil and IsString(attributes["event_name"])
           - set(cache["safe"]["source_event"], "unknown") where cache["safe"]["source_event"] == nil
-          - set(cache["safe"]["source_event"], Substring(cache["safe"]["source_event"], 0, 128)) where Len(cache["safe"]["source_event"]) > 128
           - set(cache["safe"]["normalization_status"], "partial") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
           - set(cache["safe"]["source_event"], "unknown") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
+          - set(cache["safe"]["source_event"], Substring(cache["safe"]["source_event"], 0, 128)) where Len(cache["safe"]["source_event"]) > 128
           - set(cache["safe"]["session_id"], attributes["session.id"]) where IsString(attributes["session.id"])
           - set(cache["safe"]["session_id"], attributes["session_id"]) where cache["safe"]["session_id"] == nil and IsString(attributes["session_id"])
           - set(cache["safe"]["session_id"], Substring(cache["safe"]["session_id"], 0, 256)) where cache["safe"]["session_id"] != nil and Len(cache["safe"]["session_id"]) > 256
@@ -42,9 +45,9 @@ processors:
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
-          - set(resource.attributes["service.name"], "claude-code") where cache["agent"] == "claude_code"
-          - set(resource.attributes["service.name"], "codex") where cache["agent"] == "codex"
-          - set(cache["event_kind"], "unknown") where cache["agent"] != nil
+          - delete_key(resource.attributes, "service.name")
+          - delete_key(resource.attributes, "tool_category")
+          - delete_key(resource.attributes, "success")
 
           - set(cache["event_id_seed"], attributes["event.id"]) where IsString(attributes["event.id"])
           - set(cache["event_id_seed"], attributes["event_id"]) where cache["event_id_seed"] == nil and IsString(attributes["event_id"])
@@ -64,7 +67,6 @@ processors:
           - set(body, cache["safe"])
           - set(attributes["agent"], cache["agent"])
           - set(attributes["client"], cache["client"])
-          - set(attributes["event_kind"], cache["event_kind"])
           - set(attributes["schema_version"], "1")
           - set(attributes["normalization_complete"], "true")
 
@@ -83,7 +85,9 @@ processors:
         statements:
           - set(severity_text, "")
           - delete_key(attributes, "normalization_complete")
-          - keep_keys(attributes, ["agent", "client", "event_kind", "tool_category", "success", "schema_version"])
+          - delete_key(attributes, "tool_category")
+          - delete_key(attributes, "success")
+          - keep_keys(attributes, ["agent", "client", "event_kind", "schema_version"])
       - context: scope
         statements:
           - set(name, "")
@@ -93,7 +97,10 @@ processors:
       - context: resource
         statements:
           - set(schema_url, "")
-          - keep_keys(attributes, ["service.name", "agent", "client", "event_kind", "tool_category", "success", "schema_version"])
+          - delete_key(attributes, "service.name")
+          - delete_key(attributes, "tool_category")
+          - delete_key(attributes, "success")
+          - set(attributes, ParseJSON("{}"))
 
   groupbyattrs/normalized_labels:
     keys:
