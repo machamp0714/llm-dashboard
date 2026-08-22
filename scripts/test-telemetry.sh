@@ -239,7 +239,143 @@ make_tool_boundary_fixture() {
             {"key": "tool.name", "value": {"stringValue": "Read"}},
             {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/resource.ts"}}
           ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "absolute traversal output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+            {"key": "event.id", "value": {"stringValue": "claude-read-absolute-traversal-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-read-absolute-traversal"}},
+            {"key": "tool.name", "value": {"stringValue": "Read"}},
+            {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/../../private/ABSOLUTE_TRAVERSAL_SHOULD_NOT_SURVIVE.txt"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "email pattern output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+            {"key": "event.id", "value": {"stringValue": "claude-grep-email-pattern-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-grep-email-pattern"}},
+            {"key": "tool.name", "value": {"stringValue": "Grep"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": "fixture-user@example.invalid"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "absolute pattern output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Glob"}},
+            {"key": "event.id", "value": {"stringValue": "claude-glob-absolute-pattern-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-glob-absolute-pattern"}},
+            {"key": "tool.name", "value": {"stringValue": "Glob"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": "/Users/a/x"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "home pattern output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+            {"key": "event.id", "value": {"stringValue": "claude-grep-home-pattern-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-grep-home-pattern"}},
+            {"key": "tool.name", "value": {"stringValue": "Grep"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": "~/private"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "user identifier pattern output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Glob"}},
+            {"key": "event.id", "value": {"stringValue": "claude-glob-user-pattern-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-glob-user-pattern"}},
+            {"key": "tool.name", "value": {"stringValue": "Glob"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": "user_id=alice"}}
+          ]
         }
+      ]
+  ' "$source_file" >"$rendered_file"
+}
+
+make_patch_allowlist_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+
+  jq '
+    .resourceLogs[].scopeLogs[].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[].scopeLogs[].logRecords = [
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "unsafe patch output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+            {"key": "event.id", "value": {"stringValue": "codex-apply-patch-allowlist-event"}},
+            {"key": "session.id", "value": {"stringValue": "codex-apply-patch-allowlist"}},
+            {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+            {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+            {
+              "key": "tool.patch",
+              "value": {
+                "stringValue": "*** Begin Patch\n*** Add File: C:\\Users\\alice\\secret.txt\n*** Add File: ..\\secret.txt\n*** Add File:  /Users/fixture-user/private/secret.txt\n*** Add File: \\\\server\\share\\secret.txt\n*** Add File: src\\backslash.ts\n*** Add File:  src/leading.ts\n*** Add File: src/trailing.ts \n*** Add File: src/\u0001control.ts\n*** Add File: safe\\..\\secret.ts\n*** Add File: safe/..\\secret.ts\n*** End Patch"
+              }
+            }
+          ]
+        }
+      ]
+  ' "$source_file" >"$rendered_file"
+}
+
+make_missing_tool_inputs_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+
+  jq '
+    def attr($key; $value): {"key": $key, "value": $value};
+    def tool_event($time; $tool; $session; $extra):
+      {
+        "timeUnixNano": $time,
+        "severityText": "INFO",
+        "body": {"stringValue": "missing tool input output"},
+        "attributes": (
+          [
+            attr("event.name"; {"stringValue": ("tool_result:" + $tool)}),
+            attr("event.id"; {"stringValue": ($session + "-event")}),
+            attr("session.id"; {"stringValue": $session}),
+            attr("tool.name"; {"stringValue": $tool})
+          ] + $extra
+        )
+      };
+
+    .resourceLogs[].resource.attributes += [{
+      "key": "repo.root",
+      "value": {"stringValue": "/Users/fixture-user/repo/sample"}
+    }]
+    | .resourceLogs[].scopeLogs[].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[].scopeLogs[].logRecords = [
+        tool_event($time; "Read"; "claude-read-missing-path"; []),
+        tool_event($time; "Read"; "claude-read-nonstring-path"; [attr("tool.path"; {"intValue": "7"})]),
+        tool_event($time; "Grep"; "claude-grep-missing-path"; [attr("tool.pattern"; {"stringValue": "needle"})]),
+        tool_event($time; "Grep"; "claude-grep-nonstring-path"; [attr("tool.path"; {"intValue": "7"}), attr("tool.pattern"; {"stringValue": "needle"})]),
+        tool_event($time; "Glob"; "claude-glob-missing-path"; [attr("tool.pattern"; {"stringValue": "*.ts"})]),
+        tool_event($time; "Glob"; "claude-glob-nonstring-path"; [attr("tool.path"; {"intValue": "7"}), attr("tool.pattern"; {"stringValue": "*.ts"})]),
+        tool_event($time; "Edit"; "claude-edit-missing-path"; []),
+        tool_event($time; "Edit"; "claude-edit-nonstring-path"; [attr("tool.path"; {"intValue": "7"})]),
+        tool_event($time; "Write"; "claude-write-missing-path"; []),
+        tool_event($time; "Write"; "claude-write-nonstring-path"; [attr("tool.path"; {"intValue": "7"})]),
+        tool_event($time; "Grep"; "claude-grep-missing-pattern"; [attr("tool.path"; {"stringValue": "src"})]),
+        tool_event($time; "Glob"; "claude-glob-nonstring-pattern"; [attr("tool.path"; {"stringValue": "src"}), attr("tool.pattern"; {"intValue": "7"})])
       ]
   ' "$source_file" >"$rendered_file"
 }
@@ -309,6 +445,38 @@ assert_normalized_logs() {
   ' \
     "$result_file" >/dev/null; then
     echo 'NG: schema_version=1 以外のstreamが存在するか、正規化済みstreamがありません' >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [.data.result[].values[]?[1] | fromjson] as $lines
+    | [
+        $lines[]
+        | select((.session_id // "") | test("^claude-(read|grep|glob|edit|write)-(missing|nonstring)-path$"))
+      ] as $missing_targets
+    | [
+        $lines[]
+        | select(.session_id == "claude-grep-missing-pattern" or .session_id == "claude-glob-nonstring-pattern")
+      ] as $missing_patterns
+    | ($missing_targets | length == 10)
+      and all($missing_targets[];
+        .normalization_status == "partial"
+        and (has("file_path") | not)
+        and (has("target_paths") | not)
+      )
+      and ($missing_patterns | length == 2)
+      and all($missing_patterns[];
+        .normalization_status == "partial"
+        and .file_path == "src"
+        and (has("search_pattern") | not)
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: dedicated toolの必須targetまたはsearch pattern欠落・非文字列がpartialになりません' >&2
+    jq -c '[
+      .data.result[].values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^claude-(read|grep|glob|edit|write)-(missing|nonstring)-"))
+    ]' "$result_file" >&2
     return 1
   fi
 
@@ -399,8 +567,10 @@ assert_normalized_logs() {
     'git status' 'npm run build' 'printf safe' \
     EXTERNAL_PATH_SHOULD_NOT_SURVIVE ROOT_UNKNOWN_PATH_SHOULD_NOT_SURVIVE \
     PARENT_PATH_SHOULD_NOT_SURVIVE TILDE_PATH_SHOULD_NOT_SURVIVE \
+    ABSOLUTE_TRAVERSAL_SHOULD_NOT_SURVIVE \
     A9b8C7d6E5f4G3h2I1j0K9l8M7n6O5p4 \
-    fixture-user@example.invalid /Users/fixture-user/ /private/outside/ /opt/private/; do
+    fixture-user@example.invalid /Users/fixture-user/ /Users/a/x '~/private' 'user_id=alice' \
+    /private/outside/ /opt/private/; do
     if grep -Fq "$forbidden" "$result_file"; then
       echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
       return 1
@@ -529,13 +699,19 @@ assert_normalized_logs() {
     | first($events[] | select(.line.session_id == "claude-read-parent")) as $parent
     | first($events[] | select(.line.session_id == "claude-read-tilde")) as $tilde
     | first($events[] | select(.line.session_id == "claude-read-resource-root")) as $resource_root
+    | first($events[] | select(.line.session_id == "claude-read-absolute-traversal")) as $absolute_traversal
     | first($events[] | select(.line.session_id == "claude-read-long-path")) as $long_path
     | first($events[] | select(.line.session_id == "claude-grep-long-pattern")) as $long_pattern
     | first($events[] | select(.line.session_id == "claude-grep-entropy")) as $entropy
+    | first($events[] | select(.line.session_id == "claude-grep-email-pattern")) as $email_pattern
+    | first($events[] | select(.line.session_id == "claude-glob-absolute-pattern")) as $absolute_pattern
+    | first($events[] | select(.line.session_id == "claude-grep-home-pattern")) as $home_pattern
+    | first($events[] | select(.line.session_id == "claude-glob-user-pattern")) as $user_pattern
     | first($events[] | select(.line.session_id == "claude-bash-complex")) as $complex
     | first($events[] | select(.line.session_id == "codex-apply-patch")) as $patch
     | first($events[] | select(.line.session_id == "codex-apply-patch-malformed")) as $malformed_patch
     | first($events[] | select(.line.session_id == "codex-apply-patch-unsafe")) as $unsafe_patch
+    | first($events[] | select(.line.session_id == "codex-apply-patch-allowlist")) as $allowlist_patch
     | ($read.line.file_path == "src/lib.ts"
       and $read.line.path_scope == "workspace"
       and $read.line.workspace == "sample"
@@ -562,11 +738,19 @@ assert_normalized_logs() {
       and ($resource_root.line.file_path == "src/resource.ts"
         and $resource_root.line.workspace == "sample"
         and $resource_root.line.workspace_basis == "repo")
+      and ($absolute_traversal.line.path_scope == "external"
+        and $absolute_traversal.line.normalization_status == "partial"
+        and ($absolute_traversal.line | has("file_path") | not)
+        and ($absolute_traversal.line | has("target_paths") | not))
       and ($long_path.line.normalization_status == "partial"
         and ($long_path.line | has("file_path") | not))
       and ($long_pattern.line.normalization_status == "partial"
         and ($long_pattern.line | has("search_pattern") | not))
       and ($entropy.line.search_pattern == "[REDACTED]")
+      and ($email_pattern.line.search_pattern == "[REDACTED]")
+      and ($absolute_pattern.line.search_pattern == "[REDACTED]")
+      and ($home_pattern.line.search_pattern == "[REDACTED]")
+      and ($user_pattern.line.search_pattern == "[REDACTED]")
       and ($complex.line.command_category == "search"
         and $complex.line.normalization_status == "partial"
         and ($complex.line | has("file_path") | not)
@@ -586,6 +770,9 @@ assert_normalized_logs() {
       and ($unsafe_patch.line.normalization_status == "partial"
         and ($unsafe_patch.line | has("target_paths") | not)
         and ($unsafe_patch.line | has("targets_truncated") | not))
+      and ($allowlist_patch.line.normalization_status == "partial"
+        and ($allowlist_patch.line | has("target_paths") | not)
+        and ($allowlist_patch.line | has("targets_truncated") | not))
       and ([
         $events[]
         | select(.line.session_id == "claude-read-absolute" or .line.session_id == "claude-read-duplicate")
@@ -617,7 +804,8 @@ assert_normalized_logs() {
         and ((.target_paths // []) | length <= 20)
         and all((.target_paths // [])[];
           length <= 512
-          and (test("^(?:/|~)|(?:^|/)\\.\\.(?:/|$)") | not)
+          and test("^[A-Za-z0-9._/-]+$")
+          and (test("^/|(^|/)\\.\\.(/|$)") | not)
         )
       )
   ' "$result_file" >/dev/null; then
@@ -835,10 +1023,12 @@ query_start="$(date +%s)000000000"
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"
 add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-privacy-boundary.json"
 make_tool_boundary_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-tool-boundary.json"
+make_missing_tool_inputs_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-missing-tool-inputs.json"
 make_unsupported_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/unsupported-logs.json"
 render_fixture tests/fixtures/codex-logs.json "$tmp_dir/codex-logs-base.json"
 make_service_name_client_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-service-name-client.json"
 make_resource_label_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-resource-labels.json"
+make_patch_allowlist_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-patch-allowlist.json"
 add_fixture_event_ids "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-logs.json"
 jq --arg duplicate_time "$(( $(date +%s) + 1 ))000000000" '
   (.resourceLogs[].scopeLogs[].logRecords[].timeUnixNano) = $duplicate_time
@@ -856,6 +1046,9 @@ curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-tool-boundary.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/claude-missing-tool-inputs.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-logs.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
@@ -869,6 +1062,9 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-resource-labels.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/codex-patch-allowlist.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-metrics.json" \
