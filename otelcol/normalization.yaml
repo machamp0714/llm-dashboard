@@ -3,7 +3,7 @@ processors:
     error_mode: propagate
     metrics:
       metric:
-        - 'IsMatch(name, "^agent[^A-Za-z0-9]+telemetry[^A-Za-z0-9]+events([^A-Za-z0-9]+total)?$")'
+        - 'IsMatch(name, "(?i)^agent([^A-Za-z0-9]|$)") and (IsMatch(name, "(?i)(^|[^A-Za-z0-9])telemetry([^A-Za-z0-9]|$)") or IsMatch(unit, "(?i)(^|[^A-Za-z0-9])telemetry([^A-Za-z0-9]|$)"))'
 
   transform/classify_metrics:
     error_mode: propagate

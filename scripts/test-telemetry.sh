@@ -219,6 +219,90 @@ add_metric_boundary_attributes() {
                         attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_REDUNDANT"),
                         attr("spoof_marker"; "native-spoof-redundant-separators")
                       ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "unit-appended-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "agent.telemetry"
+              | .scopeMetrics[0].metrics[0].unit = "events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "17"
+                    | .attributes = [
+                        attr("agent"; "codex"),
+                        attr("client"; "desktop"),
+                        attr("event_kind"; "error"),
+                        attr("session_id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE_UNIT_APPENDED"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_UNIT_APPENDED"),
+                        attr("spoof_marker"; "native-spoof-unit-appended")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "total-token-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "agent.total.telemetry.events"
+              | del(.scopeMetrics[0].metrics[0].unit)
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "19"
+                    | .attributes = [
+                        attr("agent"; "claude_code"),
+                        attr("client"; "cli"),
+                        attr("event_kind"; "approval"),
+                        attr("session.id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE_TOTAL_TOKEN"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_TOTAL_TOKEN"),
+                        attr("spoof_marker"; "native-spoof-total-token")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "unit-namespace-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "agent"
+              | .scopeMetrics[0].metrics[0].unit = "telemetry.events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "23"
+                    | .attributes = [
+                        attr("agent"; "codex"),
+                        attr("client"; "ide"),
+                        attr("event_kind"; "tool_activity"),
+                        attr("session_id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE_UNIT_NAMESPACE"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_UNIT_NAMESPACE"),
+                        attr("spoof_marker"; "native-spoof-unit-namespace")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "case-total-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "AGENT--TOTAL.Telemetry_events"
+              | .scopeMetrics[0].metrics[0].unit = "EVENTS"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "29"
+                    | .attributes = [
+                        attr("agent"; "claude_code"),
+                        attr("client"; "cli"),
+                        attr("event_kind"; "session_start"),
+                        attr("session_id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE_CASE_TOTAL"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_CASE_TOTAL"),
+                        attr("spoof_marker"; "native-spoof-case-total")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [
+                  attr("service.name"; "positive-agent-native-fixture"),
+                  attr("safe.resource"; "safe-positive-resource")
+                ]
+              | .scopeMetrics[0].metrics[0].name = "agent.activity"
+              | .scopeMetrics[0].metrics[0].unit = "events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "31"
+                    | .attributes = [
+                        attr("safe_label"; "safe-positive-native"),
+                        attr("positive_marker"; "native-positive-agent-activity")
+                      ])
                 ])
           ]
       else . end
@@ -1548,9 +1632,11 @@ assert_codex_multi_datapoint_classification() {
 assert_native_count_spoof_boundary() {
   local metrics_file="$tmp_dir/native-count-spoof-metrics.txt"
   local collector_logs
+  local positive_line
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
   collector_logs="$("${test_compose[@]}" logs --no-color otelcol-test 2>&1 || true)"
+  positive_line="$(grep '^agent_activity_events_total{' "$metrics_file" | head -n 1 || true)"
 
   if grep -q '^agent_telemetry_events{' "$metrics_file" \
     || grep -Fq 'spoof_marker="native-spoof' "$metrics_file" \
@@ -1560,14 +1646,25 @@ assert_native_count_spoof_boundary() {
     return 1
   fi
 
+  if [[ "$positive_line" != *'positive_marker="native-positive-agent-activity"'* \
+    || "$positive_line" != *'safe_label="safe-positive-native"'* \
+    || "$positive_line" != *'safe_resource="safe-positive-resource"'* ]]; then
+    echo 'NG: reserved namespace外の通常native metricが維持されません' >&2
+    printf '%s\n' "$positive_line" >&2
+    return 1
+  fi
+
   if ! grep -Eq '^agent_telemetry_events_total\{agent="(claude_code|codex)",client="(cli|desktop|ide|unknown)",event_kind="(session_start|token_usage|tool_activity|approval|error)"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
     echo 'NG: reserved name drop後に正規count connector seriesが存在しません' >&2
     return 1
   fi
 
   if printf '%s\n' "$collector_logs" \
-    | grep -Eq 'failed to convert metric agent\.telemetry\.events|duplicate label names.*agent_telemetry_events'; then
+    | grep -Eiq 'failed to convert metric agent|duplicate label names.*agent_telemetry_events|agent_telemetry_events_total.*same name'; then
     echo 'NG: 外部reserved count metricがPrometheus family descriptor競合を発生させました' >&2
+    printf '%s\n' "$collector_logs" \
+      | grep -Ei 'failed to convert metric agent|duplicate label names.*agent_telemetry_events|agent_telemetry_events_total.*same name' >&2 \
+      || true
     return 1
   fi
 }
