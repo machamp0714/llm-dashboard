@@ -1,117 +1,227 @@
-# Claude Code Usage Dashboard (local, Grafana)
+# Claude Code / Codex Telemetry Dashboard（local, Grafana）
 
-Claude Code の OpenTelemetry テレメトリをローカル Docker で受け、Grafana で可視化する個人用スタック。
+Claude CodeとCodexのOpenTelemetry telemetryをローカルDockerで受け、正規化済みの安全なschemaをGrafanaで比較する個人用stack。
+
+このstackが観測するのはtoken、cache、調査・編集行動、実行の安定性であり、成果物の品質やagentの勝敗は自動判定しない。Codexのcost情報は共通schemaにないため、agent間のコスト比較も行わない。
 
 ## 構成
-- OTel Collector (contrib) : OTLP 受信 → metrics を Prometheus 形式で公開、logs を Loki へ転送
-- Prometheus : メトリクス保存（既定 90 日）
-- Loki : イベントログ保存（既定 30 日、メタデータのみ）
-- Grafana : ダッシュボード3枚（Overview / Cost & Tokens / Tools & Activity）
+
+- OTel Collector（contrib）: OTLPを受信し、safe schemaへ正規化してmetricsをPrometheus、logsをLokiへ転送する。
+- Prometheus: metricsを既定90日保存する。
+- Loki: logsを既定30日保存する。新schemaは正規化済みmetadataだけを保存する。
+- Grafana: 既存3 dashboardとAgent Comparison 6 dashboard、合計9 dashboardをprovisioningする。
+
+既存のClaude Code向けdashboardは次の3枚。
+
+- Overview
+- Cost & Tokens
+- Tools & Activity
+
+Agent Comparisonは次の6枚。
+
+- 全体比較
+- トークンとキャッシュ
+- 調査・編集行動
+- 自律性・安定性
+- 同一タスクのSession比較
+- Telemetry Health
+
+Collectorの永続queueはrepository直下の`data/otelcol`へ保存する。Collector内部metricsの`:8888`はDocker network内のPrometheusだけがscrapeし、hostへ公開しない。host公開するCollector endpointはOTLP、exporter metrics、healthだけである。
 
 ## セットアップ
 
 ```bash
-cp .env.example .env     # 必要ならポート/保持期間を編集
-make up                  # スタック起動
+cp .env.example .env     # 必要ならhost側portと保持期間を編集
+make up                  # stack起動
 ```
 
-### Claude Code 側の設定
-`claude-settings-snippet.json` の `env` を `~/.claude/settings.json` の `env` にマージする。
-（本リポジトリの Task 5 で自動マージ済みなら不要。）マージ後、新しく `claude` を起動すると
-テレメトリが送られる。
+Grafanaは既定で http://localhost:3005 （admin / admin）。portを変える場合は`.env`の`GRAFANA_PORT`を編集して`make reload`する。
 
-本文テキストは記録しない設定。ツールのコマンド/ファイルパスまで見たい場合、
-または Grafana でスキル名・MCPサーバー名/ツール名を確認したい場合は
-`~/.claude/settings.json` の env に `"OTEL_LOG_TOOL_DETAILS": "1"` を追加する
-（`claude-settings-snippet.json` には反映済み）。有効化すると Bash の実行
-コマンド全文やファイルパスもテレメトリに記録されるようになる点に注意。
-設定変更後は新しく `claude` を起動し直す必要がある。
+## Claude Code設定
+
+`claude-settings-snippet.json`の`env`を`~/.claude/settings.json`の既存`env`へ手動でmergeする。既存の設定をファイル全体で置き換えない。
+
+`OTEL_LOG_TOOL_DETAILS=1`によりClaude Code側ではraw tool detailが生成され、Bash command、tool input、file pathなどが送信元eventに含まれ得る。このrepositoryでは必ず同梱Collectorを通し、raw bodyを捨ててsafe schemaを再構築してからLokiへ保存する。別のOTLP endpointへ直接送る場合、このprivacy保証は適用されない。
+
+設定後は、既存のClaude Code CLI、Desktop、IDE processをすべて終了してから起動し直す。新しいprocessだけが変更後の環境変数を読む。
+
+## Codex設定
+
+OpenAI公式仕様ではproject-local `.codex/config.toml`の`otel`は無視される。`codex-config-snippet.toml`はuser-levelの`~/.codex/config.toml`へ手動mergeするための断片であり、そのままcopyして既存の`[otel]` table全体を置き換えるファイルではない。
+
+既存の`[otel]`がある場合は、次の3 keyだけを同じtableへ統合する。
+
+```toml
+[otel]
+log_user_prompt = false
+exporter = { otlp-grpc = { endpoint = "http://localhost:4317" } }
+metrics_exporter = { otlp-grpc = { endpoint = "http://localhost:4317" } }
+```
+
+この断片はraw user promptをexportせず、logsとmetricsをlocalhostのOTLP gRPC receiverへ送る。認証情報やheaderは含まない。
+
+merge後はCodex CLI、Desktop、IDE processを完全に終了して起動し直す。Telemetry HealthのLast seenと各dashboardの`originator` / `session_source`で、CLI、Desktop、IDEから届いた実値を確認する。
+
+Codex設定の公式source:
+
+- [Configuration Reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+- [Advanced Configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry)
+
+## Privacy境界
+
+新schemaのLoki logへ保存するのは、比較とhealth確認に必要な閉じたsafe fieldだけである。主な保存対象は次のとおり。
+
+- `agent`、`client`、event種別、正規化状態、source event
+- SHA-256で一意化した`event_id`、時刻、duration、success
+- model、workspace、originator、session source、approval/sandbox policyの許可値
+- logical input、cached/uncached input、cache write、output、reasoningなどのtoken count
+- tool category、operation、confidence、安全なrelative pathやplain search pattern
+- 最大256文字のopaqueな`session_id`
+
+`session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
+
+次は保存しない。
+
+- raw user prompt、tool output、args、arguments、parameters
+- raw command、patch本文、absolute path、home/cwd
+- API key、token、passwordなどのsecret
+- user、account、organization、tenantのID・名前・email
+- raw request/response bodyやerror detail
+
+`make smoke`のprivacy監査は`schema_version="1"`だけを対象にし、禁止key/valueの件数だけを表示する。保存内容そのものはterminalへ出さない。30日移行中の旧raw schemaは監査へ混ぜない。
 
 ## 動作確認
 
 ```bash
-make smoke     # claude を1回起動し、Prometheus と Loki に実データが入るか検証
-make names     # Prometheus に入っている claude_code_* メトリクス名を列挙
+make test         # config、dashboard、隔離telemetry fixtureの全test
+make smoke        # production stackと既存dataをread-only確認
+make names        # Prometheusの4 metric prefixを列挙
+make smoke-live   # 明示時だけClaude/Codexの短いlive sessionを生成
 ```
 
-Grafana: http://localhost:3005 （admin / admin）→ フォルダ "Claude Code"
+`make smoke`はLLM clientを起動せず、sleep、fixture投入、container reload/recreateも行わない。次をread-onlyで確認する。
 
-（ポートを変えたいときは `.env` の `GRAFANA_PORT` を編集して `make reload`）
+- Docker Compose service state
+- Collector health、Prometheus ready、Loki ready、Grafana health
+- `claude_code`、`codex`、`agent_telemetry` metric familyの受信状況
+- `schema_version=1` logのagent別受信状況
+- 新schemaのprivacy違反
 
-## データの永続化と停止 / 削除
+metric/logがまだ届いていない場合は`未受信`と表示してexit 0にする。service unhealthy、health/API failure、Loki query failure、privacy違反はexit 1になる。
 
-メトリクス・ログ・Grafana 設定は **ホストの `./data/` 配下（`data/prometheus` / `data/loki` / `data/grafana`）に bind mount で永続化**される。コンテナを止めても消えず、`docker compose down -v` でも消えない（`-v` は named volume を消すが、bind mount のホストディレクトリは対象外）。バックアップは `./data/` をコピーするだけでよい。`./data/` は `.gitignore` 済み。
+`make names`はPrometheus APIから`claude_code`、`codex`、`agent_telemetry`、`otelcol`の各prefixを列挙する。prefix未受信はexit 0、API failureはexit 1である。endpointは`.env`の固定値を再実装せず、`docker compose port`から解決する。
+
+### live smoke
+
+`make smoke-live`はsubscription tokenを使う明示的な操作であり、自動testや`make smoke`からは呼ばれない。commandがないclientは`SKIP`、存在するclientの実行失敗はexit 1として報告する。
+
+実行するheadless commandは固定している。
 
 ```bash
-make down                       # コンテナ停止（データは ./data に残る）
-docker compose down -v          # コンテナ削除（./data のデータは残る）
-rm -rf data/                    # ← データを完全に消したいときだけ実行（要注意）
+claude -p "reply with the single word: pong"
+codex exec --sandbox read-only --skip-git-repo-check "Reply with the single word: pong"
 ```
 
-## PC 起動時に自動起動する
+両commandの後に15秒待ち、read-onlyの`make smoke`相当を実行する。
 
-全サービスに `restart: unless-stopped` を設定済み。Docker デーモンが起動すると（＝コンテナが「明示的に `make down` で止められていない」限り）自動で復帰する。
+## 比較dashboardの読み方
 
-macOS で PC 起動（ログイン）時に立ち上げるには、**Docker Desktop 自体をログイン時に起動する設定**を有効にするだけでよい：
+最初に全体比較で同じ期間・agent/client・workspace・model・originator・session sourceを選ぶ。欠損やprovider非対応は0ではなくN/Aであり、条件差を勝敗として解釈しない。
 
-- Docker Desktop → Settings → General → **「Start Docker Desktop when you sign in to your computer」** にチェック。
+### Tokenとcache
 
-これで「ログイン → Docker Desktop 起動 → コンテナ自動復帰」となる。`make down` で明示的に止めた場合は、次に `make up` するまで自動起動しない（`unless-stopped` は明示停止を尊重する）。
+共通比較は`usage_scope="model_response"`だけを対象にし、同じ`event_id`の再送は1件へ重複排除する。
 
-## config を変更したとき（otelcol / loki / prometheus）
+- Claude Codeのlogical inputは、uncached input、cache read、cache writeを合わせた入力量。
+- Codexのlogical inputはreported input totalで、uncached inputはlogical inputからcached inputを引いた値。
+- reasoning outputはoutputの独立した内訳。derived totalへ再加算しない。Claude Codeで未観測なら0 barではなくN/A。
+- Cache Read Ratioは`100 × sum(cached_input_tokens) / sum(logical_input_tokens)`。responseごとのratio平均ではない。
+- Cache利用応答率は`cached_input_tokens > 0`のdistinct response数を、cache fieldが揃うdistinct token response数で割る。
+- Cache Reuse Factorは`sum(cached_input_tokens) / sum(cache_write_input_tokens)`。
 
-`docker-compose.yml` の各サービスは `config.yaml` 等をホストからボリュームマウントしているだけなので、
-**config ファイルを編集しても `docker compose up -d` だけでは稼働中のコンテナは古い config のまま動き続ける**（コンテナ自体に変更差分が無いため再作成が起きない）。
-実際に、開発中は logs pipeline を otelcol の config に追加した後 `docker compose up -d` を叩いても反映されず、
-`:4318/v1/logs` が 404 を返し続ける事象が確認されている。
+分母0、必要field欠損、coverage不完全はN/A。`cached_input_tokens=0`を観測した場合だけ0として扱える。
 
-config を変更した後は、以下のいずれかで明示的に反映させること：
+Warm Response Cache Read Ratioは、sessionの最初のmodel responseを除いた2件目以降について、cached input合計をlogical input合計で割る。responseが1件だけ、session ID欠損、分母0、同時刻の初回候補、cache/logical field不完全は除外する。query-time exact計算が重いため、選択期間末尾から直近6時間に固定し、自動refreshしない。
+
+### 調査・編集指標
+
+- `exact`: 専用toolの構造化fieldなど、operation/pathを直接観測できたevent。
+- `heuristic`: closed ruleで分類したevent。raw promptやraw commandから推測しない。
+- `Lower Bound`: safeな単一`file_path`で確認できた最小件数。複数targetやredacted pathを完全数として扱わない。
+- `Coverage`: 必要なsafe path/target fieldを持つreference eventの割合。coverageが低い場合は件数差より先に観測欠損を確認する。
+
+write eventはreference eventへ含めない。検索patternはplain ASCII literalの狭いallowlistだけが保存対象で、regex metacharacterやunsafe値はredactedになる。
+
+## 同一taskのSession比較
+
+Session ComparisonでClaude CodeとCodexの2つのsession IDを手動選択し、同じtaskのresponse/token/tool/reliabilityを左右で比較する。候補はagentを固定して期間内eventから作られ、候補がない場合だけ左右別のtextbox fallbackへ保存済みopaque IDを入力する。候補とfallbackが両方空ならN/Aである。
+
+session IDはLoki JSON本文にだけありindexed labelではないため、広い期間の候補取得や比較はLoki scanを伴う。最大6時間のtimepicker内で、workspace/model/clientを先に絞る。
+
+## Telemetry Health
+
+問題調査は次の順で読む。
+
+1. Last seenとaccepted/refusedでpipelineへ届いたか確認する。
+2. partial、unknown、token derivation error、dropで正規化/data qualityを確認する。
+3. queue size、export failure、pending retryで送信詰まりを確認する。
+4. component healthでCollector exporter/internal、Loki、Prometheusのscrape状態を確認する。
+
+0は「観測済みで問題なし」、N/Aは「series/event未観測」、Downは「観測済みで停止」を表す。Collector内部metric名は0.116.1で確認した値でversion依存のため、更新時はDocker network内部の`:8888/metrics`を再確認する。
+
+## 制約と移行期間
+
+- Codexのcostを推測せず、agent間のcost比較を行わない。既存Cost & TokensはClaude Code固有dashboardとして残す。
+- 品質score、winner、順位などの自動勝敗を作らない。
+- Loki詳細保持は既定30日、Prometheus保持は既定90日。
+- 旧Claude raw logは30日の保持期間中、Tools & Activityの旧/new targetを併記する。保持期間後に旧targetを削除できる。
+- user/account識別属性を持つ旧Prometheus seriesは新規生成せず、90日の保持期間で自然失効させる。
+
+## Dataの永続化と停止・削除
+
+metrics、logs、Grafana DB、Collector queueは、このrepository直下の`./data/`（`data/prometheus`、`data/loki`、`data/grafana`、`data/otelcol`）へbind mountする。containerを止めても消えず、`docker compose down -v`でもhost directoryは残る。backupは停止後にrepository直下の`./data/`をcopyする。
 
 ```bash
-make reload                                    # 全サービスを force-recreate
-# または特定サービスだけ
+make down              # container停止。dataは残る
+docker compose down -v # container削除。bind mountのdataは残る
+```
+
+repository直下の`./data/`を削除すると、保存済みtelemetryとqueueは復旧できない。削除対象がこのrepositoryの明示的な`./data/`であることを確認した場合だけ削除する。本手順では自動削除commandを提供・実行しない。
+
+## Config変更と自動起動
+
+`docker-compose.yml`はconfigをbind mountするため、config fileを編集しても稼働中containerは自動で再作成されない。反映時は次のいずれかを明示実行する。
+
+```bash
+make reload
 docker compose up -d --force-recreate otelcol
-# または一旦落として立て直す
 make down && make up
 ```
 
-**初回のクリーンな `make up`（あるいは `down` した直後の `up`）では、コンテナが config ファイルの現在の内容で新規作成されるためこの問題は起きない。** 増分での config 編集時にのみ注意すればよい。
+全serviceは`restart: unless-stopped`。Docker Desktopの「Start Docker Desktop when you sign in to your computer」を有効にすれば、明示的に`make down`していないcontainerはDocker起動時に復帰する。
 
-## 保持期間の変更
-- Prometheus: `.env` の `PROMETHEUS_RETENTION`（例 `90d`）を変更して `make up`
-- Loki: `loki/config.yaml` の `limits_config.retention_period`（時間単位, `720h`=30日）を変更して再起動（config 変更なので上記の `make reload` が必要）
+保持期間の変更箇所:
 
-## メトリクス名について（実名）
+- Prometheus: `.env`の`PROMETHEUS_RETENTION`を変更して再作成する。
+- Loki: `loki/config.yaml`の`limits_config.retention_period`を変更して再作成する。
 
-Prometheus exporter は単位をメトリクス名に挿入するため、Claude Code の OTel ドキュメント上の想定名と実際に `/metrics` に出る名前が一致しない項目がある。本スタックのダッシュボード・トラブルシュートは以下の**実名**を前提にしている。
+## Rollback
 
-| 用途 | 実名 |
-|---|---|
-| コスト | `claude_code_cost_usage_USD_total` |
-| トークン | `claude_code_token_usage_tokens_total` |
-| アクティブ時間 | `claude_code_active_time_seconds_total` |
-| セッション数 | `claude_code_session_count_total` |
+Codex telemetry送信だけを止める場合は、user-level `~/.codex/config.toml`の既存`[otel]`で両exporterを`none`へ戻し、CLI、Desktop、IDEを完全に再起動する。
 
-想定と違う名前が出た場合は `make names` で実名を確認し、`grafana/provisioning/dashboards/json/*.json` のクエリを合わせること。
+```toml
+[otel]
+exporter = "none"
+metrics_exporter = "none"
+log_user_prompt = false
+```
 
-## トラブルシュート
-- **ダッシュボードが空**: `claude` をまだ使っていない。数回対話してから `make smoke`。
-  それでも空なら `make names` でメトリクス名を確認し、想定名と違う場合はダッシュボード JSON の
-  クエリを実名に合わせる（`grafana/provisioning/dashboards/json/*.json`）。
-- **collector にデータが来ない**: `~/.claude/settings.json` の env が反映されているか、
-  `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` が正しいか確認。`docker compose logs otelcol`。
-  config を変更した直後にこれが起きている場合は上記「config を変更したとき」を参照（`make reload` で解決することが多い）。
-- **ポート競合**: `.env` の各 `*_PORT` を変更して `make up`。
-- **Grafana に `admin:admin` でログインできない（API が 401 を返す）**: `./data/grafana` に過去の起動時の
-  admin パスワードが残っており、`.env` の `GF_SECURITY_ADMIN_PASSWORD` と食い違っている場合に起きる
-  （`GF_SECURITY_ADMIN_PASSWORD` は Grafana DB の初回作成時にしか反映されない）。
-  `docker compose exec grafana grafana-cli admin reset-admin-password admin` でリセットするか、
-  Grafana のデータを気にしないなら `make down && rm -rf data/grafana && make up` で作り直す。
-- **`sum()` や `rate()`/`increase()` で書いたクエリが空になる、または 0 になる**:
-  Claude Code のメトリクスは `session_id` ラベル付きの cumulative カウンタで、セッション終了後は
-  collector 側の `/metrics` から stale 化して系列が消える（既定 `metric_expiration: 5m`）。
-  そのため素朴に `sum(metric)`（瞬時値）を書くとアクティブセッションが無い限り空になり、
-  `increase(metric[range])` もスクレイプ間隔の関係で 0 になりやすい。本スタックのダッシュボードは
-  各 session_id 系列の最終値（plateau）を `max_over_time(metric[range])` で取ってから `sum` で
-  合算する方式で回避している。カスタムパネルを自作する場合も `sum(max_over_time(metric[$__range]))`
-  のパターンを使うこと（`sum(increase(...))` や素の `sum(metric)` は使わない）。
+repository側のTask 10変更を戻す場合は、対象commitを`git revert <commit SHA>`で打ち消す。稼働構成へ反映する必要がある場合だけ、revert後に`make reload`する。既存dataは削除しない。
+
+## Troubleshooting
+
+- **dashboardが空**: まず`make smoke`で「未受信」とAPI/health failureを区別し、`make names`でprovider/common metric prefixを確認する。実data生成が必要な場合だけ、subscription利用を理解した上で`make smoke-live`を明示実行する。
+- **Collectorへ届かない**: Claude/Codex processを完全に再起動したか、OTLP endpointが`http://localhost:4317`か確認する。次に`docker compose logs otelcol`とTelemetry Healthを見る。
+- **port競合**: `.env`の各`*_PORT`を変更し、`make reload`する。`smoke`と`names`は`docker compose port`へ追従する。
+- **Grafana loginが401**: `data/grafana`の既存DBと`.env`のpasswordが異なる可能性がある。`docker compose exec grafana grafana-cli admin reset-admin-password admin`でresetする。
+- **古いClaude cumulative metricが空/0**: session終了後にseriesがstale化するため、既存dashboardはsession系列の最終plateauを`max_over_time`してからsumする。custom panelでも素のinstant `sum`や短い`increase`だけで判断しない。
