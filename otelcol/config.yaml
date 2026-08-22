@@ -33,5 +33,11 @@ service:
       exporters: [prometheus]
     logs:
       receivers: [otlp]
-      processors: [batch]
+      processors:
+        - filter/drop_sensitive_events
+        - transform/normalize_logs
+        - filter/drop_unsafe
+        - transform/finalize_logs
+        - groupbyattrs/normalized_labels
+        - batch
       exporters: [otlphttp/loki]

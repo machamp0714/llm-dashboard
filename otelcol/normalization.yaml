@@ -1,1 +1,105 @@
-processors: {}
+processors:
+  filter/drop_sensitive_events:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'attributes["event.name"] == "codex.user_prompt"'
+        - 'attributes["event_name"] == "codex.user_prompt"'
+        - 'attributes["event.name"] != nil and IsMatch(attributes["event.name"], "^(claude([_-]code)?[.:])?(user[._-]?prompt|prompt)$")'
+        - 'attributes["event_name"] != nil and IsMatch(attributes["event_name"], "^(claude([_-]code)?[.:])?(user[._-]?prompt|prompt)$")'
+
+  transform/normalize_logs:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - set(cache["safe"], ParseJSON("{}"))
+          - set(cache["safe"]["normalization_status"], "complete")
+          - set(cache["safe"]["source_event"], attributes["event.name"]) where IsString(attributes["event.name"])
+          - set(cache["safe"]["source_event"], attributes["event_name"]) where cache["safe"]["source_event"] == nil and IsString(attributes["event_name"])
+          - set(cache["safe"]["source_event"], "unknown") where cache["safe"]["source_event"] == nil
+          - set(cache["safe"]["source_event"], Substring(cache["safe"]["source_event"], 0, 128)) where Len(cache["safe"]["source_event"]) > 128
+          - set(cache["safe"]["normalization_status"], "partial") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
+          - set(cache["safe"]["source_event"], "unknown") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
+          - set(cache["safe"]["session_id"], attributes["session.id"]) where IsString(attributes["session.id"])
+          - set(cache["safe"]["session_id"], attributes["session_id"]) where cache["safe"]["session_id"] == nil and IsString(attributes["session_id"])
+          - set(cache["safe"]["session_id"], Substring(cache["safe"]["session_id"], 0, 256)) where cache["safe"]["session_id"] != nil and Len(cache["safe"]["session_id"]) > 256
+          - set(cache["safe"]["turn_id"], attributes["turn.id"]) where IsString(attributes["turn.id"])
+          - set(cache["safe"]["turn_id"], attributes["turn_id"]) where cache["safe"]["turn_id"] == nil and IsString(attributes["turn_id"])
+          - set(cache["safe"]["turn_id"], Substring(cache["safe"]["turn_id"], 0, 256)) where cache["safe"]["turn_id"] != nil and Len(cache["safe"]["turn_id"]) > 256
+          - set(cache["safe"]["event_timestamp"], UnixNano(time))
+
+          - set(cache["agent"], "claude_code") where resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^claude[-_]?code")
+          - set(cache["agent"], "claude_code") where cache["agent"] == nil and IsMatch(cache["safe"]["source_event"], "^claude[-_]?code[.:]")
+          - set(cache["agent"], "codex") where cache["agent"] == nil and resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^codex($|[._-])")
+          - set(cache["agent"], "codex") where cache["agent"] == nil and IsMatch(cache["safe"]["source_event"], "^codex[.:]")
+          - set(cache["client"], "cli") where cache["agent"] == "claude_code"
+          - set(cache["client"], "unknown") where cache["agent"] == "codex"
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
+          - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - set(resource.attributes["service.name"], "claude-code") where cache["agent"] == "claude_code"
+          - set(resource.attributes["service.name"], "codex") where cache["agent"] == "codex"
+          - set(cache["event_kind"], "unknown") where cache["agent"] != nil
+
+          - set(cache["event_id_seed"], attributes["event.id"]) where IsString(attributes["event.id"])
+          - set(cache["event_id_seed"], attributes["event_id"]) where cache["event_id_seed"] == nil and IsString(attributes["event_id"])
+          - set(cache["event_id_seed"], attributes["call_id"]) where cache["event_id_seed"] == nil and IsString(attributes["call_id"])
+          - set(cache["event_id_seed"], Concat([trace_id, span_id], "|")) where cache["event_id_seed"] == nil and (trace_id != TraceID(0x00000000000000000000000000000000) or span_id != SpanID(0x0000000000000000))
+          - set(cache["safe"]["normalization_status"], "partial") where cache["event_id_seed"] == nil
+          - set(cache["hash_session_id"], "")
+          - set(cache["hash_session_id"], cache["safe"]["session_id"]) where cache["safe"]["session_id"] != nil
+          - set(cache["hash_tool_native"], "")
+          - set(cache["hash_tool_native"], attributes["tool.name"]) where IsString(attributes["tool.name"])
+          - set(cache["hash_tool_native"], attributes["tool_name"]) where cache["hash_tool_native"] == "" and IsString(attributes["tool_name"])
+          - set(cache["hash_duration_ms"], "")
+          - set(cache["hash_duration_ms"], attributes["duration_ms"]) where attributes["duration_ms"] != nil
+          - set(cache["event_id_seed"], Concat([cache["safe"]["event_timestamp"], cache["hash_session_id"], cache["safe"]["source_event"], cache["hash_tool_native"], cache["hash_duration_ms"]], "|")) where cache["event_id_seed"] == nil
+          - set(cache["safe"]["event_id"], SHA256(cache["event_id_seed"]))
+
+          - set(body, cache["safe"])
+          - set(attributes["agent"], cache["agent"])
+          - set(attributes["client"], cache["client"])
+          - set(attributes["event_kind"], cache["event_kind"])
+          - set(attributes["schema_version"], "1")
+          - set(attributes["normalization_complete"], "true")
+
+  filter/drop_unsafe:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'attributes["schema_version"] != "1"'
+        - 'attributes["agent"] == nil'
+        - 'attributes["normalization_complete"] != "true"'
+
+  transform/finalize_logs:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - set(severity_text, "")
+          - delete_key(attributes, "normalization_complete")
+          - keep_keys(attributes, ["agent", "client", "event_kind", "tool_category", "success", "schema_version"])
+      - context: scope
+        statements:
+          - set(name, "")
+          - set(version, "")
+          - set(schema_url, "")
+          - set(attributes, ParseJSON("{}"))
+      - context: resource
+        statements:
+          - set(schema_url, "")
+          - keep_keys(attributes, ["service.name", "agent", "client", "event_kind", "tool_category", "success", "schema_version"])
+
+  groupbyattrs/normalized_labels:
+    keys:
+      - agent
+      - client
+      - event_kind
+      - tool_category
+      - success
+      - schema_version

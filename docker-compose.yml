@@ -3,9 +3,12 @@ services:
     image: ${OTELCOL_IMAGE}
     container_name: cc-otelcol
     restart: unless-stopped
-    command: ["--config=/etc/otelcol/config.yaml"]
+    command:
+      - --config=file:/etc/otelcol/config.yaml
+      - --config=file:/etc/otelcol/normalization.yaml
     volumes:
-      - ./otelcol/config.yaml:/etc/otelcol/config.yaml:ro
+      - ./otelcol:/etc/otelcol:ro
+      - ./data/otelcol:/var/lib/otelcol
     ports:
       - "127.0.0.1:${OTLP_GRPC_PORT}:4317"
       - "127.0.0.1:${OTLP_HTTP_PORT}:4318"
