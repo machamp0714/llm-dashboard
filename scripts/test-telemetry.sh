@@ -30,6 +30,20 @@ render_fixture() {
     "$source_file" >"$rendered_file"
 }
 
+wait_for_otlp_endpoint() {
+  local deadline=$((SECONDS + 30))
+
+  while (( SECONDS < deadline )); do
+    if curl -s -o /dev/null http://127.0.0.1:14318/; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  show_diagnostics
+  return 1
+}
+
 wait_for_ingestion() {
   local deadline=$((SECONDS + 30))
 
@@ -50,6 +64,7 @@ wait_for_ingestion() {
 }
 
 "${test_compose[@]}" up -d
+wait_for_otlp_endpoint
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs.json"
 render_fixture tests/fixtures/codex-logs.json "$tmp_dir/codex-logs.json"
