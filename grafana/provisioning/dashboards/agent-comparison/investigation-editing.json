@@ -9,6 +9,7 @@
   "refresh": false,
   "tags": ["agent-comparison", "telemetry", "behavior"],
   "time": {"from": "now-1h", "to": "now"},
+  "timepicker": {"refresh_intervals": [], "time_options": ["5m", "15m", "30m", "1h", "3h", "6h"]},
   "timezone": "browser",
   "templating": {
     "list": [
@@ -209,7 +210,7 @@
         {"id": "labelsToFields", "options": {"mode": "columns"}},
         {"id": "organize", "options": {"excludeByName": {"Time": true}, "indexByName": {"agent": 0, "session_id": 1, "search_pattern": 2, "reference_confidence": 3, "detection_source": 4, "Value": 5}, "renameByName": {"agent": "Agent", "session_id": "Session", "search_pattern": "Search pattern", "reference_confidence": "Confidence", "detection_source": "Detection", "Value": "回数"}}}
       ],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent, session_id, search_pattern, reference_confidence, detection_source) (sum by (agent, session_id, search_pattern, reference_confidence, detection_source, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"search\" | search_pattern != \"\" | event_id != \"\" [$__range])))"}]
+      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent, session_id, search_pattern, reference_confidence, detection_source) (sum by (agent, session_id, search_pattern, reference_confidence, detection_source, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"search\" | search_pattern != \"\" | search_pattern != \"[REDACTED]\" | event_id != \"\" [$__range])))"}]
     },
     {"id": 15, "type": "row", "title": "Sequence", "gridPos": {"h": 1, "w": 24, "x": 0, "y": 27}, "collapsed": false, "panels": []},
     {
@@ -228,13 +229,14 @@
       "id": 17, "type": "table", "title": "ツール実行順序", "gridPos": {"h": 8, "w": 14, "x": 10, "y": 28},
       "datasource": {"type": "loki", "uid": "loki"},
       "description": "式: safe event_timestamp順のtool_activity。分母: event_timestamp>0がtool event。N/A: event_timestamp=0またはsafe field欠損はN/A。重複排除: event_idごとの最初のtimestamp。表示列はevent_timestamp/tool_category/operation/duration_ms/successだけです。",
-      "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A", "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": [
+      "fieldConfig": {"defaults": {"unit": "dateTimeAsIso", "noValue": "N/A", "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": [
         {"matcher": {"id": "byName", "options": "Agent"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"claude_code": {"color": "#D97757", "index": 0, "text": "Claude Code"}, "codex": {"color": "#4C9BE8", "index": 1, "text": "Codex"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
         {"matcher": {"id": "byName", "options": "Duration"}, "properties": [{"id": "unit", "value": "ms"}]}
       ]},
       "options": {"cellHeight": "sm", "footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
       "transformations": [
         {"id": "labelsToFields", "options": {"mode": "columns"}},
+        {"id": "sortBy", "options": {"sort": [{"field": "Value", "desc": false}]}},
         {"id": "organize", "options": {"excludeByName": {"Time": true, "event_id": true}, "indexByName": {"Value": 0, "agent": 1, "tool_category": 2, "operation": 3, "duration_ms": 4, "success": 5}, "renameByName": {"Value": "Event timestamp", "agent": "Agent", "tool_category": "Tool category", "operation": "Operation", "duration_ms": "Duration", "success": "Success"}}}
       ],
       "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "min by (agent, event_id, tool_category, operation, duration_ms, success) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | event_timestamp > 0 | unwrap event_timestamp | __error__=\"\" [$__range])) / 1000000"}]

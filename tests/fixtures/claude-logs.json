@@ -86,10 +86,10 @@
               "severityText": "INFO",
               "body": {"stringValue": "READ_OUTPUT_SHOULD_NOT_SURVIVE /Users/fixture-user/repo/sample/src/lib.ts"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
                 {"key": "event.id", "value": {"stringValue": "claude-read-absolute-event"}},
                 {"key": "session.id", "value": {"stringValue": "claude-read-absolute"}},
-                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "tool_name", "value": {"stringValue": "Read"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"}}
               ]
@@ -359,7 +359,7 @@
                 {"key": "tool.name", "value": {"stringValue": "Read"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench/src/main.ts"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
-                {"key": "success", "value": {"boolValue": true}}
+                {"key": "success", "value": {"stringValue": "true"}}
               ]
             },
             {
@@ -367,13 +367,13 @@
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_RAW_REREAD_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-read-2"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
-                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "tool_name", "value": {"stringValue": "Read"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench/src/main.ts"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
-                {"key": "success", "value": {"boolValue": true}}
+                {"key": "success", "value": {"stringValue": "true"}}
               ]
             },
             {
@@ -381,14 +381,14 @@
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_RAW_SEARCH_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-search"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
-                {"key": "tool.name", "value": {"stringValue": "Grep"}},
+                {"key": "tool_name", "value": {"stringValue": "Grep"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench/src"}},
                 {"key": "tool.pattern", "value": {"stringValue": "TODO"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
-                {"key": "success", "value": {"boolValue": true}}
+                {"key": "success", "value": {"stringValue": "true"}}
               ]
             },
             {
@@ -396,13 +396,13 @@
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_RAW_WRITE_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "tool_result:Write"}},
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-write"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
-                {"key": "tool.name", "value": {"stringValue": "Write"}},
+                {"key": "tool_name", "value": {"stringValue": "Write"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench/src/main.ts"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
-                {"key": "success", "value": {"boolValue": true}},
+                {"key": "success", "value": {"stringValue": "true"}},
                 {"key": "duration_ms", "value": {"intValue": "40"}},
                 {"key": "decision", "value": {"stringValue": "accept"}},
                 {"key": "attempt", "value": {"intValue": "2"}}
@@ -413,10 +413,11 @@
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_APPROVAL_ARGS_SHOULD_NOT_SURVIVE secret=BEHAVIOR_SECRET_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.tool_decision"}},
+                {"key": "event.name", "value": {"stringValue": "tool_decision"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-approval"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
                 {"key": "decision", "value": {"stringValue": "accept"}},
+                {"key": "tool_name", "value": {"stringValue": "Bash"}},
                 {"key": "approval_policy", "value": {"stringValue": "on-request"}},
                 {"key": "sandbox_policy", "value": {"stringValue": "workspace-write"}},
                 {"key": "app.version", "value": {"stringValue": "1.2.3"}},
@@ -432,7 +433,7 @@
               "severityText": "ERROR",
               "body": {"stringValue": "BEHAVIOR_ERROR_MESSAGE_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.api_error"}},
+                {"key": "event.name", "value": {"stringValue": "api_error"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-api-error"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
                 {"key": "attempt", "value": {"intValue": "3"}},
@@ -447,16 +448,32 @@
             {
               "timeUnixNano": "__TIME_MINUS_7S__",
               "severityText": "INFO",
+              "body": {"stringValue": "BEHAVIOR_API_REQUEST_BODY_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-behavior-api-request"}},
+                {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
+                {"key": "input_tokens", "value": {"intValue": "10"}},
+                {"key": "output_tokens", "value": {"intValue": "5"}},
+                {"key": "model", "value": {"stringValue": "claude-behavior-model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "cli"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_7S__",
+              "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_COMPACTION_DETAILS_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.compaction"}},
+                {"key": "event.name", "value": {"stringValue": "compaction"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-compaction"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
                 {"key": "model", "value": {"stringValue": "claude-behavior-model"}},
                 {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
                 {"key": "originator", "value": {"stringValue": "cli"}},
                 {"key": "session_source", "value": {"stringValue": "cli"}},
-                {"key": "success", "value": {"boolValue": true}},
+                {"key": "success", "value": {"stringValue": "true"}},
                 {"key": "duration_ms", "value": {"intValue": "120"}}
               ]
             },
@@ -465,7 +482,7 @@
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_SKILL_NAME_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.skill_activated"}},
+                {"key": "event.name", "value": {"stringValue": "skill_activated"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-skill"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
                 {"key": "model", "value": {"stringValue": "claude-behavior-model"}},
@@ -476,11 +493,27 @@
               ]
             },
             {
+              "timeUnixNano": "__TIME_MINUS_6S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "BEHAVIOR_MISSING_POLICY_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_decision"}},
+                {"key": "event.id", "value": {"stringValue": "claude-behavior-approval-missing-policy"}},
+                {"key": "session.id", "value": {"stringValue": "claude-behavior-missing-policy"}},
+                {"key": "decision", "value": {"stringValue": "reject"}},
+                {"key": "tool_name", "value": {"stringValue": "Bash"}},
+                {"key": "model", "value": {"stringValue": "claude-behavior-model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "cli"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
               "timeUnixNano": "__TIME_MINUS_5S__",
               "severityText": "INFO",
               "body": {"stringValue": "BEHAVIOR_SUBAGENT_DETAILS_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.subagent_completed"}},
+                {"key": "event.name", "value": {"stringValue": "subagent_completed"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-subagent"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-session"}},
                 {"key": "model", "value": {"stringValue": "claude-behavior-model"}},
@@ -491,13 +524,29 @@
               ]
             },
             {
+              "timeUnixNano": "__TIME_MINUS_5S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "BEHAVIOR_REDACTED_PATTERN_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
+                {"key": "event.id", "value": {"stringValue": "claude-behavior-redacted-search"}},
+                {"key": "session.id", "value": {"stringValue": "claude-behavior-redacted-only"}},
+                {"key": "tool_name", "value": {"stringValue": "Grep"}},
+                {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/behavior-redacted-only/src"}},
+                {"key": "tool.pattern", "value": {"stringValue": "secret_token"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-redacted-only"}},
+                {"key": "success", "value": {"stringValue": "true"}}
+              ]
+            },
+            {
               "timeUnixNano": "__TIME_MINUS_4S__",
               "severityText": "WARN",
               "body": {"stringValue": "BEHAVIOR_INVALID_VALUES_SHOULD_NOT_SURVIVE"},
               "attributes": [
-                {"key": "event.name", "value": {"stringValue": "claude_code.tool_decision"}},
+                {"key": "event.name", "value": {"stringValue": "tool_decision"}},
                 {"key": "event.id", "value": {"stringValue": "claude-behavior-invalid"}},
                 {"key": "session.id", "value": {"stringValue": "claude-behavior-invalid"}},
+                {"key": "success", "value": {"stringValue": "true"}},
                 {"key": "decision", "value": {"stringValue": "allow-all"}},
                 {"key": "attempt", "value": {"intValue": "101"}},
                 {"key": "approval_policy", "value": {"stringValue": "always"}},

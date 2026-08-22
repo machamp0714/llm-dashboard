@@ -868,5 +868,64 @@ assert_contract(
   "調査・自律性dashboardが欠損をvector(0)へ変換しています"
 )
 
+fix_round_1_failures = []
+
+[investigation, autonomy].each do |dashboard|
+  guarded_timepicker = dashboard.dig("timepicker", "refresh_intervals") == [] &&
+    dashboard.dig("timepicker", "time_options") == %w[5m 15m 30m 1h 3h 6h]
+  fix_round_1_failures << "#{dashboard['title']}にbounded timepicker guardがありません" unless guarded_timepicker
+end
+
+timeline_sort = Array(timeline_panel["transformations"]).find { |transformation| transformation["id"] == "sortBy" }
+timeline_is_datetime = timeline_panel.dig("fieldConfig", "defaults", "unit") == "dateTimeAsIso"
+timeline_is_ascending = Array(timeline_sort&.dig("options", "sort")).any? do |sort|
+  sort["field"] == "Value" && sort["desc"] == false
+end
+unless timeline_is_datetime && timeline_is_ascending
+  fix_round_1_failures << "timelineにevent timestampの日時unitまたは昇順sortByがありません"
+end
+
+native_filter_terms = %w[workspace model originator session_source]
+native_panels = autonomy_data_panels.select { |panel| datasource_uid(panel["datasource"]) == "prometheus" }
+native_notice = autonomy_panels_by_title.fetch("比較条件の注意").dig("options", "content").to_s
+unless native_filter_terms.all? { |term| native_notice.include?(term) } && native_notice.include?("適用されません")
+  fix_round_1_failures << "先頭説明にnative panelへ非適用の4 filterが明示されていません"
+end
+native_panels.each do |panel|
+  description = panel["description"].to_s
+  unless native_filter_terms.all? { |term| description.include?(term) } && description.include?("適用されません")
+    fix_round_1_failures << "native panelに非適用の4 filterが明示されていません: #{panel['title']}"
+  end
+end
+
+unless panel_expressions(pattern_table).all? { |query| query.include?('search_pattern != "[REDACTED]"') }
+  fix_round_1_failures << "検索pattern一覧が[REDACTED]を除外していません"
+end
+
+unless panel_expressions(approval_panel).all? do |query|
+  query.include?('approval_policy != ""') && query.include?('sandbox_policy != ""')
+end
+  fix_round_1_failures << "approval queryがpolicy/sandbox欠損eventを除外していません"
+end
+
+api_targets = Array(api_failure_panel["targets"]).to_h { |target| [target["refId"], target["expr"].to_s] }
+claude_api_query = api_targets["A"].to_s
+codex_api_query = api_targets["B"].to_s
+unless api_targets.keys.sort == %w[A B] &&
+       claude_api_query.include?('agent="claude_code"') &&
+       claude_api_query.include?("claude_code.api_error") &&
+       claude_api_query.include?("claude_code.api_request") &&
+       !claude_api_query.include?("success=") &&
+       codex_api_query.include?('agent="codex"') &&
+       codex_api_query.include?('success="false"') &&
+       codex_api_query.include?('success=~"true|false"')
+  fix_round_1_failures << "API失敗率がClaude event境界とCodex success境界の別seriesではありません"
+end
+
+unless fix_round_1_failures.empty?
+  fix_round_1_failures.each { |failure| warn "NG: #{failure}" }
+  exit 1
+end
+
 puts "dashboard契約: OK (#{dashboards.length} dashboards, #{overview_data_panels.length} overview panels)"
 RUBY

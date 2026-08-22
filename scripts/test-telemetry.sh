@@ -1014,6 +1014,12 @@ assert_normalized_logs() {
         and .stream.success == "false"
       )
       and any($events[];
+        .line.source_event == "claude_code.api_request"
+        and .line.session_id == "claude-behavior-session"
+        and (.line | has("success") | not)
+        and (.stream | has("success") | not)
+      )
+      and any($events[];
         .line.source_event == "codex.api_request"
         and .line.session_id == "codex-behavior-session"
         and .line.attempt == 2
@@ -1021,8 +1027,16 @@ assert_normalized_logs() {
         and .stream.event_kind == "error"
       )
       and any($events[];
-        .line.source_event == "tool_result:Write"
+        .line.source_event == "codex.api_request"
+        and .line.success == true
+        and .stream.success == "true"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.tool_result"
         and .line.session_id == "claude-behavior-session"
+        and .line.tool_native == "Write"
+        and .line.success == true
+        and .stream.success == "true"
         and (.line | has("approval_decision") | not)
         and (.line | has("attempt") | not)
       )
@@ -1033,10 +1047,36 @@ assert_normalized_logs() {
         and (.line | has("attempt") | not)
       )
       and any($events[];
+        .line.source_event == "claude_code.tool_result"
+        and .line.tool_native == "Read"
+        and .stream.event_kind == "tool_activity"
+        and .stream.tool_category == "file"
+        and .line.success == true
+        and .stream.success == "true"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.compaction"
+        and .line.success == true
+        and .stream.success == "true"
+      )
+      and any($events[];
         .line.source_event == "claude_code.skill_activated"
         and .stream.event_kind == "tool_activity"
         and .stream.tool_category == "skill"
         and .line.operation == "execute"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.tool_decision"
+        and .line.approval_decision == "reject"
+        and (.line | has("approval_policy") | not)
+        and (.line | has("sandbox_policy") | not)
+        and .stream.event_kind == "approval"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.tool_result"
+        and .line.search_pattern == "[REDACTED]"
+        and .stream.event_kind == "tool_activity"
+        and .stream.tool_category == "search"
       )
       and any($events[];
         .line.source_event == "claude_code.subagent_completed"
@@ -1051,6 +1091,7 @@ assert_normalized_logs() {
             and .line.normalization_status == "partial"
             and (.line | has("approval_decision") | not)
             and (.line | has("attempt") | not)
+            and (.line | has("success") | not)
             and (.line | has("approval_policy") | not)
             and (.line | has("sandbox_policy") | not)
             and (.line | has("app_version") | not)
@@ -1173,7 +1214,7 @@ assert_normalized_logs() {
       )
       and any($events[];
         .line.session_id == "claude-dashboard-session"
-        and .line.source_event == "api_request"
+        and .line.source_event == "claude_code.api_request"
         and .line.success == false
         and .line.duration_ms == 120.5
         and .line.model == "claude-3-7-sonnet"
@@ -2081,6 +2122,7 @@ behavior_loki_expression() {
   local dashboard_path=$1
   local title=$2
   local ref_id=$3
+  local workspace=${4:-behavior-bench}
   local query
 
   query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
@@ -2101,7 +2143,7 @@ behavior_loki_expression() {
   query="${query//\$__interval/1m}"
   query="${query//\$agent/.*}"
   query="${query//\$client/.*}"
-  query="${query//\$workspace/behavior-bench}"
+  query="${query//\$workspace/$workspace}"
   query="${query//\$model/.*}"
   query="${query//\$originator/.*}"
   query="${query//\$session_source/.*}"
@@ -2115,9 +2157,10 @@ run_behavior_loki_query() {
   local title=$2
   local ref_id=$3
   local result_file=$4
+  local workspace=${5:-behavior-bench}
   local query
 
-  query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id")"
+  query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id" "$workspace")"
   if ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
     echo "NG: behavior queryをLokiへ送信できません: $title/$ref_id" >&2
@@ -2127,6 +2170,22 @@ run_behavior_loki_query() {
     echo "NG: behavior queryをLoki 3.3.2が実行できません: $title/$ref_id" >&2
     cat "$result_file" >&2
     printf '\nquery=%s\n' "$query" >&2
+    return 1
+  fi
+}
+
+assert_behavior_loki_no_series() {
+  local assertion_name=$1
+  local dashboard_path=$2
+  local title=$3
+  local ref_id=$4
+  local workspace=$5
+  local result_file="$tmp_dir/behavior-${assertion_name}.json"
+
+  run_behavior_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file" "$workspace"
+  if ! jq -e '.data.result | length == 0' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: seriesが存在します" >&2
+    jq -c '.data.result' "$result_file" >&2
     return 1
   fi
 }
@@ -2225,13 +2284,15 @@ assert_behavior_dashboard_runtime() {
   assert_behavior_agent_value approval-request-codex "$autonomy_dashboard_path" "Approval要求・承認・拒否" A codex 1
   assert_behavior_agent_value approval-approved-claude "$autonomy_dashboard_path" "Approval要求・承認・拒否" B claude_code 1
   assert_behavior_agent_value approval-approved-codex "$autonomy_dashboard_path" "Approval要求・承認・拒否" B codex 1
-  assert_behavior_agent_value api-failure-claude "$autonomy_dashboard_path" "API失敗率" A claude_code 100
-  assert_behavior_agent_value api-failure-codex "$autonomy_dashboard_path" "API失敗率" A codex 100
+  assert_behavior_agent_value api-failure-claude "$autonomy_dashboard_path" "API失敗率" A claude_code 50
+  assert_behavior_agent_value api-failure-codex "$autonomy_dashboard_path" "API失敗率" B codex 50
   assert_behavior_agent_value retry-claude "$autonomy_dashboard_path" "再試行" A claude_code 2
   assert_behavior_agent_value retry-codex "$autonomy_dashboard_path" "再試行" B codex 1
   assert_behavior_agent_value compaction-claude "$autonomy_dashboard_path" "Context Compaction" A claude_code 1
   assert_behavior_agent_value skill-claude "$autonomy_dashboard_path" "Skill利用" A claude_code 1
   assert_behavior_agent_value subagent-claude "$autonomy_dashboard_path" "Subagent利用" A claude_code 1
+  assert_behavior_loki_no_series redacted-search-pattern "$investigation_dashboard_path" \
+    "検索pattern一覧" A behavior-redacted-only
 
   echo 'behavior dashboard runtime values: OK'
 }
