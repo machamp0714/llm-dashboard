@@ -4,6 +4,9 @@ set -euo pipefail
 test_compose=(docker compose -p cc-telemetry-test -f tests/compose.yml)
 tmp_dir=""
 query_start=""
+tokens_cache_dashboard_path="${TOKENS_CACHE_DASHBOARD_PATH:-grafana/provisioning/dashboards/agent-comparison/tokens-cache.json}"
+tokens_cache_query_start=""
+tokens_cache_query_end=""
 
 cleanup() {
   "${test_compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -29,6 +32,45 @@ render_fixture() {
   jq --arg now "$now" \
     'walk(if type == "string" and . == "__TIME_UNIX_NANO__" then $now else . end)' \
     "$source_file" >"$rendered_file"
+}
+
+render_tokens_cache_runtime_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+  local now_seconds
+
+  now_seconds="$(date +%s)"
+  tokens_cache_query_start="$((now_seconds - 21600))000000000"
+  tokens_cache_query_end="$((now_seconds + 60))000000000"
+
+  jq \
+    --arg minus_5h "$((now_seconds - 18000))000000000" \
+    --arg minus_2h "$((now_seconds - 7200))000000000" \
+    --arg minus_90m "$((now_seconds - 5400))000000000" \
+    --arg minus_80m "$((now_seconds - 4800))000000000" \
+    --arg minus_75m "$((now_seconds - 4500))000000000" \
+    --arg minus_70m "$((now_seconds - 4200))000000000" \
+    --arg minus_45m "$((now_seconds - 2700))000000000" \
+    --arg minus_40m "$((now_seconds - 2400))000000000" \
+    --arg minus_35m "$((now_seconds - 2100))000000000" \
+    --arg minus_30m "$((now_seconds - 1800))000000000" '
+      walk(
+        if type != "string" then .
+        elif . == "__TIME_MINUS_5H__" then $minus_5h
+        elif . == "__TIME_MINUS_2H__" then $minus_2h
+        elif . == "__TIME_MINUS_90M__" then $minus_90m
+        elif . == "__TIME_MINUS_80M__" then $minus_80m
+        elif . == "__TIME_MINUS_75M__" then $minus_75m
+        elif . == "__TIME_MINUS_70M__" then $minus_70m
+        elif . == "__TIME_MINUS_45M__" then $minus_45m
+        elif . == "__TIME_MINUS_40M__" then $minus_40m
+        elif . == "__TIME_MINUS_35M__" then $minus_35m
+        elif . == "__TIME_MINUS_30M__" then $minus_30m
+        else .
+        end
+      )
+      | .resourceLogs[].scopeLogs[].logRecords |= sort_by(.timeUnixNano | tonumber)
+    ' "$source_file" >"$rendered_file"
 }
 
 add_metric_boundary_attributes() {
@@ -840,7 +882,10 @@ wait_for_ingestion() {
   local deadline=$((SECONDS + 30))
 
   while (( SECONDS < deadline )); do
-    if curl -fsS -G --data-urlencode 'query={schema_version="1"}' http://127.0.0.1:13100/loki/api/v1/query_range \
+    if curl -fsS -G \
+      --data-urlencode 'query={schema_version="1"}' \
+      --data-urlencode "start=$query_start" \
+      http://127.0.0.1:13100/loki/api/v1/query_range \
       | jq -e '.status == "success" and (.data.result | length > 0)' >/dev/null \
       && curl -fsS http://127.0.0.1:18889/metrics \
       | grep -q 'agent_telemetry_events_total'; then
@@ -1562,6 +1607,224 @@ assert_normalized_logs() {
   fi
 }
 
+wait_for_tokens_cache_runtime_ingestion() {
+  local deadline=$((SECONDS + 30))
+  local result_file="$tmp_dir/tokens-cache-ingestion.json"
+  local query
+
+  query='sum(count_over_time({schema_version="1",agent="codex",event_kind="token_usage"} | json | model=~"tokens-cache-.*" [6h]))'
+  while (( SECONDS < deadline )); do
+    if curl -fsS -G --data-urlencode "query=$query" \
+      http://127.0.0.1:13100/loki/api/v1/query >"$result_file" \
+      && jq -e '
+        .status == "success"
+        and (.data.result | length == 1)
+        and ((.data.result[0].value[1] | tonumber) == 11)
+      ' "$result_file" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo 'NG: tokens/cache runtime fixture 11件が30秒以内にLokiへ到達しません' >&2
+  cat "$result_file" >&2 || true
+  show_diagnostics
+  return 1
+}
+
+tokens_cache_query_expression() {
+  local title=$1
+  local ref_id=$2
+  local query
+
+  if [[ ! -f "$tokens_cache_dashboard_path" ]]; then
+    echo "NG: tokens/cache dashboardが見つかりません: $tokens_cache_dashboard_path" >&2
+    return 1
+  fi
+
+  query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
+    [
+      .panels[]
+      | select(.title == $title)
+      | .targets[]
+      | select(.refId == $ref_id)
+      | .expr
+    ]
+    | if length == 1 then .[0] else error("target式が一意ではありません") end
+  ' "$tokens_cache_dashboard_path")" || {
+    echo "NG: tokens/cache target式を取得できません: $title/$ref_id" >&2
+    return 1
+  }
+
+  query="${query//\$__range/6h}"
+  query="${query//\$__interval/10m}"
+  query="${query//\$agent/codex}"
+  query="${query//\$client/.*}"
+  query="${query//\$workspace/tokens-cache-runtime}"
+  query="${query//\$originator/.*}"
+  query="${query//\$session_source/.*}"
+  printf '%s' "$query"
+}
+
+run_tokens_cache_query() {
+  local title=$1
+  local ref_id=$2
+  local model=$3
+  local result_file=$4
+  local query
+
+  query="$(tokens_cache_query_expression "$title" "$ref_id")"
+  query="${query//\$model/$model}"
+
+  if ! curl -sS -G --data-urlencode "query=$query" \
+    http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
+    echo "NG: tokens/cache queryをLokiへ送信できません: $title/$ref_id ($model)" >&2
+    return 1
+  fi
+  if ! jq -e '.status == "success"' "$result_file" >/dev/null; then
+    echo "NG: tokens/cache queryをLoki 3.3.2が実行できません: $title/$ref_id ($model)" >&2
+    cat "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_tokens_cache_value() {
+  local assertion_name=$1
+  local title=$2
+  local ref_id=$3
+  local model=$4
+  local expected=$5
+  local result_file="$tmp_dir/tokens-cache-value-${assertion_name}.json"
+
+  run_tokens_cache_query "$title" "$ref_id" "$model" "$result_file"
+  if ! jq -e --argjson expected "$expected" '
+    [
+      .data.result[]
+      | select(.metric.agent == "codex")
+      | .value[1]
+      | tonumber
+    ] as $values
+    | ($values | length == 1)
+      and ($values[0] >= ($expected - 0.000001))
+      and ($values[0] <= ($expected + 0.000001))
+  ' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: expected $expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_tokens_cache_na() {
+  local assertion_name=$1
+  local title=$2
+  local ref_id=$3
+  local model=$4
+  local result_file="$tmp_dir/tokens-cache-na-${assertion_name}.json"
+
+  run_tokens_cache_query "$title" "$ref_id" "$model" "$result_file"
+  if ! jq -e '.data.result | length == 0' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: expected N/A" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_tokens_cache_retransmit_streams() {
+  local result_file="$tmp_dir/tokens-cache-retransmit-streams.json"
+  local query
+
+  query='{schema_version="1",agent="codex",event_kind="token_usage"} | json | model="tokens-cache-valid"'
+  curl -fsS -G \
+    --data-urlencode "query=$query" \
+    --data-urlencode "start=$tokens_cache_query_start" \
+    --data-urlencode "end=$tokens_cache_query_end" \
+    --data-urlencode 'direction=forward' \
+    --data-urlencode 'limit=100' \
+    http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file"
+
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?
+      | {
+          client: $result.stream.client,
+          line: (.[1] | fromjson)
+        }
+      | select(.line.model == "tokens-cache-valid")
+      | {client, event_id: .line.event_id}
+    ] as $events
+    | ($events | length == 4)
+      and (($events | map(.event_id) | unique | length) == 3)
+      and ([
+        $events
+        | group_by(.event_id)[]
+        | select(
+            length == 2
+            and ([.[].client] | unique | sort) == ["cli", "desktop"]
+          )
+      ] | length == 1)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: 同一event_id再送が別timestamp・別indexed streamのfixtureになっていません' >&2
+    jq -c '[.data.result[] | {stream, values}]' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_tokens_cache_dashboard_runtime() {
+  assert_tokens_cache_retransmit_streams
+
+  assert_tokens_cache_value \
+    'logical-input-deduplicated' 'Logical Input Tokens' A 'tokens-cache-valid' 200
+  assert_tokens_cache_value \
+    'cache-read-ratio-of-sums' 'Cache Read Ratio' A 'tokens-cache-valid' 35
+  assert_tokens_cache_value \
+    'cache-utilization-complete' 'Cache利用応答率' A 'tokens-cache-valid' 100
+  assert_tokens_cache_value \
+    'cache-reuse-complete' 'Cache Reuse Factor' A 'tokens-cache-valid' 3.5
+
+  assert_tokens_cache_value \
+    'cache-read-explicit-zero' 'Cache Read Ratio' A 'tokens-cache-zero' 0
+  assert_tokens_cache_value \
+    'cache-utilization-explicit-zero' 'Cache利用応答率' A 'tokens-cache-zero' 0
+  assert_tokens_cache_na \
+    'cache-read-missing-field' 'Cache Read Ratio' A 'tokens-cache-missing'
+  assert_tokens_cache_na \
+    'cache-utilization-missing-field' 'Cache利用応答率' A 'tokens-cache-missing'
+
+  assert_tokens_cache_value \
+    'warm-complete' 'Warm Response Cache Read Ratio' A 'tokens-cache-valid' 50
+  assert_tokens_cache_na \
+    'warm-one-response' 'Warm Response Cache Read Ratio' A 'tokens-cache-zero'
+  assert_tokens_cache_na \
+    'warm-zero-denominator' 'Warm Response Cache Read Ratio' A 'tokens-cache-denominator-zero'
+  assert_tokens_cache_na \
+    'warm-timestamp-tie' 'Warm Response Cache Read Ratio' A 'tokens-cache-tie'
+  assert_tokens_cache_na \
+    'warm-missing-field' 'Warm Response Cache Read Ratio' A 'tokens-cache-missing'
+
+  assert_tokens_cache_value \
+    'warm-quality-one-response' 'Reported / Derived Total差分' F 'tokens-cache-zero' 1
+  assert_tokens_cache_value \
+    'warm-quality-zero-denominator' 'Reported / Derived Total差分' G 'tokens-cache-denominator-zero' 1
+  assert_tokens_cache_value \
+    'warm-quality-timestamp-tie' 'Reported / Derived Total差分' H 'tokens-cache-tie' 1
+  assert_tokens_cache_value \
+    'warm-quality-missing-field' 'Reported / Derived Total差分' I 'tokens-cache-missing' 1
+}
+
+run_tokens_cache_runtime_test() {
+  local fixture_file="$tmp_dir/tokens-cache-runtime.json"
+
+  render_tokens_cache_runtime_fixture \
+    tests/fixtures/tokens-cache-runtime.json "$fixture_file"
+  curl -fsS -H 'Content-Type: application/json' \
+    --data-binary @"$fixture_file" \
+    http://127.0.0.1:14318/v1/logs >/dev/null
+  wait_for_tokens_cache_runtime_ingestion
+  assert_tokens_cache_dashboard_runtime
+  echo 'tokens/cache dashboard runtime test: OK'
+}
+
 run_overview_query() {
   local title=$1
   local agent=$2
@@ -1671,7 +1934,10 @@ assert_normalized_log_count() {
 
   while (( SECONDS < deadline )); do
     if curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file" \
-      && grep -q '^agent_telemetry_events_total{' "$metrics_file"; then
+      && grep -Eq '^agent_telemetry_events_total\{agent="claude_code",client="cli",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+      && grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+      && grep -Eq '^agent_telemetry_events_total\{agent="claude_code",client="cli",event_kind="tool_activity"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+      && grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="tool_activity"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
       break
     fi
     sleep 1
@@ -2204,6 +2470,13 @@ assert_queue_recovery() {
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
 assert_collector_runtime_and_storage_scope
+
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then
+  run_tokens_cache_runtime_test
+  exit 0
+fi
+
+run_tokens_cache_runtime_test
 query_start="$(date +%s)000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"

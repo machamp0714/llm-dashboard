@@ -1,0 +1,211 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "codex"}},
+          {"key": "service.version", "value": {"stringValue": "tokens-cache-runtime-fixture"}}
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {"name": "tokens-cache-runtime-fixture"},
+          "logRecords": [
+            {
+              "timeUnixNano": "__TIME_MINUS_5H__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache valid response 1"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-valid-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-valid-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-valid"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "cached_token_count", "value": {"intValue": "20"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "10"}},
+                {"key": "output_token_count", "value": {"intValue": "10"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_2H__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache valid response 1 retransmit"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-valid-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-valid-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-valid"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_desktop"}},
+                {"key": "session_source", "value": {"stringValue": "desktop"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "cached_token_count", "value": {"intValue": "20"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "10"}},
+                {"key": "output_token_count", "value": {"intValue": "10"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_90M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache valid response 2"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-valid-event-2"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-valid-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-valid"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "60"}},
+                {"key": "cached_token_count", "value": {"intValue": "30"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "5"}},
+                {"key": "output_token_count", "value": {"intValue": "8"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_30M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache valid response 3"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-valid-event-3"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-valid-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-valid"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "40"}},
+                {"key": "cached_token_count", "value": {"intValue": "20"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "5"}},
+                {"key": "output_token_count", "value": {"intValue": "7"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_70M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache explicit zero"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-zero-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-zero-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-zero"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "vscode"}},
+                {"key": "session_source", "value": {"stringValue": "ide"}},
+                {"key": "input_token_count", "value": {"intValue": "50"}},
+                {"key": "cached_token_count", "value": {"intValue": "0"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "0"}},
+                {"key": "output_token_count", "value": {"intValue": "4"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_80M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache zero denominator response 1"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-denominator-zero-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-denominator-zero-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-denominator-zero"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "cached_token_count", "value": {"intValue": "10"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "1"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_40M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache zero denominator response 2"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-denominator-zero-event-2"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-denominator-zero-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-denominator-zero"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "0"}},
+                {"key": "cached_token_count", "value": {"intValue": "0"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "0"}},
+                {"key": "output_token_count", "value": {"intValue": "2"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_45M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache timestamp tie response 1"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-tie-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-tie-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-tie"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "cached_token_count", "value": {"intValue": "10"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "1"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_45M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache timestamp tie response 2"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-tie-event-2"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-tie-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-tie"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "originator", "value": {"stringValue": "codex_desktop"}},
+                {"key": "session_source", "value": {"stringValue": "desktop"}},
+                {"key": "input_token_count", "value": {"intValue": "50"}},
+                {"key": "cached_token_count", "value": {"intValue": "20"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "1"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_75M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache missing cached field response 1"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-missing-event-1"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-missing-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-missing"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "input_token_count", "value": {"intValue": "100"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_35M__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tokens cache missing cached field response 2"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "event.id", "value": {"stringValue": "tokens-cache-missing-event-2"}},
+                {"key": "session.id", "value": {"stringValue": "tokens-cache-missing-session"}},
+                {"key": "model", "value": {"stringValue": "tokens-cache-missing"}},
+                {"key": "repo.root", "value": {"stringValue": "/workspace/tokens-cache-runtime"}},
+                {"key": "input_token_count", "value": {"intValue": "50"}},
+                {"key": "cached_token_count", "value": {"intValue": "25"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "5"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
