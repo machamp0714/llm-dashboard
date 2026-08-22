@@ -1,4 +1,4 @@
-.PHONY: up down reload logs ps
+.PHONY: up down reload logs ps smoke names test-config test-telemetry test
 
 up:
 	docker compose up -d
@@ -20,3 +20,11 @@ smoke:
 
 names:
 	@curl -s 'http://localhost:9090/api/v1/label/__name__/values' | tr ',' '\n' | grep claude_code || echo "no claude_code metrics yet"
+
+test-config:
+	bash scripts/test-config.sh
+
+test-telemetry:
+	bash scripts/test-telemetry.sh
+
+test: test-config test-telemetry

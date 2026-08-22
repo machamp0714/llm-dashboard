@@ -1,0 +1,34 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "codex"}}
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {"name": "codex-fixture"},
+          "metrics": [
+            {
+              "name": "codex.turn.token_usage",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": false,
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1000",
+                    "attributes": [
+                      {"key": "type", "value": {"stringValue": "input"}}
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

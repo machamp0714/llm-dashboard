@@ -1,0 +1,34 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "claude-code"}}
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {"name": "claude-code-fixture"},
+          "metrics": [
+            {
+              "name": "claude_code.token.usage",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": false,
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "100",
+                    "attributes": [
+                      {"key": "type", "value": {"stringValue": "input"}}
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

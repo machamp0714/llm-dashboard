@@ -1,0 +1,61 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "codex"}},
+          {"key": "service.version", "value": {"stringValue": "fixture"}}
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {"name": "codex-fixture"},
+          "logRecords": [
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "conversation started"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.conversation_starts"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "response.completed input=1000 cached=700 cache_write=100 output=200 reasoning=50 OUTPUT_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive fixture-user@example.invalid /Users/fixture-user/"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "input_tokens", "value": {"intValue": "1000"}},
+                {"key": "cached_tokens", "value": {"intValue": "700"}},
+                {"key": "cache_write_tokens", "value": {"intValue": "100"}},
+                {"key": "output_tokens", "value": {"intValue": "200"}},
+                {"key": "reasoning_tokens", "value": {"intValue": "50"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "*** Begin Patch\\n*** Update File: src/main.ts\\n+PATCH_SHOULD_NOT_SURVIVE\\n*** End Patch"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "tool.target", "value": {"stringValue": "src/main.ts"}},
+                {"key": "tool.patch", "value": {"stringValue": "PATCH_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "PROMPT_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.user_prompt"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

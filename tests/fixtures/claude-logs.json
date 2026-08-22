@@ -1,0 +1,49 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "claude-code"}},
+          {"key": "service.version", "value": {"stringValue": "fixture"}}
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {"name": "claude-code-fixture"},
+          "logRecords": [
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "api_request input=100 cache_read=60 cache_creation=20 output=30 PROMPT_SHOULD_NOT_SURVIVE OUTPUT_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive fixture-user@example.invalid /Users/fixture-user/"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "api_request"}},
+                {"key": "input_tokens", "value": {"intValue": "100"}},
+                {"key": "cache_read_input_tokens", "value": {"intValue": "60"}},
+                {"key": "cache_creation_input_tokens", "value": {"intValue": "20"}},
+                {"key": "output_tokens", "value": {"intValue": "30"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "rg password /Users/fixture-user/repo/sample/src"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Bash"}},
+                {"key": "tool.command", "value": {"stringValue": "rg password /Users/fixture-user/repo/sample/src"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

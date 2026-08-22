@@ -1,0 +1,36 @@
+name: cc-telemetry-test
+
+services:
+  otelcol-test:
+    image: ${OTELCOL_IMAGE:-otel/opentelemetry-collector-contrib:0.116.1}
+    command:
+      - --config=file:/etc/otelcol/config.yaml
+      - --config=file:/etc/otelcol/normalization.yaml
+    volumes:
+      - ../otelcol:/etc/otelcol:ro
+      - otelcol-test-data:/var/lib/otelcol
+    ports:
+      - 127.0.0.1:14318:4318
+      - 127.0.0.1:18889:8889
+      - 127.0.0.1:18888:8888
+    depends_on:
+      loki-test:
+        condition: service_healthy
+  loki-test:
+    image: ${LOKI_IMAGE:-grafana/loki:3.3.2}
+    command: [-config.file=/etc/loki/config.yaml]
+    volumes:
+      - ../loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-test-data:/loki
+    ports:
+      - 127.0.0.1:13100:3100
+    healthcheck:
+      test: [CMD, wget, -q, -O-, http://localhost:3100/ready]
+    networks:
+      default:
+        aliases:
+          - loki
+
+volumes:
+  otelcol-test-data: {}
+  loki-test-data: {}
