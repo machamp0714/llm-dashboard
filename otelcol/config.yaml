@@ -29,17 +29,33 @@ exporters:
     endpoint: http://loki:3100/otlp
     tls:
       insecure: true
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      queue_size: 5000
+      num_consumers: 1
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 10m
 
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
+  file_storage:
+    directory: /var/lib/otelcol/storage
+    create_directory: true
 
 service:
-  extensions: [health_check]
+  extensions: [health_check, file_storage]
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888
   pipelines:
     metrics:
       receivers: [otlp, count/normalized_logs]
-      processors: [batch]
+      processors: [transform/normalize_metrics, batch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]

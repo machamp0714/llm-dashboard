@@ -1,4 +1,24 @@
 services:
+  otelcol-storage-init:
+    image: ${OTELCOL_STORAGE_INIT_IMAGE:-busybox:1.37.0}
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - sh
+      - -ec
+      - |
+        chown 0:0 /var/lib/otelcol
+        mkdir -p /var/lib/otelcol/storage
+        chown -R 10001:10001 /var/lib/otelcol
+    volumes:
+      - ./data/otelcol:/var/lib/otelcol
+    restart: "no"
+
   otelcol:
     image: ${OTELCOL_IMAGE}
     container_name: cc-otelcol
@@ -19,6 +39,8 @@ services:
     # (CMD wget ...) は実行不可（unhealthy 固定になる）。health_check
     # extension の疎通はホスト側から `curl :13133` で確認する（Step 5）。
     depends_on:
+      otelcol-storage-init:
+        condition: service_completed_successfully
       loki:
         condition: service_healthy
 

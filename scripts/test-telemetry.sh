@@ -31,6 +31,92 @@ render_fixture() {
     "$source_file" >"$rendered_file"
 }
 
+add_metric_boundary_attributes() {
+  local source_file=$1
+  local rendered_file=$2
+  local agent=$3
+
+  jq --arg agent "$agent" '
+    def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+
+    .resourceMetrics[].resource.attributes += (
+      if $agent == "claude_code" then [
+        attr("service.version"; "safe-service-version"),
+        attr("safe.resource"; "safe-resource-label"),
+        attr("User.Email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("user_account_uuid"; "RESOURCE_ACCOUNT_UUID_SHOULD_NOT_SURVIVE"),
+        attr("organization.id"; "RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE"),
+        attr("workspace.path"; "/Users/metric-fixture/RESOURCE_PATH_SHOULD_NOT_SURVIVE")
+      ] else [
+        attr("safe.resource"; "safe-resource-label"),
+        attr("user_email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("UserAccountID"; "RESOURCE_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
+        attr("ORGANIZATION_ID"; "RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE"),
+        attr("repo.root"; "/Users/metric-fixture/RESOURCE_PATH_SHOULD_NOT_SURVIVE"),
+        attr("code.file.path"; "/Users/metric-fixture/NESTED_PATH_SHOULD_NOT_SURVIVE")
+      ] end
+    )
+    | .resourceMetrics[].scopeMetrics[].metrics[].sum.dataPoints[].attributes += (
+      if $agent == "claude_code" then [
+        attr("session_id"; "claude-native-session-compat"),
+        attr("safe_label"; "safe-datapoint-label"),
+        attr("USER_ID"; "DATAPOINT_USER_ID_SHOULD_NOT_SURVIVE"),
+        attr("Account.ID"; "DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
+        attr("user.name"; "DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE"),
+        attr("file_path"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE")
+      ] else [
+        attr("safe_label"; "safe-datapoint-label"),
+        attr("user.account.uuid"; "DATAPOINT_ACCOUNT_UUID_SHOULD_NOT_SURVIVE"),
+        attr("account_id"; "DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
+        attr("username"; "DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE"),
+        attr("EMAIL"; "DATAPOINT_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("cwd"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE")
+      ] end
+    )
+  ' "$source_file" >"$rendered_file"
+}
+
+make_queue_recovery_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+  local session_id=$3
+
+  jq --arg session_id "$session_id" '
+    def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+
+    .resourceLogs[].scopeLogs[].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[].scopeLogs[].logRecords = [
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "QUEUE_RAW_BODY_SHOULD_NOT_REACH_DISK"},
+          "attributes": [
+            attr("event.name"; "codex.conversation_starts"),
+            attr("event.id"; ($session_id + "-safe-event")),
+            attr("session.id"; $session_id),
+            attr("originator"; "codex_cli_rs"),
+            attr("prompt"; "QUEUE_RAW_PROMPT_SHOULD_NOT_REACH_DISK"),
+            attr("tool.command"; "QUEUE_RAW_COMMAND_SHOULD_NOT_REACH_DISK"),
+            attr("tool.patch"; "QUEUE_RAW_PATCH_SHOULD_NOT_REACH_DISK"),
+            attr("tool.arguments"; "QUEUE_RAW_ARGS_SHOULD_NOT_REACH_DISK"),
+            attr("tool.output"; "QUEUE_RAW_OUTPUT_SHOULD_NOT_REACH_DISK")
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "QUEUE_RAW_PROMPT_EVENT_SHOULD_NOT_REACH_DISK"},
+          "attributes": [
+            attr("event.name"; "codex.user_prompt"),
+            attr("event.id"; ($session_id + "-prompt-event")),
+            attr("session.id"; $session_id),
+            attr("prompt"; "QUEUE_RAW_PROMPT_EVENT_SHOULD_NOT_REACH_DISK")
+          ]
+        }
+      ]
+  ' "$source_file" >"$rendered_file"
+}
+
 add_fixture_event_ids() {
   local source_file=$1
   local rendered_file=$2
@@ -1103,6 +1189,270 @@ assert_normalized_log_count() {
   done
 }
 
+assert_native_metric_contract() {
+  local metrics_file="$tmp_dir/native-prometheus-metrics.txt"
+  local claude_line
+  local codex_line
+  local count_lines
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  claude_line="$(grep '^claude_code_token_usage{' "$metrics_file" | head -n 1 || true)"
+  codex_line="$(grep '^codex_turn_token_usage{' "$metrics_file" | head -n 1 || true)"
+  count_lines="$(grep '^agent_telemetry_events_total{' "$metrics_file" || true)"
+
+  if [[ -z "$claude_line" || -z "$codex_line" || -z "$count_lines" ]]; then
+    echo 'NG: Claude/Codexのnative metric名または共通count metric名が維持されていません' >&2
+    grep -E '^(claude|codex|agent_telemetry)' "$metrics_file" >&2 || true
+    return 1
+  fi
+
+  if [[ "$claude_line" != *'agent="claude_code"'* \
+    || "$claude_line" != *'client="cli"'* \
+    || "$claude_line" != *'session_id="claude-native-session-compat"'* \
+    || "$claude_line" != *'safe_label="safe-datapoint-label"'* \
+    || "$claude_line" != *'safe_resource="safe-resource-label"'* \
+    || "$claude_line" != *'type="input"'* ]]; then
+    echo 'NG: Claude native metricのagent/client、session互換、または既存safe labelが一致しません' >&2
+    printf '%s\n' "$claude_line" >&2
+    return 1
+  fi
+
+  if [[ "$codex_line" != *'agent="codex"'* \
+    || "$codex_line" != *'client="unknown"'* \
+    || "$codex_line" != *'safe_label="safe-datapoint-label"'* \
+    || "$codex_line" != *'safe_resource="safe-resource-label"'* \
+    || "$codex_line" != *'type="input"'* ]]; then
+    echo 'NG: Codex native metricのagent/clientまたは既存safe labelが一致しません' >&2
+    printf '%s\n' "$codex_line" >&2
+    return 1
+  fi
+
+  if printf '%s\n%s\n' "$codex_line" "$count_lines" \
+    | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator)="'; then
+    echo 'NG: Codex native metricまたは共通count metricへ高cardinality labelが追加されました' >&2
+    printf '%s\n%s\n' "$codex_line" "$count_lines" >&2
+    return 1
+  fi
+
+  local forbidden
+  for forbidden in \
+    RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE \
+    RESOURCE_ACCOUNT_UUID_SHOULD_NOT_SURVIVE \
+    RESOURCE_ACCOUNT_ID_SHOULD_NOT_SURVIVE \
+    RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE \
+    RESOURCE_PATH_SHOULD_NOT_SURVIVE \
+    NESTED_PATH_SHOULD_NOT_SURVIVE \
+    DATAPOINT_USER_ID_SHOULD_NOT_SURVIVE \
+    DATAPOINT_EMAIL_SHOULD_NOT_SURVIVE \
+    DATAPOINT_ACCOUNT_UUID_SHOULD_NOT_SURVIVE \
+    DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE \
+    DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE \
+    DATAPOINT_PATH_SHOULD_NOT_SURVIVE \
+    /Users/metric-fixture/; do
+    if grep -Fq "$forbidden" "$metrics_file"; then
+      echo "NG: metricのresource/datapointから識別属性またはpathが除去されません: $forbidden" >&2
+      grep -E '^(claude_code_token_usage|codex_turn_token_usage)' "$metrics_file" >&2 || true
+      return 1
+    fi
+  done
+}
+
+assert_collector_self_metrics() {
+  local metrics_file="$tmp_dir/collector-self-metrics.txt"
+
+  if ! curl -fsS http://127.0.0.1:18888/metrics >"$metrics_file"; then
+    echo 'NG: Collector内部メトリクスendpoint :18888 が応答しません' >&2
+    return 1
+  fi
+
+  if ! grep -q '^otelcol_' "$metrics_file"; then
+    echo 'NG: Collector内部メトリクスendpointにotelcol metricがありません' >&2
+    return 1
+  fi
+}
+
+queue_size_value() {
+  curl -fsS http://127.0.0.1:18888/metrics 2>/dev/null \
+    | awk '
+        /^otelcol_exporter_queue_size\{/ && /exporter="otlphttp\/loki"/ {
+          print $NF
+          found = 1
+          exit
+        }
+        END { if (!found) exit 1 }
+      '
+}
+
+wait_for_queue_state() {
+  local expected=$1
+  local deadline=$((SECONDS + 60))
+  local value
+
+  while (( SECONDS < deadline )); do
+    value="$(queue_size_value || true)"
+    if [[ "$expected" == "positive" && -n "$value" ]] \
+      && awk -v value="$value" 'BEGIN { exit(value > 0 ? 0 : 1) }'; then
+      return 0
+    fi
+    if [[ "$expected" == "zero" && -n "$value" ]] \
+      && awk -v value="$value" 'BEGIN { exit(value == 0 ? 0 : 1) }'; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  return 1
+}
+
+enqueue_until_queue_positive() {
+  local fixture_file=$1
+  local deadline=$((SECONDS + 60))
+  local flush_deadline
+  local value
+
+  while (( SECONDS < deadline )); do
+    if ! curl -fsS -H 'Content-Type: application/json' \
+      --data-binary @"$fixture_file" \
+      http://127.0.0.1:14318/v1/logs >/dev/null; then
+      return 1
+    fi
+
+    flush_deadline=$((SECONDS + 7))
+    if (( flush_deadline > deadline )); then
+      flush_deadline=$deadline
+    fi
+    while (( SECONDS < flush_deadline )); do
+      value="$(queue_size_value || true)"
+      if [[ -n "$value" ]] \
+        && awk -v value="$value" 'BEGIN { exit(value > 0 ? 0 : 1) }'; then
+        return 0
+      fi
+      sleep 1
+    done
+  done
+
+  return 1
+}
+
+wait_for_loki_ready() {
+  local deadline=$((SECONDS + 60))
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS http://127.0.0.1:13100/ready >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  return 1
+}
+
+wait_for_loki_session() {
+  local session_id=$1
+  local result_file=$2
+  local deadline=$((SECONDS + 60))
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS -G \
+      --data-urlencode "query={schema_version=\"1\"} |= \"$session_id\"" \
+      --data-urlencode "start=$query_start" \
+      --data-urlencode 'direction=forward' \
+      --data-urlencode 'limit=100' \
+      http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file" \
+      && jq -e --arg session_id "$session_id" '
+        any(.data.result[].values[]?[1]; fromjson | .session_id == $session_id)
+      ' "$result_file" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  return 1
+}
+
+assert_queue_recovery() {
+  local session_id="queue-recovery-$(date +%s)-$$"
+  local fixture_file="$tmp_dir/queue-recovery.json"
+  local result_file="$tmp_dir/queue-recovery-result.json"
+  local storage_dir="$tmp_dir/queue-storage"
+
+  if ! wait_for_queue_state zero; then
+    echo 'NG: Loki exporterのqueue size実metricが存在しないか、初期値が0ではありません' >&2
+    curl -fsS http://127.0.0.1:18888/metrics \
+      | grep -E 'queue|retry|send_failed' >&2 || true
+    return 1
+  fi
+
+  make_queue_recovery_fixture "$tmp_dir/codex-logs-base.json" "$fixture_file" "$session_id"
+  "${test_compose[@]}" stop loki-test >/dev/null
+
+  if ! enqueue_until_queue_positive "$fixture_file"; then
+    "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+    echo 'NG: Loki停止中にexporter queue sizeが60秒以内に増加しません' >&2
+    curl -fsS http://127.0.0.1:18888/metrics \
+      | grep -E 'queue|retry|send_failed' >&2 || true
+    return 1
+  fi
+
+  mkdir -p "$storage_dir"
+  if ! "${test_compose[@]}" cp otelcol-test:/var/lib/otelcol/storage/. "$storage_dir" >/dev/null; then
+    "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+    echo 'NG: test用永続queue storageを検査できません' >&2
+    return 1
+  fi
+
+  local forbidden
+  for forbidden in \
+    QUEUE_RAW_BODY_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_PROMPT_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_COMMAND_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_PATCH_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_ARGS_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_OUTPUT_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_PROMPT_EVENT_SHOULD_NOT_REACH_DISK; do
+    if grep -aRFq "$forbidden" "$storage_dir"; then
+      "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+      echo "NG: raw log値が永続queueへ到達しました: $forbidden" >&2
+      return 1
+    fi
+  done
+
+  "${test_compose[@]}" start loki-test >/dev/null
+  if ! wait_for_loki_ready; then
+    echo 'NG: Lokiが60秒以内にreadyへ復旧しません' >&2
+    return 1
+  fi
+
+  if ! wait_for_loki_session "$session_id" "$result_file"; then
+    echo 'NG: 永続queueのfixtureがLokiへ60秒以内に到達しません' >&2
+    return 1
+  fi
+
+  if ! jq -e --arg session_id "$session_id" '
+    [
+      .data.result[].values[]?[1]
+      | fromjson
+      | select(.session_id == $session_id)
+    ] as $lines
+    | ($lines | length >= 1)
+      and all($lines[];
+        tostring
+        | contains("QUEUE_RAW_")
+        | not
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: 復旧fixtureがLokiへ到達しないか、raw値がLokiへ残りました' >&2
+    return 1
+  fi
+
+  if ! wait_for_queue_state zero; then
+    echo 'NG: Loki復旧後もexporter queue sizeが60秒以内に0へ戻りません' >&2
+    curl -fsS http://127.0.0.1:18888/metrics \
+      | grep -E 'queue|retry|send_failed' >&2 || true
+    return 1
+  fi
+}
+
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
 query_start="$(date +%s)000000000"
@@ -1120,8 +1470,12 @@ add_fixture_event_ids "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-logs.json"
 jq --arg duplicate_time "$(( $(date +%s) + 1 ))000000000" '
   (.resourceLogs[].scopeLogs[].logRecords[].timeUnixNano) = $duplicate_time
 ' "$tmp_dir/codex-logs.json" >"$tmp_dir/codex-logs-duplicate.json"
-render_fixture tests/fixtures/claude-metrics.json "$tmp_dir/claude-metrics.json"
-render_fixture tests/fixtures/codex-metrics.json "$tmp_dir/codex-metrics.json"
+render_fixture tests/fixtures/claude-metrics.json "$tmp_dir/claude-metrics-base.json"
+add_metric_boundary_attributes \
+  "$tmp_dir/claude-metrics-base.json" "$tmp_dir/claude-metrics.json" claude_code
+render_fixture tests/fixtures/codex-metrics.json "$tmp_dir/codex-metrics-base.json"
+add_metric_boundary_attributes \
+  "$tmp_dir/codex-metrics-base.json" "$tmp_dir/codex-metrics.json" codex
 
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-logs-base.json" \
@@ -1163,3 +1517,12 @@ curl -fsS -H 'Content-Type: application/json' \
 wait_for_ingestion
 assert_normalized_logs
 assert_normalized_log_count
+
+task5_failures=0
+assert_native_metric_contract || task5_failures=1
+assert_collector_self_metrics || task5_failures=1
+assert_queue_recovery || task5_failures=1
+
+if (( task5_failures != 0 )); then
+  exit 1
+fi

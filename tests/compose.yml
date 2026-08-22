@@ -1,6 +1,26 @@
 name: cc-telemetry-test
 
 services:
+  otelcol-storage-init:
+    image: ${OTELCOL_STORAGE_INIT_IMAGE:-busybox:1.37.0}
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - sh
+      - -ec
+      - |
+        chown 0:0 /var/lib/otelcol
+        mkdir -p /var/lib/otelcol/storage
+        chown -R 10001:10001 /var/lib/otelcol
+    volumes:
+      - otelcol-test-data:/var/lib/otelcol
+    restart: "no"
+
   otelcol-test:
     image: ${OTELCOL_IMAGE:-otel/opentelemetry-collector-contrib:0.116.1}
     command:
@@ -14,6 +34,8 @@ services:
       - 127.0.0.1:18889:8889
       - 127.0.0.1:18888:8888
     depends_on:
+      otelcol-storage-init:
+        condition: service_completed_successfully
       loki-test:
         condition: service_healthy
   loki-test:

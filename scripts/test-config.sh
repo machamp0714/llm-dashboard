@@ -2,9 +2,47 @@
 set -euo pipefail
 
 dashboard_uids="$(mktemp)"
-trap 'rm -f "$dashboard_uids"' EXIT
+compose_config="$(mktemp)"
+test_compose_config="$(mktemp)"
+trap 'rm -f "$dashboard_uids" "$compose_config" "$test_compose_config"' EXIT
 
-docker compose config >/dev/null
+docker compose config --format json >"$compose_config"
+docker compose -p cc-telemetry-test -f tests/compose.yml config --format json \
+  >"$test_compose_config"
+
+if ! jq -e '
+  all(.services.otelcol.ports[]?; .target != 8888)
+  and any(.services.otelcol.volumes[]?; .target == "/var/lib/otelcol")
+' "$compose_config" >/dev/null; then
+  echo 'Collector内部メトリクスがhost公開されているか、永続data mountがありません' >&2
+  exit 1
+fi
+
+if ! jq -e '
+  (.services.otelcol.user // "") != "0:0"
+  and .services["otelcol-storage-init"].user == "0:0"
+  and .services["otelcol-storage-init"].network_mode == "none"
+  and .services["otelcol-storage-init"].read_only == true
+  and (.services["otelcol-storage-init"].cap_drop | index("ALL") != null)
+  and (.services["otelcol-storage-init"].cap_add | index("CHOWN") != null)
+  and (.services["otelcol-storage-init"].security_opt | index("no-new-privileges:true") != null)
+  and .services.otelcol.depends_on["otelcol-storage-init"].condition
+    == "service_completed_successfully"
+' "$compose_config" >/dev/null \
+  || ! jq -e '
+    (.services["otelcol-test"].user // "") != "0:0"
+    and .services["otelcol-storage-init"].user == "0:0"
+    and .services["otelcol-storage-init"].network_mode == "none"
+    and .services["otelcol-storage-init"].read_only == true
+    and (.services["otelcol-storage-init"].cap_drop | index("ALL") != null)
+    and (.services["otelcol-storage-init"].cap_add | index("CHOWN") != null)
+    and (.services["otelcol-storage-init"].security_opt | index("no-new-privileges:true") != null)
+    and .services["otelcol-test"].depends_on["otelcol-storage-init"].condition
+      == "service_completed_successfully"
+  ' "$test_compose_config" >/dev/null; then
+  echo 'Collectorが常時rootか、one-shot storage初期化との依存がありません' >&2
+  exit 1
+fi
 
 docker run --rm \
   -v "$PWD/otelcol:/etc/otelcol:ro" \
@@ -17,6 +55,23 @@ docker run --rm \
   -v "$PWD/loki/config.yaml:/etc/loki/config.yaml:ro" \
   "${LOKI_IMAGE:-grafana/loki:3.3.2}" \
   -config.file=/etc/loki/config.yaml -verify-config=true
+
+docker run --rm \
+  --entrypoint=/bin/promtool \
+  -v "$PWD/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+  "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
+  check config /etc/prometheus/prometheus.yml >/dev/null
+
+if ! awk '
+  $1 == "-" && $2 == "job_name:" {
+    in_job = ($3 == "otel-collector-internal")
+  }
+  in_job && /otelcol:8888/ { found = 1 }
+  END { exit(found ? 0 : 1) }
+' prometheus/prometheus.yml; then
+  echo 'PrometheusにCollector内部メトリクスのscrape targetがありません' >&2
+  exit 1
+fi
 
 find grafana/provisioning/dashboards -name '*.json' -print0 \
   | xargs -0 -n1 jq -e . >/dev/null

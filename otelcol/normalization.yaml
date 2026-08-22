@@ -1,4 +1,33 @@
 processors:
+  transform/normalize_metrics:
+    error_mode: propagate
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(attributes["agent"], "claude_code") where resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^claude[-_]?code")
+          - set(attributes["agent"], "claude_code") where IsMatch(metric.name, "^claude[-_]?code[.:]")
+          - set(attributes["agent"], "codex") where attributes["agent"] == nil and resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^codex($|[._-])")
+          - set(attributes["agent"], "codex") where attributes["agent"] == nil and IsMatch(metric.name, "^codex[.:]")
+          - set(attributes["client"], "cli") where attributes["agent"] == "claude_code"
+          - set(attributes["client"], "unknown") where attributes["agent"] == "codex"
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - delete_matching_keys(resource.attributes, "(?i)^(email([._]?address)?|user[._]?(name|email|id)|username|user[._]?account[._]?(id|uuid)|organization[._]?id|account[._]?id)$")
+          - delete_matching_keys(attributes, "(?i)^(email([._]?address)?|user[._]?(name|email|id)|username|user[._]?account[._]?(id|uuid)|organization[._]?id|account[._]?id)$")
+          - delete_matching_keys(resource.attributes, "(?i)^(.*[._])?(path|cwd|current[._]?working[._]?directory|working[._]?directory|repo(sitory)?[._]?root)$")
+          - delete_matching_keys(attributes, "(?i)^(.*[._])?(path|cwd|current[._]?working[._]?directory|working[._]?directory|repo(sitory)?[._]?root)$")
+
   filter/drop_sensitive_events:
     error_mode: propagate
     logs:
