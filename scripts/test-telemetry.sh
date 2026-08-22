@@ -325,7 +325,18 @@ make_tool_boundary_fixture() {
         pattern_event($time; "Glob"; "claude-glob-user-account-id-pattern"; "user_account_id=alice"),
         pattern_event($time; "Grep"; "claude-grep-user-account-uuid-pattern"; "user_account_uuid=alice"),
         pattern_event($time; "Glob"; "claude-glob-organization-id-pattern"; "organization_id=acme"),
-        pattern_event($time; "Grep"; "claude-grep-safe-pattern"; "^src/[a-z]+$")
+        pattern_event($time; "Grep"; "claude-grep-json-account-id-pattern"; "\"account_id\":\"alice\""),
+        pattern_event($time; "Glob"; "claude-glob-json-user-account-id-pattern"; "\"user_account_id\":\"alice\""),
+        pattern_event($time; "Grep"; "claude-grep-json-user-account-uuid-pattern"; "\"user_account_uuid\":\"alice\""),
+        pattern_event($time; "Glob"; "claude-glob-json-organization-id-pattern"; "\"organization_id\":\"acme\""),
+        pattern_event($time; "Grep"; "claude-grep-embedded-account-id-pattern"; "xaccount_idz"),
+        pattern_event($time; "Glob"; "claude-glob-embedded-user-account-id-pattern"; "xuser_account_idz"),
+        pattern_event($time; "Grep"; "claude-grep-embedded-user-account-uuid-pattern"; "xuser_account_uuidz"),
+        pattern_event($time; "Glob"; "claude-glob-embedded-organization-id-pattern"; "xorganization_idz"),
+        pattern_event($time; "Grep"; "claude-grep-class-slash-pattern"; "^[/]Users/alice/private"),
+        pattern_event($time; "Glob"; "claude-glob-escaped-slash-pattern"; "^\\/Users/alice/private"),
+        pattern_event($time; "Grep"; "claude-grep-safe-pattern"; "^render_[a-z]+$"),
+        pattern_event($time; "Glob"; "claude-glob-safe-code-pattern"; "render_dashboard")
       ]
   ' "$source_file" >"$rendered_file"
 }
@@ -573,7 +584,18 @@ assert_normalized_logs() {
         {session: "claude-glob-user-account-id-pattern", expected: "[REDACTED]"},
         {session: "claude-grep-user-account-uuid-pattern", expected: "[REDACTED]"},
         {session: "claude-glob-organization-id-pattern", expected: "[REDACTED]"},
-        {session: "claude-grep-safe-pattern", expected: "^src/[a-z]+$"}
+        {session: "claude-grep-json-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-json-user-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-json-user-account-uuid-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-json-organization-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-embedded-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-embedded-user-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-embedded-user-account-uuid-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-embedded-organization-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-class-slash-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-escaped-slash-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-safe-pattern", expected: "^render_[a-z]+$"},
+        {session: "claude-glob-safe-code-pattern", expected: "render_dashboard"}
       ] as $expected
     | all($expected[];
         . as $want
@@ -583,11 +605,11 @@ assert_normalized_logs() {
           )
       )
   ' "$result_file" >/dev/null; then
-    echo 'NG: 専用search patternのregex区切り・identifier privacyまたは安全値保持が一致しません' >&2
+    echo 'NG: 専用search patternのfail-closed privacyまたは安全値保持が一致しません' >&2
     jq -c '[
       .data.result[].values[]?[1]
       | fromjson
-      | select((.session_id // "") | test("^claude-(grep|glob)-(anchored|account|user-account|organization|safe)-"))
+      | select((.session_id // "") | test("^claude-(grep|glob)-(anchored|account|user-account|organization|json|embedded|class-slash|escaped-slash|safe)"))
       | {session_id, search_pattern}
     ]' "$result_file" >&2
     return 1
