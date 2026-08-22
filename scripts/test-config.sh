@@ -19,28 +19,34 @@ if ! jq -e '
 fi
 
 if ! jq -e '
-  (.services.otelcol.user // "") != "0:0"
+  .services.otelcol.user == "10001:10001"
   and .services["otelcol-storage-init"].user == "0:0"
   and .services["otelcol-storage-init"].network_mode == "none"
   and .services["otelcol-storage-init"].read_only == true
   and (.services["otelcol-storage-init"].cap_drop | index("ALL") != null)
-  and (.services["otelcol-storage-init"].cap_add | index("CHOWN") != null)
+  and (.services["otelcol-storage-init"].cap_add | sort == ["CHOWN", "DAC_OVERRIDE"])
+  and (.services["otelcol-storage-init"].command[-1] | contains("mkdir -p /var/lib/otelcol/storage"))
+  and (.services["otelcol-storage-init"].command[-1] | contains("chown 10001:10001 /var/lib/otelcol/storage"))
+  and ((.services["otelcol-storage-init"].command[-1] | contains("chown -R")) | not)
   and (.services["otelcol-storage-init"].security_opt | index("no-new-privileges:true") != null)
   and .services.otelcol.depends_on["otelcol-storage-init"].condition
     == "service_completed_successfully"
 ' "$compose_config" >/dev/null \
   || ! jq -e '
-    (.services["otelcol-test"].user // "") != "0:0"
+    .services["otelcol-test"].user == "10001:10001"
     and .services["otelcol-storage-init"].user == "0:0"
     and .services["otelcol-storage-init"].network_mode == "none"
     and .services["otelcol-storage-init"].read_only == true
     and (.services["otelcol-storage-init"].cap_drop | index("ALL") != null)
-    and (.services["otelcol-storage-init"].cap_add | index("CHOWN") != null)
+    and (.services["otelcol-storage-init"].cap_add | sort == ["CHOWN", "DAC_OVERRIDE"])
+    and (.services["otelcol-storage-init"].command[-1] | contains("mkdir -p /var/lib/otelcol/storage"))
+    and (.services["otelcol-storage-init"].command[-1] | contains("chown 10001:10001 /var/lib/otelcol/storage"))
+    and ((.services["otelcol-storage-init"].command[-1] | contains("chown -R")) | not)
     and (.services["otelcol-storage-init"].security_opt | index("no-new-privileges:true") != null)
     and .services["otelcol-test"].depends_on["otelcol-storage-init"].condition
       == "service_completed_successfully"
   ' "$test_compose_config" >/dev/null; then
-  echo 'Collectorが常時rootか、one-shot storage初期化との依存がありません' >&2
+  echo 'Collector UID 10001またはstorage限定one-shot初期化の境界がありません' >&2
   exit 1
 fi
 

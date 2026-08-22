@@ -38,41 +38,105 @@ add_metric_boundary_attributes() {
 
   jq --arg agent "$agent" '
     def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def int_attr($key; $value): {"key": $key, "value": {"intValue": $value}};
+    def bool_attr($key; $value): {"key": $key, "value": {"boolValue": $value}};
 
     .resourceMetrics[].resource.attributes += (
       if $agent == "claude_code" then [
         attr("service.version"; "safe-service-version"),
         attr("safe.resource"; "safe-resource-label"),
+        bool_attr("safe.enabled"; true),
+        attr("agent"; "RESOURCE_RAW_AGENT_SHOULD_NOT_SURVIVE"),
+        attr("client"; "RESOURCE_RAW_CLIENT_SHOULD_NOT_SURVIVE"),
         attr("User.Email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("user-email"; "RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("auth.user.email"; "RESOURCE_NESTED_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("tenant.organization-id"; "RESOURCE_TENANT_ORG_SHOULD_NOT_SURVIVE"),
         attr("user_account_uuid"; "RESOURCE_ACCOUNT_UUID_SHOULD_NOT_SURVIVE"),
         attr("organization.id"; "RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE"),
-        attr("workspace.path"; "/Users/metric-fixture/RESOURCE_PATH_SHOULD_NOT_SURVIVE")
+        attr("model"; "CLAUDE_RESOURCE_MODEL_SHOULD_NOT_SURVIVE"),
+        attr("workspace"; "CLAUDE_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE"),
+        attr("originator"; "CLAUDE_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE"),
+        attr("session_source"; "CLAUDE_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE"),
+        attr("workspace.path"; "/Users/metric-fixture/RESOURCE_PATH_SHOULD_NOT_SURVIVE"),
+        attr("opaque.unix"; "/home/metric-fixture/RESOURCE_VALUE_PATH_SHOULD_NOT_SURVIVE"),
+        attr("opaque.windows"; "C:\\Users\\metric-fixture\\RESOURCE_WINDOWS_PATH_SHOULD_NOT_SURVIVE")
       ] else [
         attr("safe.resource"; "safe-resource-label"),
+        bool_attr("safe.enabled"; true),
+        attr("agent"; "RESOURCE_RAW_AGENT_SHOULD_NOT_SURVIVE"),
+        attr("client"; "RESOURCE_RAW_CLIENT_SHOULD_NOT_SURVIVE"),
+        attr("session.id"; "CODEX_RESOURCE_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("model"; "CODEX_RESOURCE_MODEL_SHOULD_NOT_SURVIVE"),
+        attr("workspace"; "CODEX_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE"),
+        attr("originator"; "CODEX_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE"),
+        attr("session_source"; "CODEX_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE"),
         attr("user_email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("user-email"; "RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("auth.user.email"; "RESOURCE_NESTED_EMAIL_SHOULD_NOT_SURVIVE"),
+        attr("tenant.organization-id"; "RESOURCE_TENANT_ORG_SHOULD_NOT_SURVIVE"),
         attr("UserAccountID"; "RESOURCE_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
         attr("ORGANIZATION_ID"; "RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE"),
         attr("repo.root"; "/Users/metric-fixture/RESOURCE_PATH_SHOULD_NOT_SURVIVE"),
-        attr("code.file.path"; "/Users/metric-fixture/NESTED_PATH_SHOULD_NOT_SURVIVE")
+        attr("code.file.path"; "/Users/metric-fixture/NESTED_PATH_SHOULD_NOT_SURVIVE"),
+        attr("opaque.unc"; "\\\\metric-server\\share\\RESOURCE_UNC_PATH_SHOULD_NOT_SURVIVE")
       ] end
     )
     | .resourceMetrics[].scopeMetrics[].metrics[].sum.dataPoints[].attributes += (
       if $agent == "claude_code" then [
         attr("session_id"; "claude-native-session-compat"),
         attr("safe_label"; "safe-datapoint-label"),
+        attr("safe.special"; "safe = quoted \"value\" \\ slash"),
+        int_attr("safe.number"; "42"),
+        attr("agent"; "DATAPOINT_RAW_AGENT_SHOULD_NOT_SURVIVE"),
+        attr("client"; "DATAPOINT_RAW_CLIENT_SHOULD_NOT_SURVIVE"),
         attr("USER_ID"; "DATAPOINT_USER_ID_SHOULD_NOT_SURVIVE"),
+        attr("enduser.id"; "DATAPOINT_ENDUSER_ID_SHOULD_NOT_SURVIVE"),
+        attr("auth.user.email"; "DATAPOINT_NESTED_EMAIL_SHOULD_NOT_SURVIVE"),
         attr("Account.ID"; "DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
         attr("user.name"; "DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE"),
-        attr("file_path"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE")
+        attr("project-dir"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE"),
+        attr("opaque_value"; "/var/private/DATAPOINT_VALUE_PATH_SHOULD_NOT_SURVIVE")
       ] else [
         attr("safe_label"; "safe-datapoint-label"),
+        attr("safe.special"; "safe = quoted \"value\" \\ slash"),
+        int_attr("safe.number"; "42"),
+        attr("agent"; "DATAPOINT_RAW_AGENT_SHOULD_NOT_SURVIVE"),
+        attr("client"; "DATAPOINT_RAW_CLIENT_SHOULD_NOT_SURVIVE"),
+        attr("session_id"; "CODEX_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("model"; "CODEX_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE"),
+        attr("workspace"; "CODEX_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"),
+        attr("originator"; "CODEX_DATAPOINT_ORIGINATOR_SHOULD_NOT_SURVIVE"),
+        attr("session-source"; "CODEX_DATAPOINT_SESSION_SOURCE_SHOULD_NOT_SURVIVE"),
         attr("user.account.uuid"; "DATAPOINT_ACCOUNT_UUID_SHOULD_NOT_SURVIVE"),
+        attr("enduser.id"; "DATAPOINT_ENDUSER_ID_SHOULD_NOT_SURVIVE"),
+        attr("auth.user.email"; "DATAPOINT_NESTED_EMAIL_SHOULD_NOT_SURVIVE"),
         attr("account_id"; "DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE"),
         attr("username"; "DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE"),
         attr("EMAIL"; "DATAPOINT_EMAIL_SHOULD_NOT_SURVIVE"),
-        attr("cwd"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE")
+        attr("project-dir"; "/Users/metric-fixture/DATAPOINT_PATH_SHOULD_NOT_SURVIVE"),
+        attr("opaque_value"; "D:\\workspace\\DATAPOINT_WINDOWS_PATH_SHOULD_NOT_SURVIVE")
       ] end
     )
+    | if $agent == "codex" then
+        .resourceMetrics[0] as $source
+        | .resourceMetrics += [
+            ($source
+              | .resource.attributes = [
+                  attr("service.name"; "custom-metric-fixture"),
+                  attr("safe.resource"; "safe-resource-label"),
+                  attr("agent"; "UNKNOWN_RESOURCE_AGENT_SHOULD_NOT_SURVIVE"),
+                  attr("client"; "UNKNOWN_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE")
+                ]
+              | .scopeMetrics[].metrics[].name = "custom.metric"
+              | .scopeMetrics[].metrics[].sum.dataPoints[].attributes = [
+                  attr("type"; "input"),
+                  attr("safe_label"; "safe-datapoint-label"),
+                  attr("agent"; "UNKNOWN_DATAPOINT_AGENT_SHOULD_NOT_SURVIVE"),
+                  attr("client"; "UNKNOWN_DATAPOINT_CLIENT_SHOULD_NOT_SURVIVE")
+                ])
+          ]
+      else . end
   ' "$source_file" >"$rendered_file"
 }
 
@@ -99,7 +163,8 @@ make_queue_recovery_fixture() {
             attr("tool.command"; "QUEUE_RAW_COMMAND_SHOULD_NOT_REACH_DISK"),
             attr("tool.patch"; "QUEUE_RAW_PATCH_SHOULD_NOT_REACH_DISK"),
             attr("tool.arguments"; "QUEUE_RAW_ARGS_SHOULD_NOT_REACH_DISK"),
-            attr("tool.output"; "QUEUE_RAW_OUTPUT_SHOULD_NOT_REACH_DISK")
+            attr("tool.output"; "QUEUE_RAW_OUTPUT_SHOULD_NOT_REACH_DISK"),
+            attr("opaque.location"; "/Users/queue-fixture/QUEUE_RAW_ABSOLUTE_PATH_SHOULD_NOT_REACH_DISK")
           ]
         },
         {
@@ -1193,16 +1258,18 @@ assert_native_metric_contract() {
   local metrics_file="$tmp_dir/native-prometheus-metrics.txt"
   local claude_line
   local codex_line
+  local unknown_line
   local count_lines
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
   claude_line="$(grep '^claude_code_token_usage{' "$metrics_file" | head -n 1 || true)"
   codex_line="$(grep '^codex_turn_token_usage{' "$metrics_file" | head -n 1 || true)"
+  unknown_line="$(grep '^custom_metric{' "$metrics_file" | head -n 1 || true)"
   count_lines="$(grep '^agent_telemetry_events_total{' "$metrics_file" || true)"
 
-  if [[ -z "$claude_line" || -z "$codex_line" || -z "$count_lines" ]]; then
-    echo 'NG: Claude/Codexのnative metric名または共通count metric名が維持されていません' >&2
-    grep -E '^(claude|codex|agent_telemetry)' "$metrics_file" >&2 || true
+  if [[ -z "$claude_line" || -z "$codex_line" || -z "$unknown_line" || -z "$count_lines" ]]; then
+    echo 'NG: Claude/Codex/unknownのnative metric名または共通count metric名が維持されていません' >&2
+    grep -E '^(claude|codex|custom|agent_telemetry)' "$metrics_file" >&2 || true
     return 1
   fi
 
@@ -1211,6 +1278,9 @@ assert_native_metric_contract() {
     || "$claude_line" != *'session_id="claude-native-session-compat"'* \
     || "$claude_line" != *'safe_label="safe-datapoint-label"'* \
     || "$claude_line" != *'safe_resource="safe-resource-label"'* \
+    || "$claude_line" != *'safe_enabled="true"'* \
+    || "$claude_line" != *'safe_number="42"'* \
+    || "$claude_line" != *'safe_special="safe = quoted \"value\" \\ slash"'* \
     || "$claude_line" != *'type="input"'* ]]; then
     echo 'NG: Claude native metricのagent/client、session互換、または既存safe labelが一致しません' >&2
     printf '%s\n' "$claude_line" >&2
@@ -1221,33 +1291,94 @@ assert_native_metric_contract() {
     || "$codex_line" != *'client="unknown"'* \
     || "$codex_line" != *'safe_label="safe-datapoint-label"'* \
     || "$codex_line" != *'safe_resource="safe-resource-label"'* \
+    || "$codex_line" != *'safe_enabled="true"'* \
+    || "$codex_line" != *'safe_number="42"'* \
+    || "$codex_line" != *'safe_special="safe = quoted \"value\" \\ slash"'* \
     || "$codex_line" != *'type="input"'* ]]; then
     echo 'NG: Codex native metricのagent/clientまたは既存safe labelが一致しません' >&2
     printf '%s\n' "$codex_line" >&2
     return 1
   fi
 
+  if [[ "$unknown_line" == *'agent='* \
+    || "$unknown_line" == *'client='* \
+    || "$unknown_line" != *'safe_label="safe-datapoint-label"'* \
+    || "$unknown_line" != *'safe_resource="safe-resource-label"'* \
+    || "$unknown_line" != *'type="input"'* ]]; then
+    echo 'NG: unknown metricのraw agent/clientが除去されないか、既存safe labelが維持されません' >&2
+    printf '%s\n' "$unknown_line" >&2
+    return 1
+  fi
+
   if printf '%s\n%s\n' "$codex_line" "$count_lines" \
-    | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator)="'; then
+    | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator|session_source)="'; then
     echo 'NG: Codex native metricまたは共通count metricへ高cardinality labelが追加されました' >&2
     printf '%s\n%s\n' "$codex_line" "$count_lines" >&2
     return 1
   fi
 
+  if printf '%s\n' "$claude_line" \
+    | grep -Eq '(^|[,{])(model|workspace|path|file_path|cwd|originator|session_source)="'; then
+    echo 'NG: Claude native metricでsession_id以外の高cardinality labelが維持されました' >&2
+    printf '%s\n' "$claude_line" >&2
+    return 1
+  fi
+
+  if [[ "$claude_line" != *'opaque_unix="[REDACTED_PATH]"'* \
+    || "$claude_line" != *'opaque_value="[REDACTED_PATH]"'* \
+    || "$codex_line" != *'opaque_unc="[REDACTED_PATH]"'* \
+    || "$codex_line" != *'opaque_value="[REDACTED_PATH]"'* ]]; then
+    echo 'NG: key名非依存のabsolute path値が閉じた定数へ非可逆置換されません' >&2
+    printf '%s\n%s\n' "$claude_line" "$codex_line" >&2
+    return 1
+  fi
+
   local forbidden
   for forbidden in \
+    RESOURCE_RAW_AGENT_SHOULD_NOT_SURVIVE \
+    RESOURCE_RAW_CLIENT_SHOULD_NOT_SURVIVE \
+    DATAPOINT_RAW_AGENT_SHOULD_NOT_SURVIVE \
+    DATAPOINT_RAW_CLIENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_RESOURCE_AGENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_DATAPOINT_AGENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_DATAPOINT_CLIENT_SHOULD_NOT_SURVIVE \
     RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE \
+    RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE \
+    RESOURCE_NESTED_EMAIL_SHOULD_NOT_SURVIVE \
+    RESOURCE_TENANT_ORG_SHOULD_NOT_SURVIVE \
     RESOURCE_ACCOUNT_UUID_SHOULD_NOT_SURVIVE \
     RESOURCE_ACCOUNT_ID_SHOULD_NOT_SURVIVE \
     RESOURCE_ORGANIZATION_ID_SHOULD_NOT_SURVIVE \
     RESOURCE_PATH_SHOULD_NOT_SURVIVE \
+    RESOURCE_VALUE_PATH_SHOULD_NOT_SURVIVE \
+    RESOURCE_WINDOWS_PATH_SHOULD_NOT_SURVIVE \
+    RESOURCE_UNC_PATH_SHOULD_NOT_SURVIVE \
     NESTED_PATH_SHOULD_NOT_SURVIVE \
     DATAPOINT_USER_ID_SHOULD_NOT_SURVIVE \
+    DATAPOINT_ENDUSER_ID_SHOULD_NOT_SURVIVE \
+    DATAPOINT_NESTED_EMAIL_SHOULD_NOT_SURVIVE \
     DATAPOINT_EMAIL_SHOULD_NOT_SURVIVE \
     DATAPOINT_ACCOUNT_UUID_SHOULD_NOT_SURVIVE \
     DATAPOINT_ACCOUNT_ID_SHOULD_NOT_SURVIVE \
     DATAPOINT_USER_NAME_SHOULD_NOT_SURVIVE \
     DATAPOINT_PATH_SHOULD_NOT_SURVIVE \
+    DATAPOINT_VALUE_PATH_SHOULD_NOT_SURVIVE \
+    DATAPOINT_WINDOWS_PATH_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_MODEL_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE \
+    CODEX_RESOURCE_SESSION_SHOULD_NOT_SURVIVE \
+    CODEX_RESOURCE_MODEL_SHOULD_NOT_SURVIVE \
+    CODEX_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE \
+    CODEX_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE \
+    CODEX_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE \
+    CODEX_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE \
+    CODEX_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE \
+    CODEX_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE \
+    CODEX_DATAPOINT_ORIGINATOR_SHOULD_NOT_SURVIVE \
+    CODEX_DATAPOINT_SESSION_SOURCE_SHOULD_NOT_SURVIVE \
     /Users/metric-fixture/; do
     if grep -Fq "$forbidden" "$metrics_file"; then
       echo "NG: metricのresource/datapointから識別属性またはpathが除去されません: $forbidden" >&2
@@ -1370,11 +1501,36 @@ wait_for_loki_session() {
   return 1
 }
 
+assert_collector_runtime_and_storage_scope() {
+  local collector_id
+  local collector_user
+
+  collector_id="$("${test_compose[@]}" ps -q otelcol-test)"
+  collector_user="$(docker inspect --format '{{.Config.User}}' "$collector_id")"
+  if [[ ! "$collector_user" =~ ^10001(:10001)?$ ]]; then
+    echo "NG: Collector runtime userがUID 10001ではありません: $collector_user" >&2
+    return 1
+  fi
+
+  if ! "${test_compose[@]}" run --rm --no-deps --entrypoint sh \
+    otelcol-storage-init -ec '
+      test "$(cat /var/lib/otelcol/storage-scope-sentinel)" = "storage-scope-sentinel"
+      test "$(stat -c %u:%g /var/lib/otelcol/storage-scope-sentinel)" = "12345:12345"
+      test "$(stat -c %u:%g /var/lib/otelcol/storage)" = "10001:10001"
+    ' >/dev/null; then
+    echo 'NG: initがstorage外sentinelを変更したか、storage所有者が10001:10001ではありません' >&2
+    return 1
+  fi
+}
+
 assert_queue_recovery() {
+  local collector_id
   local session_id="queue-recovery-$(date +%s)-$$"
   local fixture_file="$tmp_dir/queue-recovery.json"
   local result_file="$tmp_dir/queue-recovery-result.json"
   local storage_dir="$tmp_dir/queue-storage"
+
+  collector_id="$("${test_compose[@]}" ps -q otelcol-test)"
 
   if ! wait_for_queue_state zero; then
     echo 'NG: Loki exporterのqueue size実metricが存在しないか、初期値が0ではありません' >&2
@@ -1409,6 +1565,7 @@ assert_queue_recovery() {
     QUEUE_RAW_PATCH_SHOULD_NOT_REACH_DISK \
     QUEUE_RAW_ARGS_SHOULD_NOT_REACH_DISK \
     QUEUE_RAW_OUTPUT_SHOULD_NOT_REACH_DISK \
+    QUEUE_RAW_ABSOLUTE_PATH_SHOULD_NOT_REACH_DISK \
     QUEUE_RAW_PROMPT_EVENT_SHOULD_NOT_REACH_DISK; do
     if grep -aRFq "$forbidden" "$storage_dir"; then
       "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
@@ -1417,6 +1574,31 @@ assert_queue_recovery() {
     fi
   done
 
+  if ! find "$storage_dir" -type f -size +0c -print -quit | grep -q .; then
+    "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+    echo 'NG: queue sizeが正でも永続storageに非空fileがありません' >&2
+    return 1
+  fi
+
+  "${test_compose[@]}" stop otelcol-test >/dev/null
+  if ! "${test_compose[@]}" run --rm --no-deps --entrypoint sh \
+    otelcol-storage-init -ec 'find /var/lib/otelcol/storage -type f -size +0c -print -quit | grep -q .' \
+    >/dev/null; then
+    "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+    echo 'NG: Collector停止後に永続queue fileが保持されません' >&2
+    return 1
+  fi
+
+  docker start "$collector_id" >/dev/null
+  if ! wait_for_otlp_endpoint; then
+    "${test_compose[@]}" start loki-test >/dev/null 2>&1 || true
+    echo 'NG: Loki停止中のCollector再起動が30秒以内に完了しません' >&2
+    return 1
+  fi
+  if [[ -n "$("${test_compose[@]}" ps --status running -q loki-test)" ]]; then
+    echo 'NG: Collector単独再起動前にLokiが復旧しました' >&2
+    return 1
+  fi
   "${test_compose[@]}" start loki-test >/dev/null
   if ! wait_for_loki_ready; then
     echo 'NG: Lokiが60秒以内にreadyへ復旧しません' >&2
@@ -1455,6 +1637,7 @@ assert_queue_recovery() {
 
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+assert_collector_runtime_and_storage_scope
 query_start="$(date +%s)000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"

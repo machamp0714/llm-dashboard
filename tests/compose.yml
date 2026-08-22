@@ -7,22 +7,24 @@ services:
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt:
       - no-new-privileges:true
     command:
       - sh
       - -ec
       - |
-        chown 0:0 /var/lib/otelcol
+        printf 'storage-scope-sentinel' > /var/lib/otelcol/storage-scope-sentinel
+        chown 12345:12345 /var/lib/otelcol/storage-scope-sentinel
         mkdir -p /var/lib/otelcol/storage
-        chown -R 10001:10001 /var/lib/otelcol
+        chown 10001:10001 /var/lib/otelcol/storage
     volumes:
       - otelcol-test-data:/var/lib/otelcol
     restart: "no"
 
   otelcol-test:
     image: ${OTELCOL_IMAGE:-otel/opentelemetry-collector-contrib:0.116.1}
+    user: "10001:10001"
     command:
       - --config=file:/etc/otelcol/config.yaml
       - --config=file:/etc/otelcol/normalization.yaml
