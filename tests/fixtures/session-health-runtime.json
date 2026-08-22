@@ -1,0 +1,518 @@
+{
+  "events": [
+    {
+      "offset": 1,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "348bf230ecc98aa54c891f5bf68d5a81474f389f7d8809c32dbc5c22791df37c",
+        "session_id": "task9-claude-selected",
+        "source_event": "claude_code.api_request",
+        "normalization_status": "complete",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "logical_input_tokens": 100,
+        "output_tokens": 30,
+        "cached_input_tokens": 60,
+        "uncached_input_tokens": 40,
+        "reported_total_tokens": 130,
+        "derived_total_tokens": 130,
+        "duration_ms": 120.5,
+        "success": true
+      }
+    },
+    {
+      "offset": 2,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "348bf230ecc98aa54c891f5bf68d5a81474f389f7d8809c32dbc5c22791df37c",
+        "session_id": "task9-claude-selected",
+        "source_event": "claude_code.api_request",
+        "normalization_status": "complete",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "logical_input_tokens": 100,
+        "output_tokens": 30,
+        "cached_input_tokens": 60,
+        "uncached_input_tokens": 40,
+        "reported_total_tokens": 130,
+        "derived_total_tokens": 130,
+        "duration_ms": 120.5,
+        "success": true
+      }
+    },
+    {
+      "offset": 3,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "9063473f2ce1c17f1ef590d4a3781e3a3a3d37f3154bdc41e53255ad73265cff",
+        "session_id": "task9-claude-outside",
+        "source_event": "claude_code.api_request",
+        "normalization_status": "complete",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "logical_input_tokens": 900,
+        "output_tokens": 300,
+        "cached_input_tokens": 400,
+        "uncached_input_tokens": 500,
+        "reported_total_tokens": 1200,
+        "derived_total_tokens": 1200,
+        "duration_ms": 900,
+        "success": true
+      }
+    },
+    {
+      "offset": 4,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "file",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "3f8bc125ba6fefc2525320a4fc6bed4cd349fb2c974e9e5215e0635aa62cc65b",
+        "session_id": "task9-claude-selected",
+        "source_event": "tool_result:Read",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "tool_native": "Read",
+        "tool_category": "file",
+        "operation": "read",
+        "file_path": "src/main.ts",
+        "duration_ms": 10,
+        "success": true,
+        "event_timestamp": 1000000004
+      }
+    },
+    {
+      "offset": 5,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "search",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "67caf6e77569817a9f59a74b4aa713473c04277f57a14dda9d92f3cfabd17a40",
+        "session_id": "task9-claude-selected",
+        "source_event": "tool_result:Grep",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "tool_native": "Grep",
+        "tool_category": "search",
+        "operation": "search",
+        "search_pattern": "render_dashboard",
+        "duration_ms": 12,
+        "success": true,
+        "event_timestamp": 1000000005
+      }
+    },
+    {
+      "offset": 6,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "edit",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "ad48cf4544dba074da30f2b135331668575bc5ba601139b84fbaa7b6e6adcb75",
+        "session_id": "task9-claude-selected",
+        "source_event": "tool_result:Edit",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "tool_native": "Edit",
+        "tool_category": "edit",
+        "operation": "write",
+        "file_path": "src/main.ts",
+        "duration_ms": 14,
+        "success": true,
+        "event_timestamp": 1000000006
+      }
+    },
+    {
+      "offset": 7,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "test",
+        "success": "false"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "757ffdb85bfe35871b90ddfbd7ce91b4608764d1969f90798a00844c8cb7ba5f",
+        "session_id": "task9-claude-selected",
+        "source_event": "tool_result:Bash",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "tool_native": "Bash",
+        "tool_category": "test",
+        "operation": "execute",
+        "command_category": "test",
+        "duration_ms": 18,
+        "success": false,
+        "attempt": 3,
+        "event_timestamp": 1000000007
+      }
+    },
+    {
+      "offset": 8,
+      "stream": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "approval"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "claude_code",
+        "client": "cli",
+        "event_kind": "approval",
+        "event_id": "305d5fb84e6bd91190cab473ff4f44ff0125b7964e259299767525636282e2a0",
+        "session_id": "task9-claude-selected",
+        "source_event": "claude_code.tool_decision",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "claude-3-7-sonnet",
+        "originator": "cli",
+        "session_source": "cli",
+        "approval_policy": "on-request",
+        "sandbox_policy": "workspace-write",
+        "approval_decision": "accept"
+      }
+    },
+    {
+      "offset": 9,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "04b88c1221ee1a28abd29db3e6c137a3ae164da1eeef19bd5338782066e48f36",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.sse_event:response.completed",
+        "normalization_status": "complete",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "logical_input_tokens": 200,
+        "output_tokens": 100,
+        "reasoning_output_tokens": 50,
+        "cached_input_tokens": 70,
+        "uncached_input_tokens": 130,
+        "reported_total_tokens": 999,
+        "derived_total_tokens": 300,
+        "duration_ms": 150,
+        "success": true
+      }
+    },
+    {
+      "offset": 10,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "01c2aa02d9d692745a80fda7f5bc098d3289b67ed77de08c03bf7ab6758c9729",
+        "session_id": "task9-codex-outside",
+        "source_event": "codex.sse_event:response.completed",
+        "normalization_status": "complete",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "logical_input_tokens": 800,
+        "output_tokens": 200,
+        "reasoning_output_tokens": 80,
+        "cached_input_tokens": 300,
+        "uncached_input_tokens": 500,
+        "reported_total_tokens": 1000,
+        "derived_total_tokens": 1000,
+        "duration_ms": 800,
+        "success": true
+      }
+    },
+    {
+      "offset": 11,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "file",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "cbc6a905f5df38a2244d3b10884b00e284378ca6decb5d7476e02bd0d8017d68",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.tool_result:read_file",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "tool_native": "read_file",
+        "tool_category": "file",
+        "operation": "read",
+        "file_path": "src/main.ts",
+        "duration_ms": 9,
+        "success": true,
+        "event_timestamp": 1000000011
+      }
+    },
+    {
+      "offset": 12,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "search",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "7d3be7be84a1275f82b93a03774ba69e256da7ff88878066ef5d1ee0e3139765",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.tool_result:rg",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "tool_native": "rg",
+        "tool_category": "search",
+        "operation": "search",
+        "search_pattern": "render_dashboard",
+        "duration_ms": 8,
+        "success": true,
+        "event_timestamp": 1000000012
+      }
+    },
+    {
+      "offset": 13,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "edit",
+        "success": "true"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "5109226410b8d0b49c5122fe7044c93bd631d5a52de1e2480738e641358480a8",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.tool_result:apply_patch",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "tool_native": "apply_patch",
+        "tool_category": "edit",
+        "operation": "write",
+        "file_path": "src/main.ts",
+        "duration_ms": 11,
+        "success": true,
+        "event_timestamp": 1000000013
+      }
+    },
+    {
+      "offset": 14,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "tool_category": "test",
+        "success": "false"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "tool_activity",
+        "event_id": "e89106cb08c549aa4c82a21dd9ea683576585583ed36e45576ef3058bc912265",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.tool_result:exec_command",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "tool_native": "exec_command",
+        "tool_category": "test",
+        "operation": "execute",
+        "command_category": "test",
+        "duration_ms": 15,
+        "success": false,
+        "attempt": 2,
+        "event_timestamp": 1000000014
+      }
+    },
+    {
+      "offset": 15,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "approval"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "approval",
+        "event_id": "e6dfe6c17ac62b00d8be627249996aca163e64435344e20916370e38fbf3115b",
+        "session_id": "task9-codex-selected",
+        "source_event": "codex.approval_request",
+        "normalization_status": "complete",
+        "workspace": "task9-bench",
+        "model": "gpt-5.6-sol",
+        "originator": "codex_cli_rs",
+        "session_source": "cli",
+        "approval_policy": "on-request",
+        "sandbox_policy": "workspace-write",
+        "approval_decision": "approved"
+      }
+    },
+    {
+      "offset": 16,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "unknown",
+        "event_kind": "error"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "unknown",
+        "event_kind": "error",
+        "event_id": "69624747dcf8bf2a667ecf9e42c772c8eccc56667611a0461d391ca8ca177e29",
+        "session_id": "task9-health-unknown-session",
+        "source_event": "unknown",
+        "normalization_status": "partial",
+        "workspace": "task9-bench"
+      }
+    },
+    {
+      "offset": 17,
+      "stream": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage"
+      },
+      "line": {
+        "schema_version": "1",
+        "agent": "codex",
+        "client": "cli",
+        "event_kind": "token_usage",
+        "event_id": "36cba52ffbc74a056bc7c78e73a24af841822b104827d7b0cd9d57b67ce6f962",
+        "session_id": "task9-health-token-missing-session",
+        "source_event": "codex.sse_event:response.completed",
+        "normalization_status": "partial",
+        "usage_scope": "model_response",
+        "workspace": "task9-bench",
+        "logical_input_tokens": 10
+      }
+    }
+  ]
+}

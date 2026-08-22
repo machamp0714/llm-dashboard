@@ -50,6 +50,13 @@ if ! jq -e '
   exit 1
 fi
 
+if ! jq -e '
+  ((.services["otelcol-test"].networks.default.aliases // []) | index("otelcol")) != null
+' "$test_compose_config" >/dev/null; then
+  echo '隔離Prometheusが実configのotelcol targetを解決するnetwork aliasがありません' >&2
+  exit 1
+fi
+
 if ! ruby -ryaml -e '
   pipelines = YAML.safe_load_file("otelcol/config.yaml").dig("service", "pipelines")
   expected_native = {
@@ -88,14 +95,21 @@ docker run --rm \
   "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
   check config /etc/prometheus/prometheus.yml >/dev/null
 
-if ! awk '
-  $1 == "-" && $2 == "job_name:" {
-    in_job = ($3 == "otel-collector-internal")
+if ! ruby -ryaml -e '
+  jobs = YAML.safe_load_file("prometheus/prometheus.yml").fetch("scrape_configs")
+  targets_by_job = jobs.to_h do |job|
+    targets = Array(job["static_configs"]).flat_map { |config| Array(config["targets"]) }
+    [job["job_name"], targets]
+  end
+  expected = {
+    "otel-collector" => "otelcol:8889",
+    "otel-collector-internal" => "otelcol:8888",
+    "loki" => "loki:3100",
+    "prometheus" => "prometheus:9090"
   }
-  in_job && /otelcol:8888/ { found = 1 }
-  END { exit(found ? 0 : 1) }
-' prometheus/prometheus.yml; then
-  echo 'PrometheusにCollector内部メトリクスのscrape targetがありません' >&2
+  exit(expected.all? { |job, target| targets_by_job.fetch(job, []).include?(target) } ? 0 : 1)
+'; then
+  echo 'Prometheusに4 componentの実scrape targetがありません' >&2
   exit 1
 fi
 

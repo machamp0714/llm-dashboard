@@ -40,6 +40,10 @@ services:
         condition: service_completed_successfully
       loki-test:
         condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - otelcol
   loki-test:
     image: ${LOKI_IMAGE:-grafana/loki:3.3.2}
     command: [-config.file=/etc/loki/config.yaml]

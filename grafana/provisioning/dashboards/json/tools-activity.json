@@ -3,76 +3,337 @@
   "title": "Claude Code - Tools & Activity",
   "schemaVersion": 39,
   "version": 1,
-  "time": {"from": "now-24h", "to": "now"},
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
   "timezone": "browser",
   "panels": [
     {
-      "id": 1, "type": "timeseries", "title": "コード編集ツール 決定 (accept/reject)",
-      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
-      "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"expr": "sum by (decision)(max_over_time(claude_code_code_edit_tool_decision_total[$__interval]))", "refId": "A", "legendFormat": "{{decision}}"}],
-      "fieldConfig": {"defaults": {"unit": "short"}}
-    },
-    {
-      "id": 2, "type": "piechart", "title": "ツール別 実行回数 (Loki, 期間)",
-      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" [$__range]))", "refId": "A", "legendFormat": "{{tool_name}}"}]
-    },
-    {
-      "id": 3, "type": "timeseries", "title": "API エラー / 拒否 (Loki)",
-      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
-      "datasource": {"type": "loki", "uid": "loki"},
+      "id": 1,
+      "type": "timeseries",
+      "title": "コード編集ツール 決定 (accept/reject)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "targets": [
-        {"expr": "sum(count_over_time({service_name=\"claude-code\"} | event_name=\"api_error\" [5m]))", "refId": "A", "legendFormat": "api_error"},
-        {"expr": "sum(count_over_time({service_name=\"claude-code\"} | event_name=\"api_refusal\" [5m]))", "refId": "B", "legendFormat": "api_refusal"}
-      ]
+        {
+          "expr": "sum by (decision)(max_over_time(claude_code_code_edit_tool_decision_total[$__interval]))",
+          "refId": "A",
+          "legendFormat": "{{decision}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
     },
     {
-      "id": 8, "type": "timeseries", "title": "ツール別 失敗回数 (期間)",
-      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | success=\"false\" [$__interval]))", "refId": "A", "legendFormat": "{{tool_name}}"}],
-      "fieldConfig": {"defaults": {"unit": "short"}}
+      "id": 2,
+      "type": "piechart",
+      "title": "ツール別 実行回数 (Loki, 期間)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" [$__range]))",
+          "refId": "A",
+          "legendFormat": "{{tool_name}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 5, "type": "piechart", "title": "スキル別 呼び出し回数",
-      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "sum by (skill_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"Skill\" | line_format \"{{.tool_parameters}}\" | json | skill_name != \"\" [$__range]))", "refId": "A", "legendFormat": "{{skill_name}}"}]
+      "id": 3,
+      "type": "timeseries",
+      "title": "API エラー / 拒否 (Loki)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service_name=\"claude-code\"} | event_name=\"api_error\" [5m]))",
+          "refId": "A",
+          "legendFormat": "api_error"
+        },
+        {
+          "expr": "sum(count_over_time({service_name=\"claude-code\"} | event_name=\"api_refusal\" [5m]))",
+          "refId": "B",
+          "legendFormat": "api_refusal"
+        },
+        {
+          "refId": "C",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / api_error",
+          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"claude_code.api_error\" | event_id != \"\" [$__range])))"
+        },
+        {
+          "refId": "D",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / api_refusal",
+          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"claude_code.api_refusal\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 6, "type": "piechart", "title": "MCPツール別 呼び出し回数",
-      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "sum by (mcp_server_name, mcp_tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"mcp_tool\" | line_format \"{{.tool_parameters}}\" | json | mcp_server_name != \"\" [$__range]))", "refId": "A", "legendFormat": "{{mcp_server_name}}/{{mcp_tool_name}}"}]
+      "id": 8,
+      "type": "timeseries",
+      "title": "ツール別 失敗回数 (期間)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | success=\"false\" [$__interval]))",
+          "refId": "A",
+          "legendFormat": "{{tool_name}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",success=\"false\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 7, "type": "logs", "title": "スキル / MCP 呼び出しログ (直近)",
-      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "{service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=~\"Skill|mcp_tool\" | line_format \"{{.tool_parameters}}\" | json | line_format \"[{{.tool_name}}] skill={{.skill_name}} mcp={{.mcp_server_name}}/{{.mcp_tool_name}}\"", "refId": "A"}],
-      "options": {"showTime": true, "wrapLogMessage": true, "dedupStrategy": "none"}
+      "id": 5,
+      "type": "piechart",
+      "title": "スキル別 呼び出し回数",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (skill_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"Skill\" | line_format \"{{.tool_parameters}}\" | json | skill_name != \"\" [$__range]))",
+          "refId": "A",
+          "legendFormat": "{{skill_name}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",tool_category=\"skill\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 9, "type": "bargauge", "title": "ツール別 実行時間 P95 (ms, 期間)",
-      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "quantile_over_time(0.95, {service_name=\"claude-code\"} | event_name=\"tool_result\" | unwrap duration_ms [$__range]) by (tool_name)", "refId": "A", "legendFormat": "{{tool_name}}"}],
-      "fieldConfig": {"defaults": {"unit": "ms"}}
+      "id": 6,
+      "type": "piechart",
+      "title": "MCPツール別 呼び出し回数",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (mcp_server_name, mcp_tool_name) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"mcp_tool\" | line_format \"{{.tool_parameters}}\" | json | mcp_server_name != \"\" [$__range]))",
+          "refId": "A",
+          "legendFormat": "{{mcp_server_name}}/{{mcp_tool_name}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",tool_category=\"mcp\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 10, "type": "piechart", "title": "サブエージェント種別 呼び出し回数",
-      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 32},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "sum by (subagent_type) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"Agent\" | line_format \"{{.tool_parameters}}\" | json | subagent_type != \"\" [$__range]))", "refId": "A", "legendFormat": "{{subagent_type}}"}]
+      "id": 7,
+      "type": "logs",
+      "title": "スキル / MCP 呼び出しログ (直近)",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "{service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=~\"Skill|mcp_tool\" | line_format \"{{.tool_parameters}}\" | json | line_format \"[{{.tool_name}}] skill={{.skill_name}} mcp={{.mcp_server_name}}/{{.mcp_tool_name}}\"",
+          "refId": "A"
+        },
+        {
+          "refId": "B",
+          "queryType": "range",
+          "legendFormat": "new / safe tool event",
+          "expr": "{schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\"} | json | tool_category=~\"skill|mcp\" | line_format \"[{{.tool_native}}] category={{.tool_category}} operation={{.operation}} session={{.session_id}} success={{.success}} duration_ms={{.duration_ms}} command_category={{.command_category}} file_path={{.file_path}} search_pattern={{.search_pattern}}\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "dedupStrategy": "none"
+      },
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     },
     {
-      "id": 4, "type": "logs", "title": "イベントログ (最新・メタデータ)",
-      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 40},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "targets": [{"expr": "{service_name=\"claude-code\"}", "refId": "A"}],
-      "options": {"showTime": true, "wrapLogMessage": true, "dedupStrategy": "none"}
+      "id": 9,
+      "type": "bargauge",
+      "title": "ツール別 実行時間 P95 (ms, 期間)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.95, {service_name=\"claude-code\"} | event_name=\"tool_result\" | unwrap duration_ms [$__range]) by (tool_name)",
+          "refId": "A",
+          "legendFormat": "{{tool_name}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "quantile_over_time(0.95, {schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\"} | json | tool_native != \"\" | duration_ms != \"\" | unwrap duration_ms [$__range]) by (tool_native)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
+    },
+    {
+      "id": 10,
+      "type": "piechart",
+      "title": "サブエージェント種別 呼び出し回数",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (subagent_type) (count_over_time({service_name=\"claude-code\"} | event_name=\"tool_result\" | tool_name=\"Agent\" | line_format \"{{.tool_parameters}}\" | json | subagent_type != \"\" [$__range]))",
+          "refId": "A",
+          "legendFormat": "{{subagent_type}}"
+        },
+        {
+          "refId": "B",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "new / {{tool_native}}",
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",tool_category=\"subagent\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+        }
+      ],
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
+    },
+    {
+      "id": 4,
+      "type": "logs",
+      "title": "イベントログ (最新・メタデータ)",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "{service_name=\"claude-code\"}",
+          "refId": "A"
+        },
+        {
+          "refId": "B",
+          "queryType": "range",
+          "legendFormat": "new / safe tool event",
+          "expr": "{schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\"} | json | line_format \"[{{.tool_native}}] category={{.tool_category}} operation={{.operation}} session={{.session_id}} success={{.success}} duration_ms={{.duration_ms}} command_category={{.command_category}} file_path={{.file_path}} search_pattern={{.search_pattern}}\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "dedupStrategy": "none"
+      },
+      "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
     }
-  ]
+  ],
+  "description": "30日の移行期間は旧raw schemaと新schema_version=1を別targetで併記します。旧schema targetはLoki保持期間の経過後に削除可能です。新schema targetはsafe fieldだけを表示します。"
 }

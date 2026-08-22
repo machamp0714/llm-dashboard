@@ -8,6 +8,9 @@ overview_path = File.join(comparison_root, "overview.json")
 tokens_cache_path = File.join(comparison_root, "tokens-cache.json")
 investigation_editing_path = File.join(comparison_root, "investigation-editing.json")
 autonomy_reliability_path = File.join(comparison_root, "autonomy-reliability.json")
+session_comparison_path = File.join(comparison_root, "session-comparison.json")
+telemetry_health_path = File.join(comparison_root, "telemetry-health.json")
+legacy_tools_path = File.join(dashboard_root, "json", "tools-activity.json")
 allowed_datasource_uids = %w[prometheus loki].freeze
 allowed_loki_labels = %w[agent client event_kind tool_category success schema_version].freeze
 high_cardinality_fields = %w[workspace model originator session_source].freeze
@@ -128,6 +131,29 @@ def has_distinct_field_coverage?(query, fields, result_labels, event_labels)
     query.include?("unless on (#{event_labels})") &&
     query.include?("sum by (#{event_labels})") && query.include?("count_over_time") &&
     fields.all? { |field| query.include?(%(#{field} != "")) }
+end
+
+task9_preflight_failures = []
+task9_preflight_failures << "session comparison dashboard がありません: #{session_comparison_path}" unless File.file?(session_comparison_path)
+task9_preflight_failures << "Telemetry Health dashboard がありません: #{telemetry_health_path}" unless File.file?(telemetry_health_path)
+
+begin
+  legacy_tools = JSON.parse(File.read(legacy_tools_path))
+  legacy_loki_panels = data_panels(legacy_tools).select { |panel| datasource_uid(panel["datasource"]) == "loki" }
+  unless !legacy_loki_panels.empty? && legacy_loki_panels.all? { |panel|
+    expressions = panel_expressions(panel)
+    expressions.any? { |expression| !expression.include?('schema_version="1"') } &&
+      expressions.any? { |expression| expression.include?('schema_version="1"') }
+  }
+    task9_preflight_failures << "Tools & Activity の全Loki panelが旧・新schema targetを併記していません"
+  end
+rescue JSON::ParserError => error
+  task9_preflight_failures << "Tools & Activityをparseできません: #{error.message}"
+end
+
+unless task9_preflight_failures.empty?
+  task9_preflight_failures.each { |failure| warn "NG: #{failure}" }
+  exit 1
 end
 
 assert_contract(File.file?(overview_path), "Agent Comparison overview がありません: #{overview_path}")
@@ -254,7 +280,7 @@ comparison_dashboards.each do |path, dashboard|
   assert_contract(!loki_queries.empty?, "Loki query がありません: #{path}")
 
   loki_queries.each do |query|
-    query_without_templates = query.gsub(/\{\{.*?\}\}/, "")
+    query_without_templates = query.gsub(/\{\{.*?\}\}/, "").gsub(/\$\{[^{}]+\}/, "")
     selectors = query_without_templates.scan(/\{([^{}]*)\}/).flatten
     assert_contract(!selectors.empty?, "Loki query にstream selectorがありません: #{path}: #{query}")
     selectors.each do |selector|
@@ -926,6 +952,298 @@ unless fix_round_1_failures.empty?
   fix_round_1_failures.each { |failure| warn "NG: #{failure}" }
   exit 1
 end
+
+session_comparison = JSON.parse(File.read(session_comparison_path))
+assert_contract(
+  session_comparison["uid"] == "agent-comparison-session-comparison",
+  "session comparison UIDが固定値ではありません"
+)
+assert_contract(session_comparison["refresh"] == false, "session comparisonの自動refreshが無効ではありません")
+assert_contract(
+  session_comparison.dig("time", "from") == "now-1h" &&
+    session_comparison.dig("timepicker", "refresh_intervals") == [] &&
+    session_comparison.dig("timepicker", "time_options") == %w[5m 15m 30m 1h 3h 6h],
+  "session comparisonが最大6時間のbounded timepickerではありません"
+)
+
+session_variables = Array(session_comparison.dig("templating", "list")).to_h { |variable| [variable["name"], variable] }
+{
+  "claude_session_id" => "claude_code",
+  "codex_session_id" => "codex"
+}.each do |name, agent|
+  variable = session_variables[name]
+  assert_contract(variable, "#{name} variableがありません")
+  assert_contract(variable["type"] == "query" && variable["multi"] == false && variable["includeAll"] == false, "#{name}が単一query選択ではありません")
+  query = dashboard_query(variable)
+  assert_contract(query.start_with?("query_result("), "#{name}が期間内候補を返すquery_resultではありません")
+  assert_contract(query.include?(%(schema_version="1",agent="#{agent}")), "#{name}がagentを#{agent}へ固定していません")
+  assert_contract(query.include?("sum by (session_id)") && query.include?("count_over_time"), "#{name}がsession候補を実eventから集計していません")
+  assert_contract(query.include?("| json") && query.include?('session_id != ""'), "#{name}がJSON本文の非空session_idを参照していません")
+  %w[client workspace model].each do |field|
+    assert_contract(query.include?(%(#{field}=~"$#{field}")), "#{name}が#{field}で候補を絞っていません")
+  end
+  assert_contract(variable["regex"].to_s.include?('session_id="'), "#{name}にopaque session ID抽出regexがありません")
+end
+
+{
+  "claude_session_fallback" => "Claude Code",
+  "codex_session_fallback" => "Codex"
+}.each do |name, lane|
+  variable = session_variables[name]
+  assert_contract(variable && variable["type"] == "textbox", "#{name} textbox fallbackがありません")
+  fallback_text = [variable["label"], variable["description"]].compact.join(" ")
+  assert_contract(
+    fallback_text.include?(lane) && fallback_text.include?("保存済みsession ID"),
+    "#{name}に入力するopaque IDの境界説明がありません"
+  )
+end
+
+required_session_titles = [
+  "Session context",
+  "Model responses",
+  "Response duration",
+  "Logical input tokens",
+  "Output tokens",
+  "Reasoning output tokens",
+  "Cached input tokens",
+  "Uncached input tokens",
+  "Reference events",
+  "Search events",
+  "Write events",
+  "Test events",
+  "Tool categories",
+  "Tool timeline",
+  "Failures",
+  "Retries",
+  "Approvals"
+].freeze
+session_data_panels = data_panels(session_comparison)
+session_panels_by_title = session_data_panels.to_h { |panel| [panel["title"], panel] }
+missing_session_panels = required_session_titles - session_panels_by_title.keys
+assert_contract(missing_session_panels.empty?, "session comparison必須panelがありません: #{missing_session_panels.join(', ')}")
+
+session_row_titles = Array(session_comparison["panels"]).select { |panel| panel["type"] == "row" }.map { |panel| panel["title"] }
+assert_contract(
+  session_row_titles == ["Context", "Response & tokens", "Work pattern", "Reliability"],
+  "session comparisonの情報階層が不正です: #{session_row_titles.join(' -> ')}"
+)
+
+session_data_panels.each do |panel|
+  targets = Array(panel["targets"])
+  assert_contract(targets.map { |target| target["refId"] }.sort == %w[A B], "左右2 targetではありません: #{panel['title']}")
+  assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "欠損表示がN/Aではありません: #{panel['title']}")
+  description = panel["description"].to_s
+  %w[N/A 境界: 重複排除:].each do |term|
+    assert_contract(description.include?(term), "session comparison descriptionに#{term}がありません: #{panel['title']}")
+  end
+  assert_contract(has_fixed_color?(panel, "^Claude Code", claude_color), "Claude左lane色が不正です: #{panel['title']}")
+  assert_contract(has_fixed_color?(panel, "^Codex", codex_color), "Codex右lane色が不正です: #{panel['title']}")
+
+  {"A" => ["claude_code", "claude_session_id", "claude_session_fallback", "codex"],
+   "B" => ["codex", "codex_session_id", "codex_session_fallback", "claude_code"]}.each do |ref_id, contract|
+    agent, session_name, fallback_name, forbidden_agent = contract
+    target = targets.find { |candidate| candidate["refId"] == ref_id }
+    expression = target["expr"].to_s
+    session_reference = expression.match?(/\$(?:\{#{Regexp.escape(session_name)}(?::[^}]*)?\}|#{Regexp.escape(session_name)})/)
+    fallback_reference = expression.match?(/\$(?:\{#{Regexp.escape(fallback_name)}(?::[^}]*)?\}|#{Regexp.escape(fallback_name)})/)
+    assert_contract(expression.include?(%(agent="#{agent}")), "#{ref_id} targetが#{agent}へ固定されていません: #{panel['title']}")
+    assert_contract(session_reference && fallback_reference, "#{ref_id} targetが選択session/fallbackへ限定されていません: #{panel['title']}")
+    assert_contract(!expression.include?(%(agent="#{forbidden_agent}")), "#{ref_id} targetへ反対laneが混入しています: #{panel['title']}")
+    assert_contract(target["legendFormat"].to_s.start_with?(ref_id == "A" ? "Claude Code" : "Codex"), "左右laneのlegendが不正です: #{panel['title']}")
+  end
+end
+
+session_searchable_text = []
+walk(session_comparison) do |value|
+  next unless value.is_a?(Hash)
+  %w[title description expr query content].each do |key|
+    session_searchable_text << value[key] if value[key].is_a?(String)
+  end
+end
+assert_contract(
+  session_searchable_text.none? { |value| value.match?(/\b(?:winner|score)\b|勝者|自動順位/i) },
+  "session comparisonに自動勝敗評価があります"
+)
+assert_contract(session_searchable_text.none? { |value| forbidden_amount_text?(value) }, "session comparisonに金額表示があります")
+
+count_or_ratio_titles = [
+  "Model responses", "Reference events", "Search events", "Write events", "Test events",
+  "Tool categories", "Failures", "Approvals"
+].freeze
+count_or_ratio_titles.each do |title|
+  panel_expressions(session_panels_by_title.fetch(title)).each do |expression|
+    assert_contract(
+      expression.include?("event_id") && expression.include?("count_over_time") && expression.include?("sum by"),
+      "count/ratioがevent_idで重複排除されていません: #{title}"
+    )
+  end
+end
+
+panel_expressions(session_panels_by_title.fetch("Retries")).each do |expression|
+  assert_contract(
+    expression.include?("event_id") && expression.include?("max_over_time") &&
+      expression.include?("unwrap attempt") && expression.include?("- 1"),
+    "retryがevent_idごとのattempt - 1ではありません"
+  )
+end
+
+telemetry_health = JSON.parse(File.read(telemetry_health_path))
+assert_contract(
+  telemetry_health["uid"] == "agent-comparison-telemetry-health",
+  "Telemetry Health UIDが固定値ではありません"
+)
+assert_contract(telemetry_health["refresh"] == false, "Telemetry Healthの自動refreshが無効ではありません")
+assert_contract(
+  telemetry_health.dig("time", "from") == "now-1h" &&
+    telemetry_health.dig("timepicker", "refresh_intervals") == [] &&
+    telemetry_health.dig("timepicker", "time_options") == %w[5m 15m 30m 1h 3h 6h],
+  "Telemetry Healthが最大6時間のbounded timepickerではありません"
+)
+
+health_row_titles = Array(telemetry_health["panels"]).select { |panel| panel["type"] == "row" }.map { |panel| panel["title"] }
+assert_contract(
+  health_row_titles == ["Pipeline reception", "Normalization & data quality", "Queue & export", "Component health"],
+  "Telemetry Healthの情報階層が不正です: #{health_row_titles.join(' -> ')}"
+)
+required_health_titles = [
+  "Last seen by agent / client",
+  "Accepted / refused records",
+  "Dropped records",
+  "Partial normalization",
+  "Unknown event / client",
+  "Token derivation errors",
+  "Queue size / capacity",
+  "Export failure / pending retry",
+  "Component health"
+].freeze
+health_data_panels = data_panels(telemetry_health)
+health_panels_by_title = health_data_panels.to_h { |panel| [panel["title"], panel] }
+missing_health_panels = required_health_titles - health_panels_by_title.keys
+assert_contract(missing_health_panels.empty?, "Telemetry Health必須panelがありません: #{missing_health_panels.join(', ')}")
+
+health_data_panels.each do |panel|
+  description = panel["description"].to_s
+  assert_contract(description.include?("N/A:"), "Telemetry Healthに未観測=N/Aの説明がありません: #{panel['title']}")
+  assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "Telemetry Healthの未観測表示がN/Aではありません: #{panel['title']}")
+end
+
+internal_metric_names = health_data_panels
+  .select { |panel| datasource_uid(panel["datasource"]) == "prometheus" }
+  .flat_map { |panel| panel_expressions(panel) }
+  .flat_map { |expression| expression.scan(/\botelcol_[a-z0-9_]+\b/) }
+  .uniq
+observed_internal_metric_names = %w[
+  otelcol_receiver_accepted_log_records
+  otelcol_receiver_refused_log_records
+  otelcol_processor_filter_logs_filtered
+  otelcol_processor_filter_datapoints_filtered
+  otelcol_exporter_queue_size
+  otelcol_exporter_queue_capacity
+  otelcol_exporter_send_failed_log_records
+  otelcol_exporter_send_failed_metric_points
+  otelcol_exporter_sent_metric_points
+].freeze
+unexpected_metric_names = internal_metric_names - observed_internal_metric_names
+assert_contract(unexpected_metric_names.empty?, "隔離:18888で未確認のCollector metricがあります: #{unexpected_metric_names.join(', ')}")
+required_internal_metric_names = %w[
+  otelcol_receiver_accepted_log_records
+  otelcol_receiver_refused_log_records
+  otelcol_processor_filter_logs_filtered
+  otelcol_processor_filter_datapoints_filtered
+  otelcol_exporter_queue_size
+  otelcol_exporter_queue_capacity
+  otelcol_exporter_send_failed_log_records
+  otelcol_exporter_send_failed_metric_points
+].freeze
+missing_internal_metric_names = required_internal_metric_names - internal_metric_names
+assert_contract(
+  missing_internal_metric_names.empty?,
+  "Telemetry Healthに必須Collector metricがありません: #{missing_internal_metric_names.join(', ')}"
+)
+
+internal_panels = health_data_panels.select do |panel|
+  panel_expressions(panel).any? { |expression| expression.include?("otelcol_") }
+end
+assert_contract(!internal_panels.empty?, "Collector内部metric panelがありません")
+internal_panels.each do |panel|
+  description = panel["description"].to_s
+  assert_contract(
+    description.include?("0.116.1") && description.include?(":8888/metrics") && description.include?("version"),
+    "Collector内部metricのversion/確認方法がありません: #{panel['title']}"
+  )
+end
+
+component_panel = health_panels_by_title.fetch("Component health")
+component_query = panel_expressions(component_panel).join("\n")
+%w[otel-collector otel-collector-internal loki prometheus].each do |job|
+  assert_contract(component_query.include?(%(up{job="#{job}"})), "component healthに実job #{job}がありません")
+end
+component_text = component_panel.to_json
+assert_contract(
+  component_text.include?("Down") && component_text.include?("Up") && component_text.include?("N/A"),
+  "component healthがdown/Up/N/Aを区別していません"
+)
+
+last_seen_query = panel_expressions(health_panels_by_title.fetch("Last seen by agent / client")).join("\n")
+assert_contract(
+  last_seen_query.include?("__timestamp__") && last_seen_query.include?("agent, client"),
+  "last seenがagent/client別のLoki entry timestampではありません"
+)
+partial_query = panel_expressions(health_panels_by_title.fetch("Partial normalization")).join("\n")
+assert_contract(partial_query.include?('normalization_status="partial"') && partial_query.include?("event_id"), "partial eventをdistinct集計していません")
+unknown_query = panel_expressions(health_panels_by_title.fetch("Unknown event / client")).join("\n")
+assert_contract(unknown_query.include?('source_event="unknown"') && unknown_query.include?('client="unknown"'), "unknown source/clientを分けて表示していません")
+token_error_query = panel_expressions(health_panels_by_title.fetch("Token derivation errors")).join("\n")
+assert_contract(
+  token_error_query.include?("reported_total_tokens") && token_error_query.include?("derived_total_tokens") &&
+    token_error_query.include?("logical_input_tokens") && token_error_query.include?("output_tokens") &&
+    token_error_query.include?("event_id"),
+  "token derived欠損/reported mismatchをdistinct検出していません"
+)
+dropped_query = panel_expressions(health_panels_by_title.fetch("Dropped records")).join("\n")
+%w[
+  filter/drop_sensitive_events
+  filter/drop_unsafe
+  filter/drop_reserved_count_metric
+  filter/drop_invalid_count_metrics
+].each do |filter_name|
+  assert_contract(dropped_query.include?(filter_name), "drop panelにfilter #{filter_name}がありません")
+end
+
+legacy_tools = JSON.parse(File.read(legacy_tools_path))
+legacy_loki_panels = data_panels(legacy_tools).select { |panel| datasource_uid(panel["datasource"]) == "loki" }
+assert_contract(
+  legacy_tools["description"].to_s.include?("旧schema") &&
+    legacy_tools["description"].to_s.include?("Loki保持期間") &&
+    legacy_tools["description"].to_s.include?("削除可能"),
+  "Tools & Activityに30日dual-schema移行説明がありません"
+)
+new_legacy_targets = []
+legacy_loki_panels.each do |panel|
+  old_targets, new_targets = Array(panel["targets"]).partition { |target| !target["expr"].to_s.include?('schema_version="1"') }
+  assert_contract(!old_targets.empty?, "旧schema targetが削除されています: #{panel['title']}")
+  assert_contract(!new_targets.empty?, "新schema targetがありません: #{panel['title']}")
+  new_targets.each do |target|
+    expression = target["expr"].to_s
+    assert_contract(expression.include?('schema_version="1"') && expression.include?('agent="claude_code"'), "新schema targetの起点が不正です: #{panel['title']}")
+    new_legacy_targets << target
+  end
+end
+
+new_legacy_text = new_legacy_targets.to_json
+%w[tool_native tool_category operation session_id duration_ms success].each do |field|
+  assert_contract(new_legacy_text.include?(field), "新schema Tools & Activityにsafe field #{field}がありません")
+end
+%w[command_category file_path search_pattern].each do |field|
+  assert_contract(new_legacy_text.include?(field), "新schemaのraw詳細代替field #{field}がありません")
+end
+%w[raw_args raw_output arguments args output prompt patch tool_parameters tool_params tool_output].each do |field|
+  assert_contract(!new_legacy_text.match?(/\b#{Regexp.escape(field)}\b/i), "新schema targetに禁止field #{field}があります")
+end
+assert_contract(
+  !new_legacy_text.match?(%r{/(?:Users|home)/|[A-Za-z]:\\\\Users\\\\}),
+  "新schema targetにabsolute pathがあります"
+)
 
 puts "dashboard契約: OK (#{dashboards.length} dashboards, #{overview_data_panels.length} overview panels)"
 RUBY
