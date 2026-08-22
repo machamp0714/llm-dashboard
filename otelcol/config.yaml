@@ -53,9 +53,20 @@ service:
     metrics:
       address: 0.0.0.0:8888
   pipelines:
-    metrics:
-      receivers: [otlp, count/normalized_logs]
-      processors: [transform/normalize_metrics, batch]
+    metrics/native:
+      receivers: [otlp]
+      processors:
+        - filter/drop_reserved_count_metric
+        - transform/classify_metrics
+        - transform/sanitize_metrics
+        - batch
+      exporters: [prometheus]
+    metrics/count:
+      receivers: [count/normalized_logs]
+      processors:
+        - transform/rebuild_count_metrics
+        - filter/drop_invalid_count_metrics
+        - batch
       exporters: [prometheus]
     logs:
       receivers: [otlp]

@@ -48,6 +48,10 @@ add_metric_boundary_attributes() {
         bool_attr("safe.enabled"; true),
         attr("agent"; "RESOURCE_RAW_AGENT_SHOULD_NOT_SURVIVE"),
         attr("client"; "RESOURCE_RAW_CLIENT_SHOULD_NOT_SURVIVE"),
+        attr("session_id"; "CLAUDE_RESOURCE_EXACT_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("auth.session.id"; "CLAUDE_RESOURCE_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("nested_session_id"; "CLAUDE_RESOURCE_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("SESSION_ID"; "CLAUDE_RESOURCE_UPPER_SESSION_SHOULD_NOT_SURVIVE"),
         attr("User.Email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
         attr("user-email"; "RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE"),
         attr("auth.user.email"; "RESOURCE_NESTED_EMAIL_SHOULD_NOT_SURVIVE"),
@@ -69,7 +73,7 @@ add_metric_boundary_attributes() {
         attr("session.id"; "CODEX_RESOURCE_SESSION_SHOULD_NOT_SURVIVE"),
         attr("model"; "CODEX_RESOURCE_MODEL_SHOULD_NOT_SURVIVE"),
         attr("workspace"; "CODEX_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE"),
-        attr("originator"; "CODEX_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE"),
+        attr("originator"; "codex_desktop"),
         attr("session_source"; "CODEX_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE"),
         attr("user_email"; "RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE"),
         attr("user-email"; "RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE"),
@@ -85,6 +89,9 @@ add_metric_boundary_attributes() {
     | .resourceMetrics[].scopeMetrics[].metrics[].sum.dataPoints[].attributes += (
       if $agent == "claude_code" then [
         attr("session_id"; "claude-native-session-compat"),
+        attr("auth.session.id"; "CLAUDE_DATAPOINT_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("nested_session_id"; "CLAUDE_DATAPOINT_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE"),
+        attr("SESSION_ID"; "CLAUDE_DATAPOINT_UPPER_SESSION_SHOULD_NOT_SURVIVE"),
         attr("safe_label"; "safe-datapoint-label"),
         attr("safe.special"; "safe = quoted \"value\" \\ slash"),
         int_attr("safe.number"; "42"),
@@ -119,21 +126,99 @@ add_metric_boundary_attributes() {
       ] end
     )
     | if $agent == "codex" then
-        .resourceMetrics[0] as $source
+        .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0] as $first_point
+        | .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints += [
+            ($first_point
+              | .asInt = "1001"
+              | (.attributes[] | select(.key == "type").value.stringValue) = "output"
+              | (.attributes[] | select(.key == "safe_label").value.stringValue) = "safe-second-datapoint")
+          ]
+        | .resourceMetrics[0] as $source
+        | $source.scopeMetrics[0].metrics[0].sum.dataPoints[0] as $source_point
         | .resourceMetrics += [
             ($source
               | .resource.attributes = [
                   attr("service.name"; "custom-metric-fixture"),
                   attr("safe.resource"; "safe-resource-label"),
                   attr("agent"; "UNKNOWN_RESOURCE_AGENT_SHOULD_NOT_SURVIVE"),
-                  attr("client"; "UNKNOWN_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE")
+                  attr("client"; "UNKNOWN_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE"),
+                  attr("session_id"; "UNKNOWN_RESOURCE_SESSION_SHOULD_NOT_SURVIVE")
                 ]
               | .scopeMetrics[].metrics[].name = "custom.metric"
-              | .scopeMetrics[].metrics[].sum.dataPoints[].attributes = [
-                  attr("type"; "input"),
-                  attr("safe_label"; "safe-datapoint-label"),
-                  attr("agent"; "UNKNOWN_DATAPOINT_AGENT_SHOULD_NOT_SURVIVE"),
-                  attr("client"; "UNKNOWN_DATAPOINT_CLIENT_SHOULD_NOT_SURVIVE")
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .attributes = [
+                        attr("type"; "input"),
+                        attr("safe_label"; "safe-datapoint-label"),
+                        attr("agent"; "UNKNOWN_DATAPOINT_AGENT_SHOULD_NOT_SURVIVE"),
+                        attr("client"; "UNKNOWN_DATAPOINT_CLIENT_SHOULD_NOT_SURVIVE"),
+                        attr("session_id"; "UNKNOWN_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [
+                  attr("service.name"; "custom-spoof-fixture"),
+                  attr("agent"; "claude_code"),
+                  attr("client"; "cli"),
+                  attr("session.id"; "SPOOF_RESOURCE_SESSION_SHOULD_NOT_SURVIVE"),
+                  attr("model"; "SPOOF_RESOURCE_MODEL_SHOULD_NOT_SURVIVE")
+                ]
+              | .scopeMetrics[0].metrics[0].name = "agent.telemetry.events"
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "7"
+                    | .attributes = [
+                        attr("agent"; "claude_code"),
+                        attr("client"; "cli"),
+                        attr("event_kind"; "approval"),
+                        attr("session_id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE"),
+                        attr("spoof_marker"; "native-spoof")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [
+                  attr("service.name"; "normalized-spoof-fixture"),
+                  attr("agent"; "codex"),
+                  attr("client"; "desktop"),
+                  attr("session_id"; "SPOOF_NORMALIZED_RESOURCE_SESSION_SHOULD_NOT_SURVIVE"),
+                  attr("model"; "SPOOF_NORMALIZED_RESOURCE_MODEL_SHOULD_NOT_SURVIVE")
+                ]
+              | .scopeMetrics[0].metrics[0].name = "agent_telemetry_events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "11"
+                    | .attributes = [
+                        attr("agent"; "codex"),
+                        attr("client"; "desktop"),
+                        attr("event_kind"; "error"),
+                        attr("session.id"; "SPOOF_NORMALIZED_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"),
+                        attr("model"; "SPOOF_NORMALIZED_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE"),
+                        attr("spoof_marker"; "native-spoof-normalized")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [
+                  attr("service.name"; "redundant-separator-spoof-fixture"),
+                  attr("agent"; "claude_code"),
+                  attr("client"; "cli"),
+                  attr("session.id"; "SPOOF_RESOURCE_SESSION_SHOULD_NOT_SURVIVE_REDUNDANT"),
+                  attr("model"; "SPOOF_RESOURCE_MODEL_SHOULD_NOT_SURVIVE_REDUNDANT")
+                ]
+              | .scopeMetrics[0].metrics[0].name = "agent__telemetry__events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "13"
+                    | .attributes = [
+                        attr("agent"; "claude_code"),
+                        attr("client"; "cli"),
+                        attr("event_kind"; "approval"),
+                        attr("session_id"; "SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE_REDUNDANT"),
+                        attr("model"; "SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE_REDUNDANT"),
+                        attr("spoof_marker"; "native-spoof-redundant-separators")
+                      ])
                 ])
           ]
       else . end
@@ -591,9 +676,7 @@ wait_for_ingestion() {
     if curl -fsS -G --data-urlencode 'query={schema_version="1"}' http://127.0.0.1:13100/loki/api/v1/query_range \
       | jq -e '.status == "success" and (.data.result | length > 0)' >/dev/null \
       && curl -fsS http://127.0.0.1:18889/metrics \
-      | grep -q 'claude_code_token_usage' \
-      && curl -fsS http://127.0.0.1:18889/metrics \
-      | grep -q 'codex_turn_token_usage'; then
+      | grep -q 'agent_telemetry_events_total'; then
       return 0
     fi
     sleep 1
@@ -1258,12 +1341,14 @@ assert_native_metric_contract() {
   local metrics_file="$tmp_dir/native-prometheus-metrics.txt"
   local claude_line
   local codex_line
+  local codex_lines
   local unknown_line
   local count_lines
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
   claude_line="$(grep '^claude_code_token_usage{' "$metrics_file" | head -n 1 || true)"
-  codex_line="$(grep '^codex_turn_token_usage{' "$metrics_file" | head -n 1 || true)"
+  codex_lines="$(grep '^codex_turn_token_usage{' "$metrics_file" || true)"
+  codex_line="$(printf '%s\n' "$codex_lines" | grep 'type="input"' | head -n 1 || true)"
   unknown_line="$(grep '^custom_metric{' "$metrics_file" | head -n 1 || true)"
   count_lines="$(grep '^agent_telemetry_events_total{' "$metrics_file" || true)"
 
@@ -1288,7 +1373,7 @@ assert_native_metric_contract() {
   fi
 
   if [[ "$codex_line" != *'agent="codex"'* \
-    || "$codex_line" != *'client="unknown"'* \
+    || "$codex_line" != *'client="desktop"'* \
     || "$codex_line" != *'safe_label="safe-datapoint-label"'* \
     || "$codex_line" != *'safe_resource="safe-resource-label"'* \
     || "$codex_line" != *'safe_enabled="true"'* \
@@ -1302,6 +1387,7 @@ assert_native_metric_contract() {
 
   if [[ "$unknown_line" == *'agent='* \
     || "$unknown_line" == *'client='* \
+    || "$unknown_line" == *'session_id='* \
     || "$unknown_line" != *'safe_label="safe-datapoint-label"'* \
     || "$unknown_line" != *'safe_resource="safe-resource-label"'* \
     || "$unknown_line" != *'type="input"'* ]]; then
@@ -1310,10 +1396,10 @@ assert_native_metric_contract() {
     return 1
   fi
 
-  if printf '%s\n%s\n' "$codex_line" "$count_lines" \
+  if printf '%s\n%s\n' "$codex_lines" "$count_lines" \
     | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator|session_source)="'; then
     echo 'NG: Codex native metricまたは共通count metricへ高cardinality labelが追加されました' >&2
-    printf '%s\n%s\n' "$codex_line" "$count_lines" >&2
+    printf '%s\n%s\n' "$codex_lines" "$count_lines" >&2
     return 1
   fi
 
@@ -1341,8 +1427,10 @@ assert_native_metric_contract() {
     DATAPOINT_RAW_CLIENT_SHOULD_NOT_SURVIVE \
     UNKNOWN_RESOURCE_AGENT_SHOULD_NOT_SURVIVE \
     UNKNOWN_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_RESOURCE_SESSION_SHOULD_NOT_SURVIVE \
     UNKNOWN_DATAPOINT_AGENT_SHOULD_NOT_SURVIVE \
     UNKNOWN_DATAPOINT_CLIENT_SHOULD_NOT_SURVIVE \
+    UNKNOWN_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE \
     RESOURCE_USER_EMAIL_SHOULD_NOT_SURVIVE \
     RESOURCE_HYPHEN_EMAIL_SHOULD_NOT_SURVIVE \
     RESOURCE_NESTED_EMAIL_SHOULD_NOT_SURVIVE \
@@ -1366,6 +1454,13 @@ assert_native_metric_contract() {
     DATAPOINT_VALUE_PATH_SHOULD_NOT_SURVIVE \
     DATAPOINT_WINDOWS_PATH_SHOULD_NOT_SURVIVE \
     CLAUDE_RESOURCE_MODEL_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_EXACT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_UPPER_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_UPPER_SESSION_SHOULD_NOT_SURVIVE \
     CLAUDE_RESOURCE_WORKSPACE_SHOULD_NOT_SURVIVE \
     CLAUDE_RESOURCE_ORIGINATOR_SHOULD_NOT_SURVIVE \
     CLAUDE_RESOURCE_SESSION_SOURCE_SHOULD_NOT_SURVIVE \
@@ -1379,6 +1474,10 @@ assert_native_metric_contract() {
     CODEX_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE \
     CODEX_DATAPOINT_ORIGINATOR_SHOULD_NOT_SURVIVE \
     CODEX_DATAPOINT_SESSION_SOURCE_SHOULD_NOT_SURVIVE \
+    SPOOF_RESOURCE_SESSION_SHOULD_NOT_SURVIVE \
+    SPOOF_RESOURCE_MODEL_SHOULD_NOT_SURVIVE \
+    SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE \
+    SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE \
     /Users/metric-fixture/; do
     if grep -Fq "$forbidden" "$metrics_file"; then
       echo "NG: metricのresource/datapointから識別属性またはpathが除去されません: $forbidden" >&2
@@ -1386,6 +1485,91 @@ assert_native_metric_contract() {
       return 1
     fi
   done
+}
+
+assert_claude_exact_session_boundary() {
+  local metrics_file="$tmp_dir/claude-session-metrics.txt"
+  local claude_line
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  claude_line="$(grep '^claude_code_token_usage{' "$metrics_file" | head -n 1 || true)"
+
+  if [[ -z "$claude_line" \
+    || "$claude_line" != *'session_id="claude-native-session-compat"'* \
+    || "$(printf '%s\n' "$claude_line" | grep -o 'session_id="' | wc -l | tr -d ' ')" != "1" \
+    || "$claude_line" == *'auth_session_id='* \
+    || "$claude_line" == *'nested_session_id='* \
+    || "$claude_line" == *'SESSION_ID='* ]]; then
+    echo 'NG: Claude metricでexact lowercase datapoint session_id以外が維持されました' >&2
+    grep '^claude_code_token_usage' "$metrics_file" >&2 || true
+    return 1
+  fi
+
+  local forbidden
+  for forbidden in \
+    CLAUDE_RESOURCE_EXACT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_RESOURCE_UPPER_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_NESTED_UNDERSCORE_SESSION_SHOULD_NOT_SURVIVE \
+    CLAUDE_DATAPOINT_UPPER_SESSION_SHOULD_NOT_SURVIVE; do
+    if grep -Fq "$forbidden" "$metrics_file"; then
+      echo "NG: Claude metricへsession同義keyの値が残りました: $forbidden" >&2
+      return 1
+    fi
+  done
+}
+
+assert_codex_multi_datapoint_classification() {
+  local metrics_file="$tmp_dir/codex-multi-datapoint-metrics.txt"
+  local codex_lines
+  local input_line
+  local output_line
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  codex_lines="$(grep '^codex_turn_token_usage{' "$metrics_file" || true)"
+  input_line="$(printf '%s\n' "$codex_lines" | grep 'type="input"' | head -n 1 || true)"
+  output_line="$(printf '%s\n' "$codex_lines" | grep 'type="output"' | head -n 1 || true)"
+
+  if [[ "$(printf '%s\n' "$codex_lines" | grep -c '^codex_turn_token_usage{' || true)" != "2" \
+    || "$input_line" != *'agent="codex"'* \
+    || "$input_line" != *'client="desktop"'* \
+    || "$input_line" != *'safe_label="safe-datapoint-label"'* \
+    || "$output_line" != *'agent="codex"'* \
+    || "$output_line" != *'client="desktop"'* \
+    || "$output_line" != *'safe_label="safe-second-datapoint"'* ]]; then
+    echo 'NG: 同一Codex resourceの2 datapointがともdesktopへ分類されません' >&2
+    printf '%s\n' "$codex_lines" >&2
+    return 1
+  fi
+}
+
+assert_native_count_spoof_boundary() {
+  local metrics_file="$tmp_dir/native-count-spoof-metrics.txt"
+  local collector_logs
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  collector_logs="$("${test_compose[@]}" logs --no-color otelcol-test 2>&1 || true)"
+
+  if grep -q '^agent_telemetry_events{' "$metrics_file" \
+    || grep -Fq 'spoof_marker="native-spoof' "$metrics_file" \
+    || grep -Eq 'SPOOF_(RESOURCE|DATAPOINT)_(SESSION|MODEL)_SHOULD_NOT_SURVIVE' "$metrics_file"; then
+    echo 'NG: 外部reserved count metricがPrometheus seriesまたはraw属性を生成しました' >&2
+    grep -E '^agent_telemetry_events(_total)?' "$metrics_file" >&2 || true
+    return 1
+  fi
+
+  if ! grep -Eq '^agent_telemetry_events_total\{agent="(claude_code|codex)",client="(cli|desktop|ide|unknown)",event_kind="(session_start|token_usage|tool_activity|approval|error)"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
+    echo 'NG: reserved name drop後に正規count connector seriesが存在しません' >&2
+    return 1
+  fi
+
+  if printf '%s\n' "$collector_logs" \
+    | grep -Eq 'failed to convert metric agent\.telemetry\.events|duplicate label names.*agent_telemetry_events'; then
+    echo 'NG: 外部reserved count metricがPrometheus family descriptor競合を発生させました' >&2
+    return 1
+  fi
 }
 
 assert_collector_self_metrics() {
@@ -1703,6 +1887,9 @@ assert_normalized_log_count
 
 task5_failures=0
 assert_native_metric_contract || task5_failures=1
+assert_claude_exact_session_boundary || task5_failures=1
+assert_codex_multi_datapoint_classification || task5_failures=1
+assert_native_count_spoof_boundary || task5_failures=1
 assert_collector_self_metrics || task5_failures=1
 assert_queue_recovery || task5_failures=1
 

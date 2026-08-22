@@ -50,6 +50,26 @@ if ! jq -e '
   exit 1
 fi
 
+if ! ruby -ryaml -e '
+  pipelines = YAML.safe_load_file("otelcol/config.yaml").dig("service", "pipelines")
+  expected_native = {
+    "receivers" => ["otlp"],
+    "processors" => ["filter/drop_reserved_count_metric", "transform/classify_metrics", "transform/sanitize_metrics", "batch"],
+    "exporters" => ["prometheus"]
+  }
+  expected_count = {
+    "receivers" => ["count/normalized_logs"],
+    "processors" => ["transform/rebuild_count_metrics", "filter/drop_invalid_count_metrics", "batch"],
+    "exporters" => ["prometheus"]
+  }
+  exit(pipelines["metrics/native"] == expected_native \
+    && pipelines["metrics/count"] == expected_count \
+    && !pipelines.key?("metrics") ? 0 : 1)
+'; then
+  echo 'OTLP native metricsとcount connectorが独立したpipelineではありません' >&2
+  exit 1
+fi
+
 docker run --rm \
   -v "$PWD/otelcol:/etc/otelcol:ro" \
   "${OTELCOL_IMAGE:-otel/opentelemetry-collector-contrib:0.116.1}" \

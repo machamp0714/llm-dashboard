@@ -1,51 +1,78 @@
 processors:
-  transform/normalize_metrics:
+  filter/drop_reserved_count_metric:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'IsMatch(name, "^agent[^A-Za-z0-9]+telemetry[^A-Za-z0-9]+events([^A-Za-z0-9]+total)?$")'
+
+  transform/classify_metrics:
     error_mode: propagate
     metric_statements:
       - context: datapoint
         statements:
-          - set(cache["agent"], "claude_code") where resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^claude[-_]?code")
-          - set(cache["agent"], "claude_code") where cache["agent"] == nil and IsMatch(metric.name, "^claude[-_]?code[.:]")
-          - set(cache["agent"], "codex") where cache["agent"] == nil and resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^codex($|[._-])")
-          - set(cache["agent"], "codex") where cache["agent"] == nil and IsMatch(metric.name, "^codex[.:]")
-          - set(cache["client"], "cli") where cache["agent"] == "claude_code"
-          - set(cache["client"], "unknown") where cache["agent"] == "codex"
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_cli_rs|cli|exec)$")
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
-          - set(cache["client"], "desktop") where cache["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_desktop|desktop|app)$")
-          - set(cache["client"], "desktop") where cache["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_desktop|desktop|app)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(vscode|jetbrains|ide)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(vscode|jetbrains|ide)$")
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
-          - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
-          - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - delete_key(attributes, "agent")
+          - delete_key(attributes, "client")
+          - set(attributes["agent"], "claude_code") where resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^claude[-_]?code")
+          - set(attributes["agent"], "claude_code") where attributes["agent"] == nil and IsMatch(metric.name, "^claude[-_]?code[.:]")
+          - set(attributes["agent"], "codex") where attributes["agent"] == nil and resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^codex($|[._-])")
+          - set(attributes["agent"], "codex") where attributes["agent"] == nil and IsMatch(metric.name, "^codex[.:]")
+          - set(attributes["client"], "cli") where attributes["agent"] == "claude_code"
+          - set(attributes["client"], "unknown") where attributes["agent"] == "codex"
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
 
+  transform/sanitize_metrics:
+    error_mode: propagate
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(cache["claude_session_id"], attributes["session_id"]) where attributes["agent"] == "claude_code" and IsString(attributes["session_id"])
           - delete_key(resource.attributes, "agent")
           - delete_key(resource.attributes, "client")
-          - delete_key(attributes, "agent") where metric.name != "agent.telemetry.events"
-          - delete_key(attributes, "client") where metric.name != "agent.telemetry.events"
-          - delete_key(attributes, "agent") where metric.name == "agent.telemetry.events" and (not IsString(attributes["agent"]) or not IsMatch(attributes["agent"], "^(claude_code|codex)$"))
-          - delete_key(attributes, "client") where metric.name == "agent.telemetry.events" and (not IsString(attributes["client"]) or not IsMatch(attributes["client"], "^(cli|desktop|ide|unknown)$"))
-          - set(attributes["agent"], cache["agent"]) where metric.name != "agent.telemetry.events" and cache["agent"] != nil
-          - set(attributes["client"], cache["client"]) where metric.name != "agent.telemetry.events" and cache["client"] != nil
-
+          - delete_key(attributes, "agent") where attributes["agent"] != nil and (not IsString(attributes["agent"]) or not IsMatch(attributes["agent"], "^(claude_code|codex)$"))
+          - delete_key(attributes, "client") where attributes["client"] != nil and (not IsString(attributes["client"]) or not IsMatch(attributes["client"], "^(cli|desktop|ide|unknown)$"))
           - delete_matching_keys(resource.attributes, "(?i)^((.*[._-])?(end[._-]?user|user([._-]?account)?|account|org(anization)?|tenant)[._-]?(id|uuid|name|email([._-]?address)?)|(.*[._-])?email([._-]?address)?|(.*[._-])?username)$")
           - delete_matching_keys(attributes, "(?i)^((.*[._-])?(end[._-]?user|user([._-]?account)?|account|org(anization)?|tenant)[._-]?(id|uuid|name|email([._-]?address)?)|(.*[._-])?email([._-]?address)?|(.*[._-])?username)$")
           - delete_matching_keys(resource.attributes, "(?i)^(.*[._-])?(path|cwd|dir(ectory)?|root|home)$")
           - delete_matching_keys(attributes, "(?i)^(.*[._-])?(path|cwd|dir(ectory)?|root|home)$")
           - replace_all_patterns(resource.attributes, "value", "^(?:/|~[/\\\\]|[A-Za-z]:[/\\\\]|\\\\\\\\).*", "[REDACTED_PATH]")
           - replace_all_patterns(attributes, "value", "^(?:/|~[/\\\\]|[A-Za-z]:[/\\\\]|\\\\\\\\).*", "[REDACTED_PATH]")
+          - delete_matching_keys(resource.attributes, "(?i)^(.*[._-])?(model|workspace|originator|session[._-]?source)$")
+          - delete_matching_keys(attributes, "(?i)^(.*[._-])?(model|workspace|originator|session[._-]?source)$")
+          - delete_matching_keys(resource.attributes, "(?i)^(.*[._-])?session[._-]?id$")
+          - delete_matching_keys(attributes, "(?i)^(.*[._-])?session[._-]?id$")
+          - set(attributes["session_id"], cache["claude_session_id"]) where cache["claude_session_id"] != nil
 
-          - delete_matching_keys(resource.attributes, "(?i)^(.*[._-])?(model|workspace|originator|session[._-]?source)$") where cache["agent"] != nil
-          - delete_matching_keys(attributes, "(?i)^(.*[._-])?(model|workspace|originator|session[._-]?source)$") where cache["agent"] != nil
-          - delete_matching_keys(resource.attributes, "(?i)^(.*[._-])?session[._-]?id$") where cache["agent"] != nil and cache["agent"] != "claude_code"
-          - delete_matching_keys(attributes, "(?i)^(.*[._-])?session[._-]?id$") where cache["agent"] != nil and cache["agent"] != "claude_code"
-          - delete_matching_keys(resource.attributes, "(?i)^session[.-]id$") where cache["agent"] == "claude_code"
-          - delete_matching_keys(attributes, "(?i)^session[.-]id$") where cache["agent"] == "claude_code"
+  transform/rebuild_count_metrics:
+    error_mode: propagate
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(cache["agent"], attributes["agent"]) where IsString(attributes["agent"]) and IsMatch(attributes["agent"], "^(claude_code|codex)$")
+          - set(cache["client"], attributes["client"]) where IsString(attributes["client"]) and IsMatch(attributes["client"], "^(cli|desktop|ide|unknown)$")
+          - set(cache["event_kind"], attributes["event_kind"]) where IsString(attributes["event_kind"]) and IsMatch(attributes["event_kind"], "^(session_start|token_usage|tool_activity|approval|error)$")
+          - set(resource.attributes, ParseJSON("{}"))
+          - set(attributes, ParseJSON("{}"))
+          - set(attributes["agent"], cache["agent"]) where cache["agent"] != nil
+          - set(attributes["client"], cache["client"]) where cache["client"] != nil
+          - set(attributes["event_kind"], cache["event_kind"]) where cache["event_kind"] != nil
+
+  filter/drop_invalid_count_metrics:
+    error_mode: propagate
+    metrics:
+      datapoint:
+        - 'attributes["agent"] == nil or attributes["client"] == nil or attributes["event_kind"] == nil'
 
   filter/drop_sensitive_events:
     error_mode: propagate
