@@ -99,6 +99,35 @@ def has_session_percentiles?(panel)
   series_to_rows && metric_group && %w[median p90].all? { |reducer| value_reducers.include?(reducer) }
 end
 
+def instant_full_range?(panel)
+  targets = Array(panel["targets"])
+  !targets.empty? && targets.all? do |target|
+    expression = target["expr"].to_s
+    range_windows = expression.scan(/\[([^\[\]]+)\]/).flatten
+    target["queryType"] == "instant" && target["instant"] == true &&
+      !range_windows.empty? && range_windows.all? { |window| window == "$__range" } &&
+      !expression.include?("$__interval")
+  end
+end
+
+def instant_fixed_window?(panel, window)
+  targets = Array(panel["targets"])
+  !targets.empty? && targets.all? do |target|
+    expression = target["expr"].to_s
+    range_windows = expression.scan(/\[([^\[\]]+)\]/).flatten
+    target["queryType"] == "instant" && target["instant"] == true &&
+      !range_windows.empty? && range_windows.all? { |range_window| range_window == window } &&
+      !expression.include?("$__range") && !expression.include?("$__interval")
+  end
+end
+
+def has_distinct_field_coverage?(query, fields, result_labels, event_labels)
+  query.include?("unless on (#{result_labels})") &&
+    query.include?("unless on (#{event_labels})") &&
+    query.include?("sum by (#{event_labels})") && query.include?("count_over_time") &&
+    fields.all? { |field| query.include?(%(#{field} != "")) }
+end
+
 assert_contract(File.file?(overview_path), "Agent Comparison overview がありません: #{overview_path}")
 assert_contract(File.file?(tokens_cache_path), "token/cache dashboard がありません: #{tokens_cache_path}")
 
@@ -409,6 +438,42 @@ end
 
 token_expressions = token_data_panels.flat_map { |panel| panel_expressions(panel) }
 
+selected_range_panel_titles = [
+  "Logical Input Tokens",
+  "Uncached Input Tokens",
+  "Output Tokens",
+  "Reasoning Output Tokens",
+  "Cached Input Tokens",
+  "Cache Read Ratio",
+  "Cache利用応答率",
+  "Cache Reuse Factor",
+  "セッション別中央値・p90"
+].freeze
+selected_range_panel_titles.each do |title|
+  panel = token_panels_by_title.fetch(title)
+  assert_contract(
+    instant_full_range?(panel),
+    "選択期間全体を1回だけ評価するinstant queryではありません: #{panel['title']}"
+  )
+end
+
+heavy_panel_titles = ["Warm Response Cache Read Ratio", "Reported / Derived Total差分"].freeze
+heavy_panel_titles.each do |title|
+  panel = token_panels_by_title.fetch(title)
+  assert_contract(
+    instant_fixed_window?(panel, "6h"),
+    "選択期間末尾から固定6時間だけを評価するinstant queryではありません: #{title}"
+  )
+end
+
+assert_contract(tokens_cache["refresh"] == false, "token/cache dashboardの自動refreshが無効ではありません")
+assert_contract(tokens_cache.dig("time", "from") == "now-1h", "token/cache dashboardの既定期間が1時間ではありません")
+assert_contract(
+  tokens_cache.dig("timepicker", "refresh_intervals") == [] &&
+    tokens_cache.dig("timepicker", "time_options") == %w[5m 15m 30m 1h 3h 6h],
+  "token/cache dashboardに自動refresh intervalが残っています"
+)
+
 {
   "Logical Input Tokens" => "logical_input_tokens",
   "Uncached Input Tokens" => "uncached_input_tokens",
@@ -419,8 +484,9 @@ token_expressions = token_data_panels.flat_map { |panel| panel_expressions(panel
   query = panel_expressions(token_panels_by_title.fetch(title)).join("\n")
   assert_contract(
     query.include?("unwrap #{field}") && query.include?("max_over_time") &&
-      query.match?(/max by \([^)]*event_id[^)]*\)/) && query.include?("sum by (agent)"),
-    "#{title}がevent_id重複排除後の期間sumではありません"
+      query.match?(/max by \([^)]*event_id[^)]*\)/) && query.include?("sum by (agent)") &&
+      has_distinct_field_coverage?(query, [field], "agent", "agent, event_id"),
+    "#{title}がfield coverage確認後のevent_id重複排除・期間sumではありません"
   )
 end
 
@@ -439,24 +505,27 @@ cache_read_query = panel_expressions(token_panels_by_title.fetch("Cache Read Rat
 assert_contract(
   cache_read_query.include?("unwrap cached_input_tokens") && cache_read_query.include?("unwrap logical_input_tokens") &&
     cache_read_query.scan("sum by (agent)").length >= 2 && cache_read_query.include?("/") && cache_read_query.include?("> 0") &&
-    !cache_read_query.match?(/\bavg(?:_|\s|\()/),
-  "Cache Read Ratioが期間sum同士または正の分母で計算されていません"
+    !cache_read_query.match?(/\bavg(?:_|\s|\()/) &&
+    has_distinct_field_coverage?(cache_read_query, %w[cached_input_tokens logical_input_tokens], "agent", "agent, event_id"),
+  "Cache Read Ratioがcomplete field coverageを確認した期間sum同士または正の分母で計算されていません"
 )
 
 cache_utilization_query = panel_expressions(token_panels_by_title.fetch("Cache利用応答率")).join("\n")
 assert_contract(
-  cache_utilization_query.include?("cached_input_tokens > 0") && cache_utilization_query.include?("count by (agent)") &&
-    cache_utilization_query.include?("sum by (agent, event_id)") && cache_utilization_query.include?("/") &&
-    cache_utilization_query.match?(/or\s+on\s*\(agent\)/),
-  "Cache利用応答率がcached>0のdistinct response / distinct token responseではありません"
+  cache_utilization_query.include?("unwrap cached_input_tokens") && cache_utilization_query.include?("> bool 0") &&
+    cache_utilization_query.include?("count by (agent)") && cache_utilization_query.include?("sum by (agent)") &&
+    cache_utilization_query.include?("/") &&
+    has_distinct_field_coverage?(cache_utilization_query, ["cached_input_tokens"], "agent", "agent, event_id"),
+  "Cache利用応答率がcached field coverageを確認したdistinct response比率ではありません"
 )
 
 cache_reuse_query = panel_expressions(token_panels_by_title.fetch("Cache Reuse Factor")).join("\n")
 assert_contract(
   cache_reuse_query.include?("unwrap cached_input_tokens") && cache_reuse_query.include?("unwrap cache_write_input_tokens") &&
     cache_reuse_query.scan("sum by (agent)").length >= 2 && cache_reuse_query.include?("/") && cache_reuse_query.include?("> 0") &&
-    !cache_reuse_query.match?(/\bavg(?:_|\s|\()/),
-  "Cache Reuse Factorが期間sum同士または正の分母で計算されていません"
+    !cache_reuse_query.match?(/\bavg(?:_|\s|\()/) &&
+    has_distinct_field_coverage?(cache_reuse_query, %w[cached_input_tokens cache_write_input_tokens], "agent", "agent, event_id"),
+  "Cache Reuse Factorがcomplete field coverageを確認した期間sum同士または正の分母で計算されていません"
 )
 
 warm_panel = token_panels_by_title.fetch("Warm Response Cache Read Ratio")
@@ -465,7 +534,7 @@ assert_contract(
   warm_query.include?("label_format entry_timestamp") && warm_query.include?("__timestamp__") &&
     warm_query.include?("unixEpochNanos") && warm_query.include?("min by (agent, session_id)") &&
     warm_query.include?("sum by (agent, session_id)") && warm_query.include?("count by (agent, session_id)") &&
-    warm_query.include?("event_id") && warm_query.include?(" > 1") && warm_query.include?(" > 0") && warm_query.include?("/"),
+    warm_query.include?("event_id") && warm_query.include?(" > 0") && warm_query.include?("/"),
   "warm responseがentry timestamp順の初回除外・event_id重複排除・1 response除外・正の分母で計算されていません"
 )
 assert_contract(
@@ -478,22 +547,56 @@ assert_contract(
   warm_query.include?("min by (agent, session_id, event_id) (min_over_time"),
   "warm responseが同じevent_idの最初のentry timestampを再送前から選べていません"
 )
+assert_contract(
+  has_distinct_field_coverage?(
+    warm_query,
+    %w[cached_input_tokens logical_input_tokens],
+    "agent",
+    "agent, session_id, event_id"
+  ),
+  "warm responseが不完全sessionを含むagent seriesをN/Aへ抑止していません"
+)
+assert_contract(
+  warm_query.scan(%(schema_version="1")).length <= 22,
+  "warm response queryのstream scan数が22を超えています"
+)
+heavy_panel_titles.each do |title|
+  description = token_panels_by_title.fetch(title)["description"].to_s
+  assert_contract(
+    description.include?("手動更新") && description.include?("選択期間末尾から直近6h"),
+    "exact queryの手動更新・固定6時間窓の説明がありません: #{title}"
+  )
+end
 
 quality_panel = token_panels_by_title.fetch("Reported / Derived Total差分")
 quality_query = panel_expressions(quality_panel).join("\n")
 assert_contract(
+  quality_query.scan(%(schema_version="1")).length <= 21,
+  "data quality queryのstream scan数が21を超えています"
+)
+assert_contract(
   quality_query.include?("reported_total_tokens") && quality_query.include?("derived_total_tokens") &&
     quality_query.include?("!= on (agent, event_id)") &&
     quality_query.include?('normalization_status="partial"') && quality_query.include?("event_id") &&
-    quality_query.include?('session_id = ""') && quality_query.include?(" == 1") && quality_query.include?(" == 0"),
-  "reported/derived不一致・partial token event・warm除外件数を明示するqueryがありません"
+    quality_query.include?('session_id = ""') && quality_query.include?(" == 1") && quality_query.include?(" == 0") &&
+    quality_query.include?(%(cached_input_tokens != "")) && quality_query.include?(%(logical_input_tokens != "")) &&
+    quality_query.include?("unless on (agent, session_id, event_id)"),
+  "reported/derived不一致・partial token event・cache field欠損・warm除外件数を明示するqueryがありません"
 )
 
 session_distribution_panel = token_panels_by_title.fetch("セッション別中央値・p90")
 assert_contract(
-  panel_expressions(session_distribution_panel).any? { |query| query.include?("sum by (agent, session_id)") && query.include?("event_id") } &&
+  panel_expressions(session_distribution_panel).any? do |query|
+    query.include?("sum by (agent, session_id)") && query.include?("event_id") &&
+      has_distinct_field_coverage?(
+        query,
+        ["logical_input_tokens"],
+        "agent, session_id",
+        "agent, session_id, event_id"
+      )
+  end &&
     has_session_percentiles?(session_distribution_panel),
-  "session別instant seriesからmedian/p90を算出していません"
+  "field coverage確認済みのsession別instant seriesからmedian/p90を算出していません"
 )
 
 assert_contract(
