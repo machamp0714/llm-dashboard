@@ -289,6 +289,87 @@ add_metric_boundary_attributes() {
                       ])
                 ]),
             ($source
+              | .resource.attributes = [attr("service.name"; "leading-total-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "total.agent.telemetry.events"
+              | del(.scopeMetrics[0].metrics[0].unit)
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "37"
+                    | .attributes = [
+                        attr("agent"; "codex"),
+                        attr("client"; "desktop"),
+                        attr("event_kind"; "error"),
+                        attr("spoof_marker"; "native-spoof-leading-total")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "leading-separator-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = ":agent.telemetry.events"
+              | del(.scopeMetrics[0].metrics[0].unit)
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "41"
+                    | .attributes = [
+                        attr("agent"; "claude_code"),
+                        attr("client"; "cli"),
+                        attr("event_kind"; "approval"),
+                        attr("spoof_marker"; "native-spoof-leading-separator")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "unit-only-namespace-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "total"
+              | .scopeMetrics[0].metrics[0].unit = "agent.telemetry.events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "43"
+                    | .attributes = [
+                        attr("agent"; "codex"),
+                        attr("client"; "ide"),
+                        attr("event_kind"; "tool_activity"),
+                        attr("spoof_marker"; "native-spoof-unit-only-namespace")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "split-agent-name-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "prefix--AgEnT"
+              | .scopeMetrics[0].metrics[0].unit = "TeLeMeTrY..events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "47"
+                    | .attributes = [
+                        attr("spoof_marker"; "native-spoof-split-agent-name")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "split-telemetry-name-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "total::TeLeMeTrY"
+              | .scopeMetrics[0].metrics[0].unit = "scope__AgEnT.events"
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "53"
+                    | .attributes = [
+                        attr("spoof_marker"; "native-spoof-split-telemetry-name")
+                      ])
+                ]),
+            ($source
+              | .resource.attributes = [attr("service.name"; "reversed-token-order-spoof-fixture")]
+              | .scopeMetrics[0].metrics[0].name = "prefix.TeLeMeTrY--AgEnT.events"
+              | del(.scopeMetrics[0].metrics[0].unit)
+              | .scopeMetrics[0].metrics[0].sum.isMonotonic = true
+              | .scopeMetrics[0].metrics[0].sum.dataPoints = [
+                  ($source_point
+                    | .asInt = "59"
+                    | .attributes = [
+                        attr("spoof_marker"; "native-spoof-reversed-token-order")
+                      ])
+                ]),
+            ($source
               | .resource.attributes = [
                   attr("service.name"; "positive-agent-native-fixture"),
                   attr("safe.resource"; "safe-positive-resource")
