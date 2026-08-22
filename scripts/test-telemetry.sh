@@ -2051,20 +2051,49 @@ validate_session_health_runtime_fixture() {
   local source_file=$1
 
   if ! jq -e '
-    (.events | length == 17)
-    and ([.events[].line.event_id] | unique | length == 16)
+    (.events | length == 20)
+    and ([.events[].line.event_id] | unique | length == 19)
     and all(.events[];
       (.line.event_id | type == "string" and test("^[0-9a-f]{64}$"))
-      and ((.line.session_id // "") | length <= 256)
+      and (.line.session_id | type == "string" and length > 0 and length <= 256)
       and ((.stream | keys) - ["agent", "client", "event_kind", "tool_category", "success", "schema_version"] | length == 0)
       and (.stream | has("session_id") | not)
       and .stream.schema_version == .line.schema_version
       and .stream.agent == .line.agent
       and .stream.client == .line.client
       and .stream.event_kind == .line.event_kind
+      and ((.stream | has("tool_category")) == (.line | has("tool_category")))
+      and ((.stream | has("success")) == (.line | has("success")))
+      and (if .stream.tool_category != null then .stream.tool_category == .line.tool_category else true end)
+      and (if .stream.success != null then .stream.success == (.line.success | tostring) else true end)
     )
   ' "$source_file" >/dev/null; then
     echo 'NG: session/health runtime fixtureがevent_id/session/Loki label境界に適合しません' >&2
+    return 1
+  fi
+}
+
+assert_session_health_fixture_guard() {
+  local source_file=$1
+  local malformed_file="$tmp_dir/session-health-malformed.json"
+
+  jq '(.events[] | select(.stream.tool_category != null) | .stream.tool_category) = "mismatch"' \
+    "$source_file" >"$malformed_file"
+  if validate_session_health_runtime_fixture "$malformed_file" >/dev/null 2>&1; then
+    echo 'NG: session/health fixture guardがindexed tool_categoryとbodyの不一致を拒否しません' >&2
+    return 1
+  fi
+
+  jq '(.events[] | select(.stream.success != null) | .stream.success) = "false"' \
+    "$source_file" >"$malformed_file"
+  if validate_session_health_runtime_fixture "$malformed_file" >/dev/null 2>&1; then
+    echo 'NG: session/health fixture guardがindexed successとbodyの不一致を拒否しません' >&2
+    return 1
+  fi
+
+  jq 'del(.events[0].line.session_id)' "$source_file" >"$malformed_file"
+  if validate_session_health_runtime_fixture "$malformed_file" >/dev/null 2>&1; then
+    echo 'NG: session/health fixture guardがbody session_id欠損を拒否しません' >&2
     return 1
   fi
 }
@@ -2081,14 +2110,14 @@ wait_for_session_health_runtime_ingestion() {
       && jq -e '
         .status == "success"
         and (.data.result | length == 1)
-        and ((.data.result[0].value[1] | tonumber) == 17)
+        and ((.data.result[0].value[1] | tonumber) == 20)
       ' "$result_file" >/dev/null; then
       return 0
     fi
     sleep 1
   done
 
-  echo 'NG: session/health runtime fixture 17件が30秒以内にLokiへ到達しません' >&2
+  echo 'NG: session/health runtime fixture 20件が30秒以内にLokiへ到達しません' >&2
   cat "$result_file" >&2 || true
   return 1
 }
@@ -2097,6 +2126,11 @@ session_health_loki_expression() {
   local dashboard_path=$1
   local title=$2
   local ref_id=$3
+  local claude_session_regex="${4-task9-claude-selected}"
+  local claude_fallback_regex="${5-}"
+  local codex_session_regex="${6-task9-codex-selected}"
+  local codex_fallback_regex="${7-}"
+  local workspace_regex="${8-task9-bench}"
   local query
 
   query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
@@ -2117,20 +2151,20 @@ session_health_loki_expression() {
   query="${query//\$__interval/1m}"
   query="${query//\$agent/.*}"
   query="${query//\$client/.*}"
-  query="${query//\$workspace/task9-bench}"
+  query="${query//\$workspace/$workspace_regex}"
   query="${query//\$model/.*}"
   query="${query//\$originator/.*}"
   query="${query//\$session_source/.*}"
   query="${query//\$approval_policy/.*}"
   query="${query//\$sandbox_policy/.*}"
-  query="${query//'${claude_session_id:regex}'/task9-claude-selected}"
-  query="${query//'${codex_session_id:regex}'/task9-codex-selected}"
-  query="${query//'${claude_session_fallback:regex}'/}"
-  query="${query//'${codex_session_fallback:regex}'/}"
-  query="${query//\$claude_session_id/task9-claude-selected}"
-  query="${query//\$codex_session_id/task9-codex-selected}"
-  query="${query//\$claude_session_fallback/}"
-  query="${query//\$codex_session_fallback/}"
+  query="${query//'${claude_session_id:regex}'/$claude_session_regex}"
+  query="${query//'${codex_session_id:regex}'/$codex_session_regex}"
+  query="${query//'${claude_session_fallback:regex}'/$claude_fallback_regex}"
+  query="${query//'${codex_session_fallback:regex}'/$codex_fallback_regex}"
+  query="${query//\$claude_session_id/$claude_session_regex}"
+  query="${query//\$codex_session_id/$codex_session_regex}"
+  query="${query//\$claude_session_fallback/$claude_fallback_regex}"
+  query="${query//\$codex_session_fallback/$codex_fallback_regex}"
   printf '%s' "$query"
 }
 
@@ -2141,7 +2175,7 @@ run_session_health_loki_query() {
   local result_file=$4
   local query
 
-  query="$(session_health_loki_expression "$dashboard_path" "$title" "$ref_id")"
+  query="$(session_health_loki_expression "$dashboard_path" "$title" "$ref_id" "${5-task9-claude-selected}" "${6-}" "${7-task9-codex-selected}" "${8-}" "${9-task9-bench}")"
   if ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
     echo "NG: session/health queryをLokiへ送信できません: $title/$ref_id" >&2
@@ -2219,6 +2253,56 @@ assert_session_health_legacy_loki_parser() {
   echo 'legacy dual-schema Loki query parser: OK'
 }
 
+assert_session_health_legacy_range_value() {
+  local assertion_name=$1
+  local title=$2
+  local ref_id=$3
+  local expected=$4
+  local result_file="$tmp_dir/session-health-legacy-value-${assertion_name}.json"
+  local query
+  local query_start_nanos
+  local query_end_nanos
+
+  query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
+    [.panels[] | select(.title == $title) | .targets[] | select(.refId == $ref_id) | .expr]
+    | if length == 1 then .[0] else error("target式が一意ではありません") end
+  ' "$legacy_tools_dashboard_path")"
+  query="${query//\$__range/5m}"
+  query="${query//\$__interval/1m}"
+  query_start_nanos="$(( $(date +%s) - 300 ))000000000"
+  query_end_nanos="$(( $(date +%s) + 300 ))000000000"
+
+  if ! curl -sS -G \
+    --data-urlencode "query=$query" \
+    --data-urlencode "start=$query_start_nanos" \
+    --data-urlencode "end=$query_end_nanos" \
+    --data-urlencode 'step=1' \
+    http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file" \
+    || ! jq -e '.status == "success"' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: legacy query_rangeを実行できません" >&2
+    cat "$result_file" >&2 || true
+    printf '\nquery=%s\n' "$query" >&2
+    return 1
+  fi
+
+  if ! jq -e --argjson expected "$expected" '
+    [.data.result[].values[]?[1] | tonumber] as $values
+    | ($values | length > 0) and (($values | max) == $expected)
+  ' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: query_range max expected $expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_session_health_legacy_runtime_values() {
+  assert_session_health_legacy_range_value \
+    legacy-api-refusal "API エラー / 拒否 (Loki)" D 1
+  assert_session_health_legacy_range_value \
+    legacy-tool-failure "ツール別 失敗回数 (期間)" B 1
+  echo 'legacy dual-schema Loki query_range values: OK'
+}
+
 assert_session_health_loki_value() {
   local assertion_name=$1
   local dashboard_path=$2
@@ -2227,7 +2311,8 @@ assert_session_health_loki_value() {
   local expected=$5
   local result_file="$tmp_dir/session-health-value-${assertion_name}.json"
 
-  run_session_health_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file"
+  run_session_health_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file" \
+    "${6-task9-claude-selected}" "${7-}" "${8-task9-codex-selected}" "${9-}" "${10-task9-bench}"
   if ! jq -e --argjson expected "$expected" '
     [.data.result[].value[1] | tonumber] as $values
     | ($values | length > 0)
@@ -2235,6 +2320,62 @@ assert_session_health_loki_value() {
       and (($values | add) <= ($expected + 0.000001))
   ' "$result_file" >/dev/null; then
     echo "NG: $assertion_name: expected $expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_session_health_loki_na() {
+  local assertion_name=$1
+  local dashboard_path=$2
+  local title=$3
+  local ref_id=$4
+  local workspace=$5
+  local result_file="$tmp_dir/session-health-na-${assertion_name}.json"
+
+  run_session_health_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file" \
+    task9-claude-selected '' task9-codex-selected '' "$workspace"
+  if ! jq -e '.data.result | length == 0' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: expected N/A（seriesなし）" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_session_health_loki_agent_value() {
+  local assertion_name=$1
+  local title=$2
+  local ref_id=$3
+  local agent=$4
+  local expected=$5
+  local result_file="$tmp_dir/session-health-agent-${assertion_name}.json"
+
+  run_session_health_loki_query "$telemetry_health_dashboard_path" "$title" "$ref_id" "$result_file"
+  if ! jq -e --arg agent "$agent" --argjson expected "$expected" '
+    [.data.result[] | select(.metric.agent == $agent) | .value[1] | tonumber] as $values
+    | ($values | length == 1) and (($values[0] - $expected) | fabs < 0.000001)
+  ' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: agent=$agent expected $expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_session_health_loki_agent_client_value() {
+  local assertion_name=$1
+  local title=$2
+  local ref_id=$3
+  local agent=$4
+  local client=$5
+  local expected=$6
+  local result_file="$tmp_dir/session-health-agent-client-${assertion_name}.json"
+
+  run_session_health_loki_query "$telemetry_health_dashboard_path" "$title" "$ref_id" "$result_file"
+  if ! jq -e --arg agent "$agent" --arg client "$client" --argjson expected "$expected" '
+    [.data.result[] | select(.metric.agent == $agent and .metric.client == $client) | .value[1] | tonumber] as $values
+    | ($values | length == 1) and (($values[0] - $expected) | fabs < 0.000001)
+  ' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: agent=$agent client=$client expected $expected" >&2
     jq -c '.data.result' "$result_file" >&2
     return 1
   fi
@@ -2250,11 +2391,55 @@ assert_session_comparison_runtime_values() {
   assert_session_health_loki_value \
     selected-codex-logical-input "$session_comparison_dashboard_path" "Logical input tokens" B 200
   assert_session_health_loki_value \
+    fallback-opaque-claude-logical-input "$session_comparison_dashboard_path" "Logical input tokens" A 55 \
+    '' 'task9-claude-manual[.][[]x[]][+][(]42[)]' task9-codex-selected '' task9-bench
+  assert_session_health_loki_value \
     health-partial "$telemetry_health_dashboard_path" "Partial normalization" A 2
+  assert_session_health_loki_agent_value \
+    health-token-missing-derived "Token derivation errors" A codex 1
+  assert_session_health_loki_agent_client_value \
+    health-partial-observed-zero "Partial normalization" A claude_code cli 0
+  assert_session_health_loki_agent_client_value \
+    health-unknown-observed-zero "Unknown event / client" A claude_code cli 0
+  assert_session_health_loki_agent_value \
+    health-token-observed-zero "Token derivation errors" A claude_code 0
   assert_session_health_loki_value \
     health-token-mismatch "$telemetry_health_dashboard_path" "Token derivation errors" B 1
+  assert_session_health_loki_agent_value \
+    health-token-mismatch-observed-zero "Token derivation errors" B claude_code 0
+  assert_session_health_loki_na \
+    health-partial-unobserved "$telemetry_health_dashboard_path" "Partial normalization" A task9-unobserved
+  assert_session_health_loki_na \
+    health-unknown-unobserved "$telemetry_health_dashboard_path" "Unknown event / client" A task9-unobserved
+  assert_session_health_loki_na \
+    health-token-unobserved "$telemetry_health_dashboard_path" "Token derivation errors" A task9-unobserved
+  assert_session_health_loki_na \
+    health-token-turn-not-model-response "$telemetry_health_dashboard_path" "Token derivation errors" A task9-turn-only
+  assert_session_health_loki_value \
+    candidate-precedence-claude-logical-input "$session_comparison_dashboard_path" "Logical input tokens" A 100 \
+    task9-claude-selected 'task9-claude-manual[.][[]x[]][+][(]42[)]' task9-codex-selected '' task9-bench
 
   echo 'session/health Loki runtime values: OK'
+}
+
+assert_session_selection_query_stats() {
+  local result_file="$tmp_dir/session-selection-query-stats.json"
+  local summary
+
+  run_session_health_loki_query \
+    "$session_comparison_dashboard_path" "Logical input tokens" A "$result_file" \
+    task9-claude-selected 'task9-claude-manual[.][[]x[]][+][(]42[)]' \
+    task9-codex-selected '' task9-bench
+  if ! jq -e '
+    (.data.stats.summary.execTime | type == "number" and . <= 10)
+    and (.data.stats.summary.totalBytesProcessed | type == "number" and . <= 5242880)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: candidate-precedence queryが隔離fixtureの実行上限10秒/5MiBを超えました' >&2
+    jq -c '.data.stats.summary' "$result_file" >&2 || true
+    return 1
+  fi
+  summary="$(jq -r '.data.stats.summary | "execTime=\(.execTime)s totalBytesProcessed=\(.totalBytesProcessed)"' "$result_file")"
+  echo "session selection Loki query stats: OK ($summary)"
 }
 
 start_session_health_prometheus() {
@@ -2305,10 +2490,33 @@ wait_for_session_health_component_targets() {
   return 1
 }
 
+wait_for_session_health_counter_samples() {
+  local deadline=$((SECONDS + 60))
+  local result_file="$tmp_dir/session-health-counter-samples.json"
+  local query='count_over_time(otelcol_receiver_accepted_log_records{receiver="otlp"}[30s])'
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS -G --data-urlencode "query=$query" \
+      http://127.0.0.1:13090/api/v1/query >"$result_file" 2>/dev/null \
+      && jq -e '
+        (.data.result | length > 0)
+        and any(.data.result[]; (.value[1] | tonumber) >= 2)
+      ' "$result_file" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo 'NG: counter期間差検証に必要な安定2 sampleを60秒以内に観測できません' >&2
+  cat "$result_file" >&2 || true
+  return 1
+}
+
 run_session_health_prometheus_query() {
   local title=$1
   local ref_id=$2
   local result_file=$3
+  local range="${4-5m}"
   local query
 
   query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
@@ -2324,7 +2532,7 @@ run_session_health_prometheus_query() {
     echo "NG: Telemetry Health PromQLを取得できません: $title/$ref_id" >&2
     return 1
   }
-  query="${query//\$__range/5m}"
+  query="${query//\$__range/$range}"
   query="${query//\$__interval/1m}"
 
   if ! curl -sS -G --data-urlencode "query=$query" \
@@ -2368,6 +2576,27 @@ assert_session_health_prometheus_runtime() {
     return 1
   fi
 
+  run_session_health_prometheus_query "Accepted / refused records" A "$result_file" 30s
+  if ! jq -e '
+    (.data.result | length == 1)
+    and ((.data.result[0].value[1] | tonumber) == 0)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Accepted counterが直近30秒の増分0ではなく累積currentを返しました' >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+  if ! curl -fsS -G \
+    --data-urlencode 'query=sum(otelcol_receiver_accepted_log_records{receiver="otlp"})' \
+    http://127.0.0.1:13090/api/v1/query >"$result_file" \
+    || ! jq -e '
+      (.data.result | length == 1)
+      and ((.data.result[0].value[1] | tonumber) > 0)
+    ' "$result_file" >/dev/null; then
+    echo 'NG: counter期間差の対照となる累積Accepted currentが正ではありません' >&2
+    jq -c '.data.result' "$result_file" >&2 || true
+    return 1
+  fi
+
   run_session_health_prometheus_query "Component health" A "$result_file"
   if ! jq -e '
     (.data.result | length == 4)
@@ -2391,6 +2620,7 @@ run_session_health_runtime_test() {
   fi
 
   validate_session_health_runtime_fixture tests/fixtures/session-health-runtime.json
+  assert_session_health_fixture_guard tests/fixtures/session-health-runtime.json
   render_session_health_runtime_fixture tests/fixtures/session-health-runtime.json "$loki_fixture"
   curl -fsS -H 'Content-Type: application/json' \
     --data-binary @"$loki_fixture" \
@@ -2402,12 +2632,15 @@ run_session_health_runtime_test() {
     http://127.0.0.1:14318/v1/logs >/dev/null
 
   wait_for_session_health_runtime_ingestion
+  start_session_health_prometheus
+  wait_for_session_health_component_targets
+  wait_for_session_health_counter_samples
+  assert_session_health_prometheus_runtime
   assert_session_health_loki_parser
   assert_session_health_legacy_loki_parser
   assert_session_comparison_runtime_values
-  start_session_health_prometheus
-  wait_for_session_health_component_targets
-  assert_session_health_prometheus_runtime
+  assert_session_selection_query_stats
+  assert_session_health_legacy_runtime_values
   assert_behavior_grafana_provisioning
   docker rm -f "$prometheus_test_container" >/dev/null
   echo 'session/health dashboard runtime test: OK'

@@ -967,6 +967,7 @@ assert_contract(
 )
 
 session_variables = Array(session_comparison.dig("templating", "list")).to_h { |variable| [variable["name"], variable] }
+task9_fix_1_failures = []
 {
   "claude_session_id" => "claude_code",
   "codex_session_id" => "codex"
@@ -996,6 +997,9 @@ end
     fallback_text.include?(lane) && fallback_text.include?("保存済みsession ID"),
     "#{name}に入力するopaque IDの境界説明がありません"
   )
+  unless fallback_text.include?("候補") && fallback_text.include?("空") && fallback_text.include?("優先")
+    task9_fix_1_failures << "#{name}に候補優先/fallback発動条件の説明がありません"
+  end
 end
 
 required_session_titles = [
@@ -1050,7 +1054,28 @@ session_data_panels.each do |panel|
     assert_contract(session_reference && fallback_reference, "#{ref_id} targetが選択session/fallbackへ限定されていません: #{panel['title']}")
     assert_contract(!expression.include?(%(agent="#{forbidden_agent}")), "#{ref_id} targetへ反対laneが混入しています: #{panel['title']}")
     assert_contract(target["legendFormat"].to_s.start_with?(ref_id == "A" ? "Claude Code" : "Codex"), "左右laneのlegendが不正です: #{panel['title']}")
+    if expression.include?(%(\${#{session_name}:regex}|\${#{fallback_name}:regex})) ||
+       !expression.include?(%(session_id=~"\${#{session_name}:regex}")) ||
+       !expression.include?(%(session_id=~"\${#{fallback_name}:regex}")) ||
+       !expression.include?(%(session_candidate_gate=~"\${#{session_name}:regex}")) ||
+       !expression.include?(%(session_candidate_gate!~"\${#{session_name}:regex}")) ||
+       !expression.match?(/\)\s+or\s+\(/)
+      task9_fix_1_failures << "#{ref_id} targetが候補優先の単一effective session選択ではありません: #{panel['title']}"
+    end
+    if expression.match?(/\$\{(?:#{Regexp.escape(session_name)}|#{Regexp.escape(fallback_name)}):(?!regex\})/)
+      task9_fix_1_failures << "#{ref_id} targetがsession IDをregex escapeせず挿入しています: #{panel['title']}"
+    end
   end
+end
+
+duration_description = session_panels_by_title.fetch("Response duration")["description"].to_s
+unless %w[Claude\ Code Codex api_request response.completed].all? { |term| duration_description.include?(term) }
+  task9_fix_1_failures << "Response durationにprovider別source/event観測境界がありません"
+end
+approval_description = session_panels_by_title.fetch("Approvals")["description"].to_s
+unless %w[Claude\ Code Codex tool_decision].all? { |term| approval_description.include?(term) } &&
+       approval_description.include?("approval_request")
+  task9_fix_1_failures << "Approvalsにprovider別source/event観測境界がありません"
 end
 
 session_searchable_text = []
@@ -1161,6 +1186,30 @@ assert_contract(
   "Telemetry Healthに必須Collector metricがありません: #{missing_internal_metric_names.join(', ')}"
 )
 
+counter_metric_names = %w[
+  otelcol_receiver_accepted_log_records
+  otelcol_receiver_refused_log_records
+  otelcol_processor_filter_logs_filtered
+  otelcol_processor_filter_datapoints_filtered
+  otelcol_exporter_send_failed_log_records
+  otelcol_exporter_send_failed_metric_points
+].freeze
+counter_metric_names.each do |metric_name|
+  expressions = health_data_panels.flat_map { |panel| panel_expressions(panel) }
+    .select { |expression| expression.include?(metric_name) }
+  unless !expressions.empty? && expressions.all? { |expression|
+    expression.include?("increase(") && expression.include?("[$__range]")
+  }
+    task9_fix_1_failures << "counter #{metric_name}が選択期間のincreaseではありません"
+  end
+end
+%w[otelcol_exporter_queue_size otelcol_exporter_queue_capacity].each do |metric_name|
+  if health_data_panels.flat_map { |panel| panel_expressions(panel) }
+      .any? { |expression| expression.include?(metric_name) && expression.include?("increase(") }
+    task9_fix_1_failures << "gauge #{metric_name}へincreaseが適用されています"
+  end
+end
+
 internal_panels = health_data_panels.select do |panel|
   panel_expressions(panel).any? { |expression| expression.include?("otelcol_") }
 end
@@ -1200,6 +1249,28 @@ assert_contract(
     token_error_query.include?("event_id"),
   "token derived欠損/reported mismatchをdistinct検出していません"
 )
+{
+  "Partial normalization" => partial_query,
+  "Unknown event / client" => unknown_query,
+  "Token derivation errors" => token_error_query
+}.each do |title, query|
+  unless query.include?("or on (") && query.include?("* 0") && !query.include?("vector(0)")
+    task9_fix_1_failures << "#{title}が観測済みbaseline=0と未観測=N/Aを区別していません"
+  end
+end
+unless panel_expressions(health_panels_by_title.fetch("Token derivation errors")).all? { |query|
+  query.include?('usage_scope="model_response"')
+} && token_error_query.scan('derived_total_tokens != ""').length >= 2
+  task9_fix_1_failures << "Token derivation errorsがmodel_response限定またはderived_total_tokens欠損検出ではありません"
+end
+
+%w[Partial\ normalization Unknown\ event\ /\ client].each do |title|
+  panel = health_panels_by_title.fetch(title)
+  unless has_fixed_color?(panel, ".*claude_code.*", claude_color) &&
+         has_fixed_color?(panel, ".*codex.*", codex_color)
+    task9_fix_1_failures << "#{title}のraw agent legendへdual-lane色が適用されません"
+  end
+end
 dropped_query = panel_expressions(health_panels_by_title.fetch("Dropped records")).join("\n")
 %w[
   filter/drop_sensitive_events
@@ -1244,6 +1315,34 @@ assert_contract(
   !new_legacy_text.match?(%r{/(?:Users|home)/|[A-Za-z]:\\\\Users\\\\}),
   "新schema targetにabsolute pathがあります"
 )
+
+legacy_panels_by_title = legacy_loki_panels.to_h { |panel| [panel["title"], panel] }
+api_error_targets = Array(legacy_panels_by_title.fetch("API エラー / 拒否 (Loki)")["targets"])
+new_refusal_query = api_error_targets.find { |target| target["refId"] == "D" }&.fetch("expr", "").to_s
+unless new_refusal_query.include?('source_event="api_refusal"') &&
+       !new_refusal_query.include?('source_event="claude_code.api_refusal"')
+  task9_fix_1_failures << "Tools API refusal新targetが実保存値api_refusalを参照していません"
+end
+
+{
+  "API エラー / 拒否 (Loki)" => {"C" => "5m", "D" => "5m"},
+  "ツール別 失敗回数 (期間)" => {"B" => "$__interval"}
+}.each do |title, target_windows|
+  targets = Array(legacy_panels_by_title.fetch(title)["targets"])
+  target_windows.each do |ref_id, expected_window|
+    target = targets.find { |candidate| candidate["refId"] == ref_id }
+    unless target && target["queryType"] != "instant" && target["instant"] != true &&
+           target["expr"].to_s.include?("[#{expected_window}]") &&
+           target["expr"].to_s.include?("event_id")
+      task9_fix_1_failures << "legacy timeseries #{title}/#{ref_id}が旧window/range modeとevent_id dedupeを維持していません"
+    end
+  end
+end
+
+unless task9_fix_1_failures.empty?
+  task9_fix_1_failures.each { |failure| warn "NG: #{failure}" }
+  exit 1
+end
 
 puts "dashboard契約: OK (#{dashboards.length} dashboards, #{overview_data_panels.length} overview panels)"
 RUBY

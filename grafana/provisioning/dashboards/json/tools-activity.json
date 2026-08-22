@@ -93,17 +93,17 @@
         },
         {
           "refId": "C",
-          "queryType": "instant",
-          "instant": true,
+          "queryType": "range",
+          "instant": false,
           "legendFormat": "new / api_error",
-          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"claude_code.api_error\" | event_id != \"\" [$__range])))"
+          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"claude_code.api_error\" | event_id != \"\" [5m])))"
         },
         {
           "refId": "D",
-          "queryType": "instant",
-          "instant": true,
+          "queryType": "range",
+          "instant": false,
           "legendFormat": "new / api_refusal",
-          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"claude_code.api_refusal\" | event_id != \"\" [$__range])))"
+          "expr": "count by (source_event) (sum by (source_event, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\"} | json | source_event=\"api_refusal\" | event_id != \"\" [5m])))"
         }
       ],
       "description": "旧schema targetは変更せず、新schema_version=1 targetを併記しています。旧schemaはLoki保持期間の経過後に削除可能です。新schema側はsafe fieldだけを使用します。"
@@ -130,10 +130,10 @@
         },
         {
           "refId": "B",
-          "queryType": "instant",
-          "instant": true,
+          "queryType": "range",
+          "instant": false,
           "legendFormat": "new / {{tool_native}}",
-          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",success=\"false\"} | json | tool_native != \"\" | event_id != \"\" [$__range])))"
+          "expr": "count by (tool_native) (sum by (tool_native, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",event_kind=\"tool_activity\",success=\"false\"} | json | tool_native != \"\" | event_id != \"\" [$__interval])))"
         }
       ],
       "fieldConfig": {

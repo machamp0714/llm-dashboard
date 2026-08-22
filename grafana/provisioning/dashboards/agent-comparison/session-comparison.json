@@ -208,7 +208,7 @@
       {
         "name": "claude_session_fallback",
         "label": "Claude Code 保存済みsession ID fallback",
-        "description": "候補がない場合だけ、Loki本文に保存済みのopaque session IDを入力します。",
+        "description": "候補を選択している場合は候補を優先し、候補が空の場合だけLoki本文に保存済みのopaque session IDを使用します。",
         "type": "textbox",
         "query": "",
         "current": {
@@ -238,7 +238,7 @@
       {
         "name": "codex_session_fallback",
         "label": "Codex 保存済みsession ID fallback",
-        "description": "候補がない場合だけ、Loki本文に保存済みのopaque session IDを入力します。",
+        "description": "候補を選択している場合は候補を優先し、候補が空の場合だけLoki本文に保存済みのopaque session IDを使用します。",
         "type": "textbox",
         "query": "",
         "current": {
@@ -303,14 +303,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code context events",
-          "expr": "count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range])))) or (count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex context events",
-          "expr": "count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range])))) or (count by (agent, model, client, approval_policy, sandbox_policy) (sum by (agent, model, client, approval_policy, sandbox_policy, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | model != \"\" | client != \"\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -390,14 +390,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code responses",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex responses",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -463,7 +463,7 @@
         "x": 12,
         "y": 14
       },
-      "description": "N/A: model responseのduration_ms未観測。境界: providerが応答eventへ報告したdurationの合計で、active timeとは同一ではありません。重複排除: event_id。",
+      "description": "N/A: model responseのduration_ms未観測。境界: Claude Codeはclaude_code.api_request、Codexはcodex.sse_event:response.completedに保存されたprovider報告durationを合計し、active timeとは同一ではありません。provider間で計測開始・終了点が異なり得ます。重複排除: event_id。",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -474,14 +474,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code duration",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex duration",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | duration_ms != \"\" | unwrap duration_ms [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -558,14 +558,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code logical input",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex logical input",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | unwrap logical_input_tokens [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -642,14 +642,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code output",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex output",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | output_tokens != \"\" | unwrap output_tokens [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -726,14 +726,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code reasoning",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex reasoning",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | reasoning_output_tokens != \"\" | unwrap reasoning_output_tokens [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -810,14 +810,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code cached",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex cached",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | cached_input_tokens != \"\" | unwrap cached_input_tokens [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -894,14 +894,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code uncached",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex uncached",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range])))"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range])))) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | usage_scope=\"model_response\" | uncached_input_tokens != \"\" | unwrap uncached_input_tokens [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -991,14 +991,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code references",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex references",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | operation=~\"read|search\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1075,14 +1075,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code searches",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | operation=\"search\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | operation=\"search\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | operation=\"search\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex searches",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | operation=\"search\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | operation=\"search\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | operation=\"search\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1159,14 +1159,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code writes",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | operation=\"write\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | operation=\"write\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | operation=\"write\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex writes",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | operation=\"write\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | operation=\"write\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | operation=\"write\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1243,14 +1243,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code tests",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex tests",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | tool_category=\"test\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1327,14 +1327,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code / {{tool_category}}",
-          "expr": "count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | tool_category != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | tool_category != \"\" | event_id != \"\" [$__range])))) or (count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | tool_category != \"\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex / {{tool_category}}",
-          "expr": "count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | tool_category != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | tool_category != \"\" | event_id != \"\" [$__range])))) or (count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | tool_category != \"\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1410,14 +1410,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code / {{tool_category}} / {{operation}} / {{success}}",
-          "expr": "max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000"
+          "expr": "(max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000) or (max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000)"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex / {{tool_category}} / {{operation}} / {{success}}",
-          "expr": "max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000"
+          "expr": "(max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000) or (max by (agent, event_id, tool_category, operation, success) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"tool_activity\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | event_timestamp > 0 | unwrap event_timestamp [$__range])) / 1000000)"
         }
       ],
       "fieldConfig": {
@@ -1497,14 +1497,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code API failures",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | source_event=\"claude_code.api_error\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | source_event=\"claude_code.api_error\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | source_event=\"claude_code.api_error\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex API failures",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\" ,success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | source_event=\"codex.api_request\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\" ,success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | source_event=\"codex.api_request\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\" ,success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | source_event=\"codex.api_request\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {
@@ -1581,14 +1581,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code retries",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1)"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1)) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex retries",
-          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1)"
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1)) or (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | attempt >= 1 | attempt <= 100 | unwrap attempt [$__range])) - 1))"
         }
       ],
       "fieldConfig": {
@@ -1654,7 +1654,7 @@
         "x": 16,
         "y": 51
       },
-      "description": "N/A: approval eventまたはpolicy未観測。境界: approval_policy / sandbox_policyが同等のsessionだけを人が比較します。重複排除: event_id。",
+      "description": "N/A: approval eventまたはpolicy未観測。境界: Claude Codeはclaude_code.tool_decision、Codexはcodex.approval_requestを数えます。前者はtool decision、後者はapproval requestの観測境界で意味が完全同一ではなく、approval_policy / sandbox_policyが同等のsessionだけを人が比較します。重複排除: event_id。",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1665,14 +1665,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Claude Code approvals",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}|${claude_session_fallback:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${claude_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"claude_code\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${claude_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${claude_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range]))))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Codex approvals",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}|${codex_session_fallback:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_id:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate!~\"${codex_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range])))) or (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=\"codex\",client=~\"$client\",event_kind=\"approval\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | session_id=~\"${codex_session_fallback:regex}\" | label_format session_candidate_gate=`` | session_candidate_gate=~\"${codex_session_id:regex}\" | approval_policy != \"\" | sandbox_policy != \"\" | event_id != \"\" [$__range]))))"
         }
       ],
       "fieldConfig": {

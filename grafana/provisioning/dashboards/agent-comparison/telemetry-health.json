@@ -309,7 +309,7 @@
         "x": 12,
         "y": 6
       },
-      "description": "N/A: receiver metric未観測。0: refused=0は観測済みで拒否なし。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
+      "description": "N/A: receiver counter未観測。0: 選択期間のincreaseが0で受信/拒否なし。累積currentではなくdashboard選択期間の差分です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -320,14 +320,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Accepted",
-          "expr": "sum(otelcol_receiver_accepted_log_records{receiver=\"otlp\"})"
+          "expr": "sum(increase(otelcol_receiver_accepted_log_records{receiver=\"otlp\"}[$__range]))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Refused",
-          "expr": "sum(otelcol_receiver_refused_log_records{receiver=\"otlp\"})"
+          "expr": "sum(increase(otelcol_receiver_refused_log_records{receiver=\"otlp\"}[$__range]))"
         }
       ],
       "fieldConfig": {
@@ -405,7 +405,7 @@
         "x": 0,
         "y": 14
       },
-      "description": "N/A: filter metric未観測。0: drop=0は観測済みでfilter破棄なし。logsとdatapointsを別seriesにします。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
+      "description": "N/A: filter counter未観測。0: 選択期間のincreaseが0でfilter破棄なし。logsとdatapointsを別seriesにします。累積currentではなくdashboard選択期間の差分です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -416,14 +416,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Dropped logs",
-          "expr": "sum(otelcol_processor_filter_logs_filtered{filter=~\"filter/drop_sensitive_events|filter/drop_unsafe\"})"
+          "expr": "sum(increase(otelcol_processor_filter_logs_filtered{filter=~\"filter/drop_sensitive_events|filter/drop_unsafe\"}[$__range]))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Dropped metric points",
-          "expr": "sum(otelcol_processor_filter_datapoints_filtered{filter=~\"filter/drop_reserved_count_metric|filter/drop_invalid_count_metrics\"})"
+          "expr": "sum(increase(otelcol_processor_filter_datapoints_filtered{filter=~\"filter/drop_reserved_count_metric|filter/drop_invalid_count_metrics\"}[$__range]))"
         }
       ],
       "fieldConfig": {
@@ -500,7 +500,7 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} / {{client}} partial",
-          "expr": "count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | normalization_status=\"partial\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | normalization_status=\"partial\" | event_id != \"\" [$__range])))) or on (agent, client) ((count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) * 0)"
         }
       ],
       "fieldConfig": {
@@ -512,7 +512,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Claude Code"
+              "options": ".*claude_code.*"
             },
             "properties": [
               {
@@ -527,7 +527,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Codex"
+              "options": ".*codex.*"
             },
             "properties": [
               {
@@ -577,14 +577,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} / {{client}} unknown event",
-          "expr": "count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | source_event=\"unknown\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | source_event=\"unknown\" | event_id != \"\" [$__range])))) or on (agent, client) ((count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) * 0)"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} / unknown client",
-          "expr": "count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=\"unknown\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=\"unknown\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) or on (agent, client) ((count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) * 0)"
         }
       ],
       "fieldConfig": {
@@ -596,7 +596,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Claude Code"
+              "options": ".*claude_code.*"
             },
             "properties": [
               {
@@ -611,7 +611,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Codex"
+              "options": ".*codex.*"
             },
             "properties": [
               {
@@ -649,7 +649,7 @@
         "x": 0,
         "y": 21
       },
-      "description": "N/A: model_response token event未観測。0: 必須fieldを観測して欠損/不一致が0なら問題なし。Aはlogical/output欠損、Bはreported_total_tokensとderived_total_tokensの不一致をevent_idで重複排除します。",
+      "description": "N/A: usage_scope=model_responseのtoken event未観測。0: model_response eventを観測し、必須field欠損/不一致なし。Aはlogical_input_tokens / output_tokens / derived_total_tokensのいずれかが欠損、Bはreported_total_tokensとderived_total_tokensがともにある場合の不一致をevent_idで重複排除します。Codexのusage_scope=turnはmodel_response派生errorへ含めません。",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -660,14 +660,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} missing derived inputs",
-          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])) unless on (agent, event_id) sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | logical_input_tokens != \"\" | output_tokens != \"\" | event_id != \"\" [$__range])))"
+          "expr": "(count by (agent) ((sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | event_id != \"\" [$__range]))) unless on (agent, event_id) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | logical_input_tokens != \"\" | output_tokens != \"\" | derived_total_tokens != \"\" | event_id != \"\" [$__range]))))) or on (agent) ((count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))) * 0)"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} reported mismatch",
-          "expr": "count by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | reported_total_tokens != \"\" | unwrap reported_total_tokens [$__range])) != on (agent, event_id) max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | derived_total_tokens != \"\" | unwrap derived_total_tokens [$__range])))"
+          "expr": "(count by (agent) ((max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | reported_total_tokens != \"\" | unwrap reported_total_tokens [$__range]))) != on (agent, event_id) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | derived_total_tokens != \"\" | unwrap derived_total_tokens [$__range]))))) or on (agent) ((count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | usage_scope=\"model_response\" | event_id != \"\" [$__range])))) * 0)"
         }
       ],
       "fieldConfig": {
@@ -828,7 +828,7 @@
         "x": 12,
         "y": 29
       },
-      "description": "N/A: exporter metric未観測。0: failure/queue=0は観測済みで異常なし。AはLoki exporterのlog record送信失敗、BはPrometheus exporterのmetric point送信失敗、CはLoki送信待ちqueueをretry圧力として表示します。0.116.1には観測可能なLoki in-flight retry専用familyがないため推測名を置きません。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
+      "description": "N/A: exporter metric未観測。0: 選択期間のfailure increaseまたはqueue gaugeが0で異常なし。AはLoki exporterのlog record送信失敗counter、BはPrometheus exporterのmetric point送信失敗counterを選択期間差分で表示し、CだけはLoki送信待ちqueueの現在値をretry圧力として表示します。0.116.1には観測可能なLoki in-flight retry専用familyがないため推測名を置きません。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -839,14 +839,14 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Loki send failures",
-          "expr": "sum(otelcol_exporter_send_failed_log_records{exporter=\"otlphttp/loki\"})"
+          "expr": "sum(increase(otelcol_exporter_send_failed_log_records{exporter=\"otlphttp/loki\"}[$__range]))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "Prometheus send failures",
-          "expr": "sum(otelcol_exporter_send_failed_metric_points{exporter=\"prometheus\"})"
+          "expr": "sum(increase(otelcol_exporter_send_failed_metric_points{exporter=\"prometheus\"}[$__range]))"
         },
         {
           "refId": "C",
