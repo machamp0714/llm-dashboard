@@ -45,6 +45,70 @@ processors:
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
           - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+
+          - set(cache["usage_scope"], "model_response") where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(api_request|claude([_-]code)?[.:]api_request)$")
+          - set(cache["usage_scope"], "model_response") where cache["agent"] == "codex" and IsMatch(cache["safe"]["source_event"], "^codex([.:]sse_event)?[:.]response[._]completed$")
+          - set(cache["usage_scope"], "turn") where cache["agent"] == "codex" and IsMatch(cache["safe"]["source_event"], "^codex[.:]turn[.:]token_usage$")
+          - set(cache["safe"]["usage_scope"], cache["usage_scope"]) where cache["usage_scope"] != nil
+          - set(cache["event_kind"], "token_usage") where cache["usage_scope"] != nil
+
+          - set(cache["token_input"], attributes["input_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and attributes["input_tokens"] != nil
+          - set(cache["token_input"], attributes["input_token_count"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and cache["token_input"] == nil and attributes["input_token_count"] != nil
+          - set(cache["token_cached"], attributes["cache_read_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and attributes["cache_read_tokens"] != nil
+          - set(cache["token_cached"], attributes["cache_read_input_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and cache["token_cached"] == nil and attributes["cache_read_input_tokens"] != nil
+          - set(cache["token_cache_write"], attributes["cache_creation_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and attributes["cache_creation_tokens"] != nil
+          - set(cache["token_cache_write"], attributes["cache_creation_input_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and cache["token_cache_write"] == nil and attributes["cache_creation_input_tokens"] != nil
+          - set(cache["token_output"], attributes["output_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and attributes["output_tokens"] != nil
+          - set(cache["token_output"], attributes["output_token_count"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and cache["token_output"] == nil and attributes["output_token_count"] != nil
+          - set(cache["token_reported_total"], attributes["total_tokens"]) where cache["agent"] == "claude_code" and cache["usage_scope"] == "model_response" and attributes["total_tokens"] != nil
+
+          - set(cache["token_input"], attributes["input_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["input_token_count"] != nil
+          - set(cache["token_input"], attributes["input_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_input"] == nil and attributes["input_tokens"] != nil
+          - set(cache["token_cached"], attributes["cached_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["cached_token_count"] != nil
+          - set(cache["token_cached"], attributes["cached_input_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_cached"] == nil and attributes["cached_input_tokens"] != nil
+          - set(cache["token_cache_write"], attributes["cache_write_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["cache_write_token_count"] != nil
+          - set(cache["token_cache_write"], attributes["cache_write_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_cache_write"] == nil and attributes["cache_write_tokens"] != nil
+          - set(cache["token_output"], attributes["output_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["output_token_count"] != nil
+          - set(cache["token_output"], attributes["output_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_output"] == nil and attributes["output_tokens"] != nil
+          - set(cache["token_reasoning"], attributes["reasoning_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["reasoning_token_count"] != nil
+          - set(cache["token_reasoning"], attributes["reasoning_output_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_reasoning"] == nil and attributes["reasoning_output_tokens"] != nil
+          - set(cache["token_reported_total"], attributes["total_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["total_token_count"] != nil
+          - set(cache["token_reported_total"], attributes["total_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_reported_total"] == nil and attributes["total_tokens"] != nil
+
+          - set(cache["token_values_valid"], true) where cache["usage_scope"] == "model_response"
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and (cache["token_input"] == nil or not IsInt(cache["token_input"]))
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and (cache["token_output"] == nil or not IsInt(cache["token_output"]))
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and cache["token_cached"] != nil and not IsInt(cache["token_cached"])
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and cache["token_cache_write"] != nil and not IsInt(cache["token_cache_write"])
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and cache["token_reasoning"] != nil and not IsInt(cache["token_reasoning"])
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and cache["token_reported_total"] != nil and not IsInt(cache["token_reported_total"])
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_input"]) and cache["token_input"] < 0
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_output"]) and cache["token_output"] < 0
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_cached"]) and cache["token_cached"] < 0
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_cache_write"]) and cache["token_cache_write"] < 0
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_reasoning"]) and cache["token_reasoning"] < 0
+          - set(cache["token_values_valid"], false) where cache["usage_scope"] == "model_response" and IsInt(cache["token_reported_total"]) and cache["token_reported_total"] < 0
+          - set(cache["token_values_valid"], false) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and IsInt(cache["token_cached"]) and IsInt(cache["token_input"]) and cache["token_cached"] > cache["token_input"]
+          - set(cache["safe"]["normalization_status"], "partial") where cache["usage_scope"] == "model_response" and cache["token_values_valid"] == false
+
+          - set(cache["safe"]["input_tokens"], cache["token_input"]) where cache["token_values_valid"] == true
+          - set(cache["safe"]["cached_input_tokens"], cache["token_cached"]) where cache["token_values_valid"] == true and IsInt(cache["token_cached"])
+          - set(cache["safe"]["cache_write_input_tokens"], cache["token_cache_write"]) where cache["token_values_valid"] == true and IsInt(cache["token_cache_write"])
+          - set(cache["safe"]["output_tokens"], cache["token_output"]) where cache["token_values_valid"] == true
+          - set(cache["safe"]["reasoning_output_tokens"], cache["token_reasoning"]) where cache["agent"] == "codex" and cache["token_values_valid"] == true and IsInt(cache["token_reasoning"])
+          - set(cache["safe"]["reported_total_tokens"], cache["token_reported_total"]) where cache["token_values_valid"] == true and IsInt(cache["token_reported_total"])
+
+          - set(cache["safe"]["logical_input_tokens"], cache["token_input"] + cache["token_cached"] + cache["token_cache_write"]) where cache["agent"] == "claude_code" and cache["token_values_valid"] == true and IsInt(cache["token_cached"]) and IsInt(cache["token_cache_write"])
+          - set(cache["safe"]["uncached_input_tokens"], cache["token_input"] + cache["token_cache_write"]) where cache["agent"] == "claude_code" and cache["token_values_valid"] == true and IsInt(cache["token_cached"]) and IsInt(cache["token_cache_write"])
+          - set(cache["safe"]["derived_total_tokens"], cache["safe"]["logical_input_tokens"] + cache["token_output"]) where cache["agent"] == "claude_code" and cache["token_values_valid"] == true and cache["safe"]["logical_input_tokens"] != nil
+          - set(cache["safe"]["normalization_status"], "partial") where cache["agent"] == "claude_code" and cache["token_values_valid"] == true and (not IsInt(cache["token_cached"]) or not IsInt(cache["token_cache_write"]))
+
+          - set(cache["safe"]["logical_input_tokens"], cache["token_input"]) where cache["agent"] == "codex" and cache["token_values_valid"] == true
+          - set(cache["safe"]["uncached_input_tokens"], cache["token_input"] - cache["token_cached"]) where cache["agent"] == "codex" and cache["token_values_valid"] == true and IsInt(cache["token_cached"])
+          - set(cache["safe"]["derived_total_tokens"], cache["safe"]["logical_input_tokens"] + cache["token_output"]) where cache["agent"] == "codex" and cache["token_values_valid"] == true
+          - set(cache["safe"]["normalization_status"], "partial") where cache["agent"] == "codex" and cache["token_values_valid"] == true and not IsInt(cache["token_cached"])
+          - set(cache["safe"]["normalization_status"], "partial") where cache["usage_scope"] == "model_response" and cache["safe"]["reported_total_tokens"] != nil and cache["safe"]["derived_total_tokens"] != nil and cache["safe"]["reported_total_tokens"] != cache["safe"]["derived_total_tokens"]
+
           - delete_key(resource.attributes, "service.name")
           - delete_key(resource.attributes, "tool_category")
           - delete_key(resource.attributes, "success")
@@ -67,6 +131,7 @@ processors:
           - set(body, cache["safe"])
           - set(attributes["agent"], cache["agent"])
           - set(attributes["client"], cache["client"])
+          - set(attributes["event_kind"], cache["event_kind"]) where cache["event_kind"] != nil
           - set(attributes["schema_version"], "1")
           - set(attributes["normalization_complete"], "true")
 

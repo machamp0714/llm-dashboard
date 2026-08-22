@@ -81,6 +81,7 @@ add_privacy_boundary_cases() {
     ([range(0; 128) | "a"] | join("")) as $source_event_prefix
     |
     ([range(0; 300) | "a"] | join("")) as $long_session
+    | .resourceLogs[].scopeLogs[].logRecords |= [.[-1]]
     | (.resourceLogs[].scopeLogs[].logRecords[0].attributes[]
       | select(.key == "event.name").value.stringValue) =
         ($source_event_prefix + "/PROMPT_SHOULD_NOT_SURVIVE")
@@ -306,7 +307,7 @@ assert_normalized_logs() {
     RAW_RESOURCE_TOOL_CATEGORY_SHOULD_NOT_SURVIVE RAW_RESOURCE_SUCCESS_SHOULD_NOT_SURVIVE \
     SCOPE_NAME_SHOULD_NOT_SURVIVE SCOPE_VERSION_SHOULD_NOT_SURVIVE \
     SCOPE_ATTRIBUTE_SHOULD_NOT_SURVIVE SEVERITY_TEXT_SHOULD_NOT_SURVIVE \
-    codex.user_prompt unsafe.fixture \
+    codex.user_prompt unsafe.fixture not-a-number \
     fixture-user@example.invalid /Users/fixture-user/; do
     if grep -Fq "$forbidden" "$result_file"; then
       echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
@@ -355,6 +356,190 @@ assert_normalized_logs() {
     echo 'NG: service.name=codex_cli_rs がclient=cliへ分類されません' >&2
     return 1
   fi
+
+  if ! jq -e '
+    def no_token_values:
+      (has("input_tokens") | not)
+      and (has("cached_input_tokens") | not)
+      and (has("cache_write_input_tokens") | not)
+      and (has("output_tokens") | not)
+      and (has("reasoning_output_tokens") | not)
+      and (has("reported_total_tokens") | not)
+      and (has("logical_input_tokens") | not)
+      and (has("uncached_input_tokens") | not)
+      and (has("derived_total_tokens") | not);
+
+    [.data.result[].values[]?[1] | fromjson] as $lines
+    | [
+        $lines[]
+        | select(
+            .session_id == "claude-token-negative"
+            or .session_id == "claude-token-nonnumeric"
+            or .session_id == "claude-token-missing-output"
+            or .session_id == "codex-token-cached-overflow"
+          )
+      ] as $invalid
+    | any($lines[];
+        .session_id == "claude-token-primary"
+        and .normalization_status == "complete"
+        and .usage_scope == "model_response"
+        and .input_tokens == 100
+        and .cached_input_tokens == 60
+        and .cache_write_input_tokens == 20
+        and .output_tokens == 30
+        and .reported_total_tokens == 210
+        and .logical_input_tokens == 180
+        and .uncached_input_tokens == 120
+        and .derived_total_tokens == 210
+        and (has("reasoning_output_tokens") | not)
+      )
+      and any($lines[];
+        .session_id == "claude-token-fallback"
+        and .normalization_status == "complete"
+        and .usage_scope == "model_response"
+        and .input_tokens == 11
+        and .cached_input_tokens == 7
+        and .cache_write_input_tokens == 3
+        and .output_tokens == 5
+        and .logical_input_tokens == 21
+        and .uncached_input_tokens == 14
+        and .derived_total_tokens == 26
+      )
+      and any($lines[];
+        .session_id == "codex-token-primary"
+        and .normalization_status == "complete"
+        and .usage_scope == "model_response"
+        and .input_tokens == 1000
+        and .cached_input_tokens == 700
+        and .cache_write_input_tokens == 100
+        and .output_tokens == 200
+        and .reasoning_output_tokens == 50
+        and .reported_total_tokens == 1200
+        and .logical_input_tokens == 1000
+        and .uncached_input_tokens == 300
+        and .derived_total_tokens == 1200
+      )
+      and any($lines[];
+        .session_id == "codex-token-fallback"
+        and .normalization_status == "complete"
+        and .usage_scope == "model_response"
+        and .input_tokens == 19
+        and .cached_input_tokens == 7
+        and .cache_write_input_tokens == 2
+        and .output_tokens == 4
+        and .reasoning_output_tokens == 1
+        and .reported_total_tokens == 23
+        and .logical_input_tokens == 19
+        and .uncached_input_tokens == 12
+        and .derived_total_tokens == 23
+      )
+      and any($lines[];
+        .session_id == "codex-token-total-mismatch"
+        and .normalization_status == "partial"
+        and .usage_scope == "model_response"
+        and .input_tokens == 20
+        and .cached_input_tokens == 5
+        and .cache_write_input_tokens == 4
+        and .output_tokens == 10
+        and .reasoning_output_tokens == 3
+        and .reported_total_tokens == 99
+        and .logical_input_tokens == 20
+        and .uncached_input_tokens == 15
+        and .derived_total_tokens == 30
+      )
+      and any($lines[];
+        .session_id == "codex-token-no-cache-write"
+        and .normalization_status == "complete"
+        and .usage_scope == "model_response"
+        and .input_tokens == 30
+        and .cached_input_tokens == 10
+        and .output_tokens == 6
+        and .reported_total_tokens == 36
+        and .logical_input_tokens == 30
+        and .uncached_input_tokens == 20
+        and .derived_total_tokens == 36
+        and (has("cache_write_input_tokens") | not)
+      )
+      and ([$invalid[].session_id] | unique | sort) == [
+        "claude-token-missing-output",
+        "claude-token-negative",
+        "claude-token-nonnumeric",
+        "codex-token-cached-overflow"
+      ]
+      and all($invalid[];
+        .normalization_status == "partial"
+        and .usage_scope == "model_response"
+        and no_token_values
+      )
+      and any($lines[];
+        .session_id == "codex-turn-token-usage"
+        and .normalization_status == "complete"
+        and .usage_scope == "turn"
+        and no_token_values
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: token/cacheのliteral正規化値、partial判定、またはscope分離が一致しません' >&2
+    jq -c '[
+      .data.result[].values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(claude-token|codex-token|codex-turn-token)"))
+    ]' "$result_file" >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    all(.data.result[];
+      . as $result
+      | all(
+          $result.values[]?[1]
+          | fromjson
+          | select(.usage_scope == "model_response" or .usage_scope == "turn");
+          $result.stream.event_kind == "token_usage"
+        )
+    )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: token eventのevent_kindがtoken_usageへ固定されていません' >&2
+    jq -c '[.data.result[].stream] | unique' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_normalized_log_count() {
+  local metrics_file="$tmp_dir/prometheus-metrics.txt"
+  local deadline=$((SECONDS + 15))
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file" \
+      && grep -q '^agent_telemetry_events_total{' "$metrics_file"; then
+      break
+    fi
+    sleep 1
+  done
+
+  if ! grep -Eq '^agent_telemetry_events_total\{agent="claude_code",client="cli",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+    || ! grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
+    echo 'NG: agent_telemetry_events_totalの実名またはtoken_usage dimensionが一致しません' >&2
+    grep -E '^agent_telemetry_events(_total)?' "$metrics_file" >&2 || true
+    return 1
+  fi
+
+  if grep '^agent_telemetry_events_total{' "$metrics_file" \
+    | grep -Ev '^agent_telemetry_events_total\{agent="(claude_code|codex)",client="(cli|desktop|ide|unknown)",event_kind="(session_start|token_usage|tool_activity|approval|error)"\} [0-9]+(\.[0-9]+)?$' \
+    >/dev/null; then
+    echo 'NG: count connectorに許可外または高cardinality dimensionがあります' >&2
+    grep '^agent_telemetry_events_total{' "$metrics_file" >&2
+    return 1
+  fi
+
+  local forbidden
+  for forbidden in \
+    session_id workspace model source_event schema_version version normalization_status \
+    claude-token-primary codex-token-primary api_request response.completed; do
+    if grep '^agent_telemetry_events_total{' "$metrics_file" | grep -Fq "$forbidden"; then
+      echo "NG: count metricへraw logまたは高cardinality値が到達しました: $forbidden" >&2
+      return 1
+    fi
+  done
 }
 
 "${test_compose[@]}" up -d
@@ -362,7 +547,7 @@ wait_for_otlp_endpoint
 query_start="$(date +%s)000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"
-add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-logs.json"
+add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-privacy-boundary.json"
 make_unsupported_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/unsupported-logs.json"
 render_fixture tests/fixtures/codex-logs.json "$tmp_dir/codex-logs-base.json"
 make_service_name_client_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-service-name-client.json"
@@ -375,7 +560,10 @@ render_fixture tests/fixtures/claude-metrics.json "$tmp_dir/claude-metrics.json"
 render_fixture tests/fixtures/codex-metrics.json "$tmp_dir/codex-metrics.json"
 
 curl -fsS -H 'Content-Type: application/json' \
-  --data-binary @"$tmp_dir/claude-logs.json" \
+  --data-binary @"$tmp_dir/claude-logs-base.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/claude-privacy-boundary.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-logs.json" \
@@ -401,3 +589,4 @@ curl -fsS -H 'Content-Type: application/json' \
 
 wait_for_ingestion
 assert_normalized_logs
+assert_normalized_log_count

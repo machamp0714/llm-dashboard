@@ -10,6 +10,16 @@ processors:
   batch:
     timeout: 5s
 
+connectors:
+  count/normalized_logs:
+    logs:
+      agent.telemetry.events:
+        description: 正規化済みagent telemetry event数
+        attributes:
+          - key: agent
+          - key: client
+          - key: event_kind
+
 exporters:
   prometheus:
     endpoint: 0.0.0.0:8889
@@ -28,7 +38,7 @@ service:
   extensions: [health_check]
   pipelines:
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, count/normalized_logs]
       processors: [batch]
       exporters: [prometheus]
     logs:
@@ -41,3 +51,12 @@ service:
         - groupbyattrs/normalized_labels
         - batch
       exporters: [otlphttp/loki]
+    logs/normalized_count:
+      receivers: [otlp]
+      processors:
+        - filter/drop_sensitive_events
+        - transform/normalize_logs
+        - filter/drop_unsafe
+        - transform/finalize_logs
+        - batch
+      exporters: [count/normalized_logs]

@@ -17,10 +17,68 @@
               "body": {"stringValue": "api_request input=100 cache_read=60 cache_creation=20 output=30 PROMPT_SHOULD_NOT_SURVIVE OUTPUT_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive fixture-user@example.invalid /Users/fixture-user/"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-token-primary-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-token-primary"}},
                 {"key": "input_tokens", "value": {"intValue": "100"}},
-                {"key": "cache_read_input_tokens", "value": {"intValue": "60"}},
-                {"key": "cache_creation_input_tokens", "value": {"intValue": "20"}},
-                {"key": "output_tokens", "value": {"intValue": "30"}}
+                {"key": "cache_read_tokens", "value": {"intValue": "60"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "20"}},
+                {"key": "output_tokens", "value": {"intValue": "30"}},
+                {"key": "total_tokens", "value": {"intValue": "210"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "api_request fallback fields"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "claude_code.api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-token-fallback-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-token-fallback"}},
+                {"key": "input_token_count", "value": {"intValue": "11"}},
+                {"key": "cache_read_input_tokens", "value": {"intValue": "7"}},
+                {"key": "cache_creation_input_tokens", "value": {"intValue": "3"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "negative input must not survive"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "claude_code.api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-token-negative-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-token-negative"}},
+                {"key": "input_tokens", "value": {"intValue": "-1"}},
+                {"key": "cache_read_tokens", "value": {"intValue": "0"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "0"}},
+                {"key": "output_tokens", "value": {"intValue": "2"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "non numeric input must not survive"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "claude_code.api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-token-nonnumeric-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-token-nonnumeric"}},
+                {"key": "input_tokens", "value": {"stringValue": "not-a-number"}},
+                {"key": "cache_read_tokens", "value": {"intValue": "1"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "1"}},
+                {"key": "output_tokens", "value": {"intValue": "2"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "missing output must be partial"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "claude_code.api_request"}},
+                {"key": "event.id", "value": {"stringValue": "claude-token-missing-output-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-token-missing-output"}},
+                {"key": "input_tokens", "value": {"intValue": "8"}},
+                {"key": "cache_read_tokens", "value": {"intValue": "2"}},
+                {"key": "cache_creation_tokens", "value": {"intValue": "1"}}
               ]
             },
             {

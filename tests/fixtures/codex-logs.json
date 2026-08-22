@@ -27,11 +27,80 @@
               "body": {"stringValue": "response.completed input=1000 cached=700 cache_write=100 output=200 reasoning=50 OUTPUT_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive fixture-user@example.invalid /Users/fixture-user/"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
-                {"key": "input_tokens", "value": {"intValue": "1000"}},
-                {"key": "cached_tokens", "value": {"intValue": "700"}},
-                {"key": "cache_write_tokens", "value": {"intValue": "100"}},
-                {"key": "output_tokens", "value": {"intValue": "200"}},
-                {"key": "reasoning_tokens", "value": {"intValue": "50"}}
+                {"key": "session.id", "value": {"stringValue": "codex-token-primary"}},
+                {"key": "input_token_count", "value": {"intValue": "1000"}},
+                {"key": "cached_token_count", "value": {"intValue": "700"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "100"}},
+                {"key": "output_token_count", "value": {"intValue": "200"}},
+                {"key": "reasoning_token_count", "value": {"intValue": "50"}},
+                {"key": "total_token_count", "value": {"intValue": "1200"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "response.completed fallback fields"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event.response.completed"}},
+                {"key": "session.id", "value": {"stringValue": "codex-token-fallback"}},
+                {"key": "input_tokens", "value": {"intValue": "19"}},
+                {"key": "cached_input_tokens", "value": {"intValue": "7"}},
+                {"key": "cache_write_tokens", "value": {"intValue": "2"}},
+                {"key": "output_tokens", "value": {"intValue": "4"}},
+                {"key": "reasoning_output_tokens", "value": {"intValue": "1"}},
+                {"key": "total_tokens", "value": {"intValue": "23"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "cached input exceeds input"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "session.id", "value": {"stringValue": "codex-token-cached-overflow"}},
+                {"key": "input_token_count", "value": {"intValue": "10"}},
+                {"key": "cached_token_count", "value": {"intValue": "11"}},
+                {"key": "output_token_count", "value": {"intValue": "2"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "reported total mismatch"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "session.id", "value": {"stringValue": "codex-token-total-mismatch"}},
+                {"key": "input_token_count", "value": {"intValue": "20"}},
+                {"key": "cached_token_count", "value": {"intValue": "5"}},
+                {"key": "cache_write_token_count", "value": {"intValue": "4"}},
+                {"key": "output_token_count", "value": {"intValue": "10"}},
+                {"key": "reasoning_token_count", "value": {"intValue": "3"}},
+                {"key": "total_token_count", "value": {"intValue": "99"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "cache write field absent"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.sse_event:response.completed"}},
+                {"key": "session.id", "value": {"stringValue": "codex-token-no-cache-write"}},
+                {"key": "input_token_count", "value": {"intValue": "30"}},
+                {"key": "cached_token_count", "value": {"intValue": "10"}},
+                {"key": "output_token_count", "value": {"intValue": "6"}},
+                {"key": "total_token_count", "value": {"intValue": "36"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "turn scoped token usage"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.turn.token_usage"}},
+                {"key": "session.id", "value": {"stringValue": "codex-turn-token-usage"}},
+                {"key": "input_token_count", "value": {"intValue": "40"}},
+                {"key": "cached_token_count", "value": {"intValue": "10"}},
+                {"key": "output_token_count", "value": {"intValue": "5"}}
               ]
             },
             {
