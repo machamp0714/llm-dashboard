@@ -172,6 +172,21 @@ make_tool_boundary_fixture() {
   local rendered_file=$2
 
   jq '
+    def pattern_event($time; $tool; $session; $pattern):
+      {
+        "timeUnixNano": $time,
+        "severityText": "INFO",
+        "body": {"stringValue": "search pattern output"},
+        "attributes": [
+          {"key": "event.name", "value": {"stringValue": ("tool_result:" + $tool)}},
+          {"key": "event.id", "value": {"stringValue": ($session + "-event")}},
+          {"key": "session.id", "value": {"stringValue": $session}},
+          {"key": "tool.name", "value": {"stringValue": $tool}},
+          {"key": "tool.path", "value": {"stringValue": "src"}},
+          {"key": "tool.pattern", "value": {"stringValue": $pattern}}
+        ]
+      };
+
     .resourceLogs[].resource.attributes += [{
       "key": "repo.root",
       "value": {"stringValue": "/Users/fixture-user/repo/sample"}
@@ -303,7 +318,14 @@ make_tool_boundary_fixture() {
             {"key": "tool.path", "value": {"stringValue": "src"}},
             {"key": "tool.pattern", "value": {"stringValue": "user_id=alice"}}
           ]
-        }
+        },
+        pattern_event($time; "Grep"; "claude-grep-anchored-absolute-pattern"; "^/Users/a/x"),
+        pattern_event($time; "Glob"; "claude-glob-anchored-home-pattern"; "^~/private"),
+        pattern_event($time; "Grep"; "claude-grep-account-id-pattern"; "account_id=alice"),
+        pattern_event($time; "Glob"; "claude-glob-user-account-id-pattern"; "user_account_id=alice"),
+        pattern_event($time; "Grep"; "claude-grep-user-account-uuid-pattern"; "user_account_uuid=alice"),
+        pattern_event($time; "Glob"; "claude-glob-organization-id-pattern"; "organization_id=acme"),
+        pattern_event($time; "Grep"; "claude-grep-safe-pattern"; "^src/[a-z]+$")
       ]
   ' "$source_file" >"$rendered_file"
 }
@@ -542,6 +564,35 @@ assert_normalized_logs() {
     return 1
   fi
 
+  if ! jq -e '
+    [.data.result[].values[]?[1] | fromjson] as $lines
+    | [
+        {session: "claude-grep-anchored-absolute-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-anchored-home-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-user-account-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-user-account-uuid-pattern", expected: "[REDACTED]"},
+        {session: "claude-glob-organization-id-pattern", expected: "[REDACTED]"},
+        {session: "claude-grep-safe-pattern", expected: "^src/[a-z]+$"}
+      ] as $expected
+    | all($expected[];
+        . as $want
+        | any($lines[];
+            .session_id == $want.session
+            and .search_pattern == $want.expected
+          )
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: 専用search patternのregex区切り・identifier privacyまたは安全値保持が一致しません' >&2
+    jq -c '[
+      .data.result[].values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^claude-(grep|glob)-(anchored|account|user-account|organization|safe)-"))
+      | {session_id, search_pattern}
+    ]' "$result_file" >&2
+    return 1
+  fi
+
   local forbidden
   for forbidden in \
     PROMPT_SHOULD_NOT_SURVIVE OUTPUT_SHOULD_NOT_SURVIVE \
@@ -570,6 +621,8 @@ assert_normalized_logs() {
     ABSOLUTE_TRAVERSAL_SHOULD_NOT_SURVIVE \
     A9b8C7d6E5f4G3h2I1j0K9l8M7n6O5p4 \
     fixture-user@example.invalid /Users/fixture-user/ /Users/a/x '~/private' 'user_id=alice' \
+    'account_id=alice' 'user_account_id=alice' 'user_account_uuid=alice' \
+    'organization_id=acme' \
     /private/outside/ /opt/private/; do
     if grep -Fq "$forbidden" "$result_file"; then
       echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2

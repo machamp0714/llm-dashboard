@@ -239,8 +239,8 @@ processors:
           - set(cache["safe"]["normalization_status"], "partial") where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) > 256
           - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and (IsMatch(cache["search_pattern_input"], "(?i)(api[_-]?key|token|password|secret|authorization)") or IsMatch(cache["search_pattern_input"], "[A-Za-z0-9+/=_-]{24,}"))
           - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and IsMatch(cache["search_pattern_input"], "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-          - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and IsMatch(cache["search_pattern_input"], "(^|[[:space:]\"'=:(])(?:/|~[/\\\\]|[A-Za-z]:[\\\\/]|\\\\\\\\)")
-          - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and IsMatch(cache["search_pattern_input"], "(?i)(?:user(?:name|[_-]?id)?|owner|account)[[:space:]]*[:=]")
+          - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and IsMatch(cache["search_pattern_input"], "(^|[[:space:]\"'=:(^|])(?:/|~[/\\\\]|[A-Za-z]:[\\\\/]|\\\\\\\\)")
+          - set(cache["search_pattern_sensitive"], true) where cache["search_pattern_input"] != nil and IsMatch(cache["search_pattern_input"], "(?i)(?:user(?:name|[_-]?id|[_-]account[_-](?:id|uuid))?|owner|account(?:[_-]id)?|organization[_-]id)[[:space:]]*[:=]")
           - set(cache["safe"]["search_pattern"], "[REDACTED]") where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] == true
           - set(cache["safe"]["search_pattern"], cache["search_pattern_input"]) where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] != true
 
