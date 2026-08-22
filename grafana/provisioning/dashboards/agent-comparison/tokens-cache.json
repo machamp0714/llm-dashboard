@@ -1,0 +1,1491 @@
+{
+  "uid": "agent-comparison-tokens-cache",
+  "title": "Agent Comparison - トークンとキャッシュ",
+  "description": "Cold → Warm Token Flowとして、model response単位のVolume、Cache efficiency、Warm behavior、Data qualityを比較します。",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "tags": [
+    "agent-comparison",
+    "telemetry",
+    "tokens",
+    "cache"
+  ],
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "agent",
+        "label": "Agent",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "label_values({schema_version=\"1\"}, agent)",
+        "definition": "label_values({schema_version=\"1\"}, agent)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "client",
+        "label": "Client",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "definition": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "workspace",
+        "label": "Workspace",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "query_result(sum by (workspace) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace != \"\" [$__range])))",
+        "definition": "query_result(sum by (workspace) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace != \"\" [$__range])))",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "regex": "/workspace=\"([^\"]+)\"/"
+      },
+      {
+        "name": "model",
+        "label": "Model",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
+        "definition": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "regex": "/model=\"([^\"]+)\"/"
+      },
+      {
+        "name": "originator",
+        "label": "Originator",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "query_result(sum by (originator) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator != \"\" [$__range])))",
+        "definition": "query_result(sum by (originator) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator != \"\" [$__range])))",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "regex": "/originator=\"([^\"]+)\"/"
+      },
+      {
+        "name": "session_source",
+        "label": "Session source",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": "query_result(sum by (session_source) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source != \"\" [$__range])))",
+        "definition": "query_result(sum by (session_source) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source != \"\" [$__range])))",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "regex": "/session_source=\"([^\"]+)\"/"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Cold → Warm Token Flow",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**logical inputをcached / uncachedの関係として読み、中央のwarm responseから掘るべき`session_id`を選びます。**\\n\\nClaude CodeとCodexはtitle・legend・laneを明示して比較します。reasoningはoutputの内訳で、derived totalへ再加算しません。欠損と0を区別し、同じ`event_id`の再送は一度だけ集計します。"
+      }
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "Volume",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "panels": []
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Logical Input Tokens",
+      "description": "式: sum(logical_input_tokens)。分母: 該当なし。N/A: field欠損は0へ補いません。重複排除: event_id別max後にagent別sumします。",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap logical_input_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Uncached Input Tokens",
+      "description": "式: sum(uncached_input_tokens)。分母: 該当なし。N/A: field欠損は0へ補いません。重複排除: event_id別max後にagent別sumします。logical inputのうちcacheで再利用されなかった入力を読みます。",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap uncached_input_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Output Tokens",
+      "description": "式: sum(output_tokens)。分母: 該当なし。N/A: field欠損は0へ補いません。重複排除: event_id別max後にagent別sumします。reasoningはoutputの内訳なので再加算しません。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 13
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap output_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Reasoning Output Tokens",
+      "description": "式: sum(reasoning_output_tokens)。分母: 該当なし。N/A: Claudeはreasoning非対応のため0 barを描画せずN/Aにします。重複排除: event_id別max後にagent別sumします。outputの内訳でありderived totalへ再加算しません。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 13
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap reasoning_output_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Cached Input Tokens",
+      "description": "式: sum(cached_input_tokens)。分母: 該当なし。N/A: field欠損は0へ補いません。重複排除: event_id別max後にagent別sumします。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 13
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap cached_input_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#3FAF8F",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Cache efficiency",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Cache Read Ratio",
+      "description": "式: 100 × sum(cached_input_tokens) / sum(logical_input_tokens)。分母: 同じ表示intervalのlogical input期間合計。N/A: 分母欠損または0は表示しません。重複排除: 各sumの前にevent_id別maxを取ります。responseごとの比率平均ではありません。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "100 * (sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap cached_input_tokens | __error__=\"\" [$__interval])))) / on (agent) ((sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap logical_input_tokens | __error__=\"\" [$__interval])))) > 0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#3FAF8F",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Cache利用応答率",
+      "description": "式: 100 × distinct response(cached_input_tokens > 0) / distinct token response。分母: 同じ表示intervalのmodel_response件数。N/A: 分母欠損は表示せず、分母があり該当responseなしは0%です。重複排除: event_id別seriesを一度だけ数えます。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 22
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "(100 * (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | cached_input_tokens > 0 | event_id != \"\" [$__interval])))) / on (agent) (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval]))))) or on (agent) ((count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))) * 0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#3FAF8F",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Cache Reuse Factor",
+      "description": "式: sum(cached_input_tokens) / sum(cache_write_input_tokens)。分母: 同じ表示intervalのcache write期間合計。N/A: cache write field欠損または分母0は表示しません。重複排除: 各sumの前にevent_id別maxを取ります。responseごとの比率平均ではありません。",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 22
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "(sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap cached_input_tokens | __error__=\"\" [$__interval])))) / on (agent) ((sum by (agent) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap cache_write_input_tokens | __error__=\"\" [$__interval])))) > 0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#3FAF8F",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "Warm behavior",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "panels": []
+    },
+    {
+      "id": 13,
+      "type": "bargauge",
+      "title": "Warm Response Cache Read Ratio",
+      "description": "式: 100 × (session cached合計 − 初回cached) / (session logical合計 − 初回logical)をagentで再合計します。分母: 2件目以降のlogical input。N/A: session_id欠損、responseが1件だけ、分母0、最小entry timestampが複数eventに一致して順序不明のsessionは対象外です。重複排除: event_id別max後、Loki entry timestampをquery-timeで比較します。source timestamp欠損時もCollector受信時刻のentry timestampを使い、Collector stateは追加しません。",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}}",
+            "expr": "100 * (sum by (agent) (((((sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"cached_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range])))) - (sum by (agent, session_id) ((max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"cached_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range]))) and on (agent, session_id, event_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range])))))))) and on (agent, session_id) ((count by (agent, session_id) (sum by (agent, session_id, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" [$__range])))) > 1) and on (agent, session_id) ((count by (agent, session_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))))) == 1) and on (agent, session_id) ((((sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range])))) - (sum by (agent, session_id) ((max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range]))) and on (agent, session_id, event_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range])))))))) > 0)))) / on (agent) (sum by (agent) (((((sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range])))) - (sum by (agent, session_id) ((max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range]))) and on (agent, session_id, event_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range])))))))) and on (agent, session_id) ((count by (agent, session_id) (sum by (agent, session_id, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" [$__range])))) > 1) and on (agent, session_id) ((count by (agent, session_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))))) == 1) and on (agent, session_id) ((((sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range])))) - (sum by (agent, session_id) ((max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range]))) and on (agent, session_id, event_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range])))))))) > 0))))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "N/A",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#3FAF8F",
+                "value": 50
+              }
+            ]
+          },
+          "custom": {
+            "orientation": "horizontal"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "displayMode": "gradient",
+        "minVizWidth": 16,
+        "minVizHeight": 10,
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "showUnfilled": true,
+        "sizing": "auto"
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "セッション別中央値・p90",
+      "description": "式: session別sum(logical_input_tokens)のmedian / p90。分母: 該当なし。N/A: tokenまたはsession_id欠損sessionは分布へ0で加えません。重複排除: event_id別max後にsession合計を作り、Grafana seriesToRows→groupByでagent別集約します。",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap logical_input_tokens | __error__=\"\" [$__range])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "claude_code": {
+                        "color": "#D97757",
+                        "index": 0,
+                        "text": "Claude Code"
+                      },
+                      "codex": {
+                        "color": "#4C9BE8",
+                        "index": 1,
+                        "text": "Codex"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "seriesToRows",
+          "options": {}
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "Metric": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "Time": {
+                "aggregations": [],
+                "operation": "ignored"
+              },
+              "Value": {
+                "aggregations": [
+                  "median",
+                  "p90"
+                ],
+                "operation": "aggregate"
+              }
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "includeByName": {},
+            "indexByName": {
+              "Metric": 0,
+              "Value (median)": 1,
+              "Value (p90)": 2
+            },
+            "renameByName": {
+              "Metric": "Agent",
+              "Value (median)": "Median",
+              "Value (p90)": "P90"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "Data quality",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Reported / Derived Total差分",
+      "description": "式: reported_total_tokens − derived_total_tokens（両値があるeventのみ。0は一致）と品質件数を表示します。分母: warm除外判定ではsession内response数と2件目以降logical inputを使います。N/A: 片側欠損を0へ変換せず、delta対象外としてpartial / derived欠損件数に分離します。重複排除: 全件数とtoken値をevent_idで一意化します。partial、derived欠損（negative / cached超過など）、session_id欠損、1 response、warm分母0、同時刻初回候補を明示します。",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · total delta",
+            "expr": "sum by (agent) ((max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap reported_total_tokens | __error__=\"\" [$__interval]))) - on (agent, event_id) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap derived_total_tokens | __error__=\"\" [$__interval]))))"
+        },
+        {
+          "refId": "B",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · mismatch responses",
+            "expr": "count by (agent) ((max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap reported_total_tokens | __error__=\"\" [$__interval]))) != on (agent, event_id) (max by (agent, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" | unwrap derived_total_tokens | __error__=\"\" [$__interval]))))"
+        },
+        {
+          "refId": "C",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · partial responses",
+          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | normalization_status=\"partial\" | event_id != \"\" [$__interval])))"
+        },
+        {
+          "refId": "D",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · partial / derived missing",
+          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | normalization_status=\"partial\" | derived_total_tokens = \"\" | event_id != \"\" [$__interval])))"
+        },
+        {
+          "refId": "E",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · warm除外 / session_id欠損",
+          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id = \"\" | event_id != \"\" [$__interval])))"
+        },
+        {
+          "refId": "F",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}} · warm除外 / 1 response",
+          "expr": "count by (agent) ((count by (agent, session_id) (sum by (agent, session_id, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" [$__range])))) == 1)"
+        },
+        {
+          "refId": "G",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}} · warm除外 / denominator 0",
+            "expr": "count by (agent) (((((sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range])))) - (sum by (agent, session_id) ((max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\", value=\"logical_input_tokens\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap value | __error__=\"\" [$__range]))) and on (agent, session_id, event_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range])))))))) == 0) and on (agent, session_id) ((count by (agent, session_id) (sum by (agent, session_id, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" [$__range])))) > 1) and on (agent, session_id) ((count by (agent, session_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))))) == 1))"
+        },
+        {
+          "refId": "H",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}} · warm除外 / same first timestamp",
+            "expr": "count by (agent) ((count by (agent, session_id) ((min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))) == on (agent, session_id) group_left min by (agent, session_id) (min by (agent, session_id, event_id) (min_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json usage_scope=\"usage_scope\", workspace=\"workspace\", model=\"model\", originator=\"originator\", session_source=\"session_source\", session_id=\"session_id\", event_id=\"event_id\" | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | label_format entry_timestamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap entry_timestamp | __error__=\"\" [$__range]))))) > 1)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "N/A",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8A94A6",
+                "value": null
+              },
+              {
+                "color": "#E05D5D",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Claude Code"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#D97757"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Codex"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4C9BE8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "transformations": [
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^claude_code(.*)$",
+            "renamePattern": "Claude Code$1"
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^codex(.*)$",
+            "renamePattern": "Codex$1"
+          }
+        }
+      ]
+    }
+  ]
+}
