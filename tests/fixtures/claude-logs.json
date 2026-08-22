@@ -84,19 +84,178 @@
             {
               "timeUnixNano": "__TIME_UNIX_NANO__",
               "severityText": "INFO",
-              "body": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"},
+              "body": {"stringValue": "READ_OUTPUT_SHOULD_NOT_SURVIVE /Users/fixture-user/repo/sample/src/lib.ts"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-absolute-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-absolute"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
                 {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"}}
               ]
             },
             {
               "timeUnixNano": "__TIME_UNIX_NANO__",
               "severityText": "INFO",
-              "body": {"stringValue": "rg password /Users/fixture-user/repo/sample/src"},
+              "body": {"stringValue": "rg password /Users/fixture-user/repo/sample/src SHELL_OUTPUT_SHOULD_NOT_SURVIVE"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "tool_result:Bash"}},
+                {"key": "event.id", "value": {"stringValue": "claude-bash-search-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-bash-search"}},
+                {"key": "tool.name", "value": {"stringValue": "Bash"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
                 {"key": "tool.command", "value": {"stringValue": "rg password /Users/fixture-user/repo/sample/src"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "duplicate read output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-duplicate-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-duplicate"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/lib.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "grep output SEARCH_OUTPUT_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+                {"key": "event.id", "value": {"stringValue": "claude-grep-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-grep"}},
+                {"key": "tool.name", "value": {"stringValue": "Grep"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.path", "value": {"stringValue": "./src"}},
+                {"key": "tool.pattern", "value": {"stringValue": "needle"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "secret search output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+                {"key": "event.id", "value": {"stringValue": "claude-grep-secret-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-grep-secret"}},
+                {"key": "tool.name", "value": {"stringValue": "Grep"}},
+                {"key": "tool.path", "value": {"stringValue": "src"}},
+                {"key": "tool.pattern", "value": {"stringValue": "Authorization: Bearer SECRET_SEARCH_VALUE_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "glob output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Glob"}},
+                {"key": "event.id", "value": {"stringValue": "claude-glob-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-glob"}},
+                {"key": "tool.name", "value": {"stringValue": "Glob"}},
+                {"key": "tool.path", "value": {"stringValue": "."}},
+                {"key": "tool.pattern", "value": {"stringValue": "**/*.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "edit output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Edit"}},
+                {"key": "event.id", "value": {"stringValue": "claude-edit-external-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-edit-external"}},
+                {"key": "tool.name", "value": {"stringValue": "Edit"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.path", "value": {"stringValue": "/private/outside/EXTERNAL_PATH_SHOULD_NOT_SURVIVE.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "write output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Write"}},
+                {"key": "event.id", "value": {"stringValue": "claude-write-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-write"}},
+                {"key": "tool.name", "value": {"stringValue": "Write"}},
+                {"key": "tool.path", "value": {"stringValue": "src/new.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "test output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Bash"}},
+                {"key": "event.id", "value": {"stringValue": "claude-bash-test-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-bash-test"}},
+                {"key": "tool.name", "value": {"stringValue": "Bash"}},
+                {"key": "tool.command", "value": {"stringValue": "pytest tests/test_app.py"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "root unknown output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-root-unknown-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-root-unknown"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "tool.path", "value": {"stringValue": "/opt/private/ROOT_UNKNOWN_PATH_SHOULD_NOT_SURVIVE.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "cwd output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-cwd-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-cwd"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "cwd", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/cwd.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "parent escape output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-parent-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-parent"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.path", "value": {"stringValue": "../PARENT_PATH_SHOULD_NOT_SURVIVE.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "tilde output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-read-tilde-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-read-tilde"}},
+                {"key": "tool.name", "value": {"stringValue": "Read"}},
+                {"key": "tool.path", "value": {"stringValue": "~/TILDE_PATH_SHOULD_NOT_SURVIVE.ts"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "TOOL_SPOOF_OUTPUT_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "evil:Read"}},
+                {"key": "event.id", "value": {"stringValue": "claude-tool-spoof-event"}},
+                {"key": "session.id", "value": {"stringValue": "claude-tool-spoof"}},
+                {"key": "tool.path", "value": {"stringValue": "/private/TOOL_SPOOF_PATH_SHOULD_NOT_SURVIVE"}}
               ]
             }
           ]

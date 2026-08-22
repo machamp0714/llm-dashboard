@@ -106,12 +106,125 @@
             {
               "timeUnixNano": "__TIME_UNIX_NANO__",
               "severityText": "INFO",
-              "body": {"stringValue": "*** Begin Patch\\n*** Update File: src/main.ts\\n+PATCH_SHOULD_NOT_SURVIVE\\n*** End Patch"},
+              "body": {"stringValue": "*** Begin Patch\n*** Add File: src/file01.ts\n+PATCH_SHOULD_NOT_SURVIVE\n*** Update File: src/file02.ts\n@@\n*** Delete File: src/file03.ts\n*** Add File: src/file04.ts\n*** Update File: src/file05.ts\n*** Delete File: src/file06.ts\n*** Add File: src/file07.ts\n*** Update File: src/file08.ts\n*** Delete File: src/file09.ts\n*** Add File: src/file10.ts\n*** Update File: src/file11.ts\n*** Delete File: src/file12.ts\n*** Add File: src/file13.ts\n*** Update File: src/file14.ts\n*** Delete File: src/file15.ts\n*** Add File: src/file16.ts\n*** Update File: src/file17.ts\n*** Delete File: src/file18.ts\n*** Add File: src/file19.ts\n*** Update File: src/file20.ts\n*** Delete File: src/file21.ts\n*** End Patch"},
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "session.id", "value": {"stringValue": "codex-apply-patch"}},
                 {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
-                {"key": "tool.target", "value": {"stringValue": "src/main.ts"}},
-                {"key": "tool.patch", "value": {"stringValue": "PATCH_SHOULD_NOT_SURVIVE"}}
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.patch", "value": {"stringValue": "*** Begin Patch\n*** Add File: src/file01.ts\n+PATCH_SHOULD_NOT_SURVIVE\n*** Update File: src/file02.ts\n@@\n*** Delete File: src/file03.ts\n*** Add File: src/file04.ts\n*** Update File: src/file05.ts\n*** Delete File: src/file06.ts\n*** Add File: src/file07.ts\n*** Update File: src/file08.ts\n*** Delete File: src/file09.ts\n*** Add File: src/file10.ts\n*** Update File: src/file11.ts\n*** Delete File: src/file12.ts\n*** Add File: src/file13.ts\n*** Update File: src/file14.ts\n*** Delete File: src/file15.ts\n*** Add File: src/file16.ts\n*** Update File: src/file17.ts\n*** Delete File: src/file18.ts\n*** Add File: src/file19.ts\n*** Update File: src/file20.ts\n*** Delete File: src/file21.ts\n*** End Patch"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "rg needle /Users/fixture-user/repo/sample/src CODEX_SHELL_OUTPUT_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:exec_command"}},
+                {"key": "session.id", "value": {"stringValue": "codex-exec-search"}},
+                {"key": "tool.name", "value": {"stringValue": "exec_command"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.command", "value": {"stringValue": "rg needle /Users/fixture-user/repo/sample/src"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "git output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:exec_command"}},
+                {"key": "session.id", "value": {"stringValue": "codex-exec-git"}},
+                {"key": "tool.name", "value": {"stringValue": "exec_command"}},
+                {"key": "tool.command", "value": {"stringValue": "git status"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "build output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:exec_command"}},
+                {"key": "session.id", "value": {"stringValue": "codex-exec-build"}},
+                {"key": "tool.name", "value": {"stringValue": "exec_command"}},
+                {"key": "tool.command", "value": {"stringValue": "npm run build"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "execute output"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:exec_command"}},
+                {"key": "session.id", "value": {"stringValue": "codex-exec-other"}},
+                {"key": "tool.name", "value": {"stringValue": "exec_command"}},
+                {"key": "tool.command", "value": {"stringValue": "printf safe"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "mcp args MCP_ARGS_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:mcp"}},
+                {"key": "session.id", "value": {"stringValue": "codex-mcp"}},
+                {"key": "tool.name", "value": {"stringValue": "mcp__example__call"}},
+                {"key": "tool.arguments", "value": {"stringValue": "MCP_ARGS_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "web args WEB_ARGS_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:web"}},
+                {"key": "session.id", "value": {"stringValue": "codex-web"}},
+                {"key": "tool.name", "value": {"stringValue": "web__run"}},
+                {"key": "tool.arguments", "value": {"stringValue": "WEB_ARGS_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "skill args SKILL_ARGS_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:skill"}},
+                {"key": "session.id", "value": {"stringValue": "codex-skill"}},
+                {"key": "tool.name", "value": {"stringValue": "skill"}},
+                {"key": "tool.arguments", "value": {"stringValue": "SKILL_ARGS_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "subagent args SUBAGENT_ARGS_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:subagent"}},
+                {"key": "session.id", "value": {"stringValue": "codex-subagent"}},
+                {"key": "tool.name", "value": {"stringValue": "spawn_agent"}},
+                {"key": "tool.arguments", "value": {"stringValue": "SUBAGENT_ARGS_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "MALFORMED_PATCH_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "session.id", "value": {"stringValue": "codex-apply-patch-malformed"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "tool.patch", "value": {"stringValue": "MALFORMED_PATCH_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_UNIX_NANO__",
+              "severityText": "INFO",
+              "body": {"stringValue": "PATCH_UNSAFE_OUTPUT_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "session.id", "value": {"stringValue": "codex-apply-patch-unsafe"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/sample"}},
+                {"key": "tool.patch", "value": {"stringValue": "*** Begin Patch\n*** Update File: ../PATCH_PARENT_TARGET_SHOULD_NOT_SURVIVE.ts\n*** End Patch"}}
               ]
             },
             {

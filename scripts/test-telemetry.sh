@@ -167,6 +167,83 @@ make_resource_label_fixture() {
   ' "$source_file" >"$rendered_file"
 }
 
+make_tool_boundary_fixture() {
+  local source_file=$1
+  local rendered_file=$2
+
+  jq '
+    .resourceLogs[].resource.attributes += [{
+      "key": "repo.root",
+      "value": {"stringValue": "/Users/fixture-user/repo/sample"}
+    }]
+    | .resourceLogs[].scopeLogs[].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[].scopeLogs[].logRecords = [
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "long path output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+            {"key": "event.id", "value": {"stringValue": "claude-read-long-path-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-read-long-path"}},
+            {"key": "tool.name", "value": {"stringValue": "Read"}},
+            {"key": "tool.path", "value": {"stringValue": ([range(0; 513) | "p"] | join(""))}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "long search pattern output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+            {"key": "event.id", "value": {"stringValue": "claude-grep-long-pattern-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-grep-long-pattern"}},
+            {"key": "tool.name", "value": {"stringValue": "Grep"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": ([range(0; 257) | "q"] | join(""))}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "entropy search output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Grep"}},
+            {"key": "event.id", "value": {"stringValue": "claude-grep-entropy-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-grep-entropy"}},
+            {"key": "tool.name", "value": {"stringValue": "Grep"}},
+            {"key": "tool.path", "value": {"stringValue": "src"}},
+            {"key": "tool.pattern", "value": {"stringValue": "A9b8C7d6E5f4G3h2I1j0K9l8M7n6O5p4"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "complex shell output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Bash"}},
+            {"key": "event.id", "value": {"stringValue": "claude-bash-complex-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-bash-complex"}},
+            {"key": "tool.name", "value": {"stringValue": "Bash"}},
+            {"key": "tool.command", "value": {"stringValue": "rg \"SECRET_SHELL_PATTERN_SHOULD_NOT_SURVIVE\" src | head"}}
+          ]
+        },
+        {
+          "timeUnixNano": $time,
+          "severityText": "INFO",
+          "body": {"stringValue": "resource root output"},
+          "attributes": [
+            {"key": "event.name", "value": {"stringValue": "tool_result:Read"}},
+            {"key": "event.id", "value": {"stringValue": "claude-read-resource-root-event"}},
+            {"key": "session.id", "value": {"stringValue": "claude-read-resource-root"}},
+            {"key": "tool.name", "value": {"stringValue": "Read"}},
+            {"key": "tool.path", "value": {"stringValue": "/Users/fixture-user/repo/sample/src/resource.ts"}}
+          ]
+        }
+      ]
+  ' "$source_file" >"$rendered_file"
+}
+
 wait_for_otlp_endpoint() {
   local deadline=$((SECONDS + 30))
 
@@ -300,7 +377,17 @@ assert_normalized_logs() {
   local forbidden
   for forbidden in \
     PROMPT_SHOULD_NOT_SURVIVE OUTPUT_SHOULD_NOT_SURVIVE \
-    PATCH_SHOULD_NOT_SURVIVE sk-fixture-secret-should-not-survive \
+    PATCH_SHOULD_NOT_SURVIVE MALFORMED_PATCH_SHOULD_NOT_SURVIVE \
+    PATCH_UNSAFE_OUTPUT_SHOULD_NOT_SURVIVE PATCH_PARENT_TARGET_SHOULD_NOT_SURVIVE \
+    READ_OUTPUT_SHOULD_NOT_SURVIVE \
+    SHELL_OUTPUT_SHOULD_NOT_SURVIVE CODEX_SHELL_OUTPUT_SHOULD_NOT_SURVIVE \
+    SEARCH_OUTPUT_SHOULD_NOT_SURVIVE SECRET_SEARCH_VALUE_SHOULD_NOT_SURVIVE \
+    SECRET_SHELL_PATTERN_SHOULD_NOT_SURVIVE \
+    MCP_ARGS_SHOULD_NOT_SURVIVE WEB_ARGS_SHOULD_NOT_SURVIVE \
+    SKILL_ARGS_SHOULD_NOT_SURVIVE SUBAGENT_ARGS_SHOULD_NOT_SURVIVE \
+    TOOL_SPOOF_OUTPUT_SHOULD_NOT_SURVIVE \
+    TOOL_SPOOF_PATH_SHOULD_NOT_SURVIVE \
+    sk-fixture-secret-should-not-survive \
     SESSION_TAIL_SHOULD_NOT_SURVIVE UNSUPPORTED_EVENT_SHOULD_NOT_SURVIVE \
     RAW_SERVICE_SHOULD_NOT_SURVIVE RESOURCE_ATTRIBUTE_SHOULD_NOT_SURVIVE \
     RAW_LOG_TOOL_CATEGORY_SHOULD_NOT_SURVIVE RAW_LOG_SUCCESS_SHOULD_NOT_SURVIVE \
@@ -308,7 +395,12 @@ assert_normalized_logs() {
     SCOPE_NAME_SHOULD_NOT_SURVIVE SCOPE_VERSION_SHOULD_NOT_SURVIVE \
     SCOPE_ATTRIBUTE_SHOULD_NOT_SURVIVE SEVERITY_TEXT_SHOULD_NOT_SURVIVE \
     codex.user_prompt unsafe.fixture not-a-number \
-    fixture-user@example.invalid /Users/fixture-user/; do
+    '*** Begin Patch' '*** Add File:' 'rg password' 'pytest tests/test_app.py' \
+    'git status' 'npm run build' 'printf safe' \
+    EXTERNAL_PATH_SHOULD_NOT_SURVIVE ROOT_UNKNOWN_PATH_SHOULD_NOT_SURVIVE \
+    PARENT_PATH_SHOULD_NOT_SURVIVE TILDE_PATH_SHOULD_NOT_SURVIVE \
+    A9b8C7d6E5f4G3h2I1j0K9l8M7n6O5p4 \
+    fixture-user@example.invalid /Users/fixture-user/ /private/outside/ /opt/private/; do
     if grep -Fq "$forbidden" "$result_file"; then
       echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
       return 1
@@ -354,6 +446,197 @@ assert_normalized_logs() {
     )
   ' "$result_file" >/dev/null; then
     echo 'NG: service.name=codex_cli_rs がclient=cliへ分類されません' >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | {stream: $result.stream, line: .}
+    ] as $events
+    | [
+        {session: "claude-read-absolute", category: "file", operation: "read", native: "Read", confidence: "exact", detection: "dedicated_tool"},
+        {session: "claude-grep", category: "search", operation: "search", native: "Grep", confidence: "exact", detection: "dedicated_tool"},
+        {session: "claude-glob", category: "search", operation: "search", native: "Glob", confidence: "exact", detection: "dedicated_tool"},
+        {session: "claude-edit-external", category: "edit", operation: "write", native: "Edit", confidence: "exact", detection: "dedicated_tool"},
+        {session: "claude-write", category: "edit", operation: "write", native: "Write", confidence: "exact", detection: "dedicated_tool"},
+        {session: "claude-bash-search", category: "search", operation: "search", native: "Bash", confidence: "heuristic", detection: "shell"},
+        {session: "claude-bash-test", category: "test", operation: "test", native: "Bash", confidence: "heuristic", detection: "shell"},
+        {session: "codex-exec-search", category: "search", operation: "search", native: "exec_command", confidence: "heuristic", detection: "shell"},
+        {session: "codex-apply-patch", category: "edit", operation: "write", native: "apply_patch", confidence: "exact", detection: "dedicated_tool"},
+        {session: "codex-mcp", category: "mcp", operation: "execute", native: "mcp", confidence: "exact", detection: "mcp"},
+        {session: "codex-web", category: "web", operation: "search", native: "web", confidence: "exact", detection: "web"},
+        {session: "codex-skill", category: "skill", operation: "execute", native: "skill", confidence: "exact", detection: "skill"},
+        {session: "codex-subagent", category: "subagent", operation: "execute", native: "subagent", confidence: "exact", detection: "subagent"}
+      ] as $expected
+    | all($expected[];
+        . as $want
+        | any($events[];
+            .line.session_id == $want.session
+            and .stream.event_kind == "tool_activity"
+            and .stream.tool_category == $want.category
+            and .line.operation == $want.operation
+            and .line.tool_native == $want.native
+            and .line.reference_confidence == $want.confidence
+            and .line.detection_source == $want.detection
+          )
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: tool mapping matrixが共通category/operation/confidence/detectionへ正規化されません' >&2
+    jq -c '[
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(claude-(read|grep|glob|edit|write|bash)|codex-(exec|apply|mcp|web|skill|subagent))"))
+      | {stream: $result.stream, line: .}
+    ]' "$result_file" >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    any(.data.result[];
+      . as $result
+      | any($result.values[]?[1];
+        (fromjson | select(.session_id == "claude-tool-spoof")) as $line
+        | ($result.stream | has("event_kind") | not)
+          and ($result.stream | has("tool_category") | not)
+          and ($line | has("operation") | not)
+          and ($line | has("tool_native") | not)
+          and ($line | has("file_path") | not)
+          and ($line | has("target_paths") | not)
+      )
+    )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: native tool名が閉集合外のeventがtool_activityへ分類されました' >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | {stream: $result.stream, line: .}
+    ] as $events
+    | first($events[] | select(.line.session_id == "claude-read-absolute")) as $read
+    | first($events[] | select(.line.session_id == "claude-bash-search")) as $bash_search
+    | first($events[] | select(.line.session_id == "claude-grep")) as $grep
+    | first($events[] | select(.line.session_id == "claude-edit-external")) as $external
+    | first($events[] | select(.line.session_id == "claude-read-root-unknown")) as $unknown
+    | first($events[] | select(.line.session_id == "claude-read-cwd")) as $cwd
+    | first($events[] | select(.line.session_id == "claude-read-parent")) as $parent
+    | first($events[] | select(.line.session_id == "claude-read-tilde")) as $tilde
+    | first($events[] | select(.line.session_id == "claude-read-resource-root")) as $resource_root
+    | first($events[] | select(.line.session_id == "claude-read-long-path")) as $long_path
+    | first($events[] | select(.line.session_id == "claude-grep-long-pattern")) as $long_pattern
+    | first($events[] | select(.line.session_id == "claude-grep-entropy")) as $entropy
+    | first($events[] | select(.line.session_id == "claude-bash-complex")) as $complex
+    | first($events[] | select(.line.session_id == "codex-apply-patch")) as $patch
+    | first($events[] | select(.line.session_id == "codex-apply-patch-malformed")) as $malformed_patch
+    | first($events[] | select(.line.session_id == "codex-apply-patch-unsafe")) as $unsafe_patch
+    | ($read.line.file_path == "src/lib.ts"
+      and $read.line.path_scope == "workspace"
+      and $read.line.workspace == "sample"
+      and $read.line.workspace_basis == "repo")
+      and ($bash_search.line.file_path == "src"
+        and $bash_search.line.path_scope == "workspace"
+        and $bash_search.line.search_pattern == null)
+      and ($grep.line.file_path == "src"
+        and $grep.line.path_scope == "workspace"
+        and $grep.line.search_pattern == "needle")
+      and ($external.line.path_scope == "external"
+        and ($external.line | has("file_path") | not)
+        and ($external.line | has("target_paths") | not))
+      and ($unknown.line.path_scope == "unknown"
+        and $unknown.line.normalization_status == "partial"
+        and ($unknown.line | has("file_path") | not))
+      and ($cwd.line.file_path == "src/cwd.ts"
+        and $cwd.line.workspace == "sample"
+        and $cwd.line.workspace_basis == "cwd")
+      and ($parent.line.path_scope == "external"
+        and ($parent.line | has("file_path") | not))
+      and ($tilde.line.path_scope == "unknown"
+        and ($tilde.line | has("file_path") | not))
+      and ($resource_root.line.file_path == "src/resource.ts"
+        and $resource_root.line.workspace == "sample"
+        and $resource_root.line.workspace_basis == "repo")
+      and ($long_path.line.normalization_status == "partial"
+        and ($long_path.line | has("file_path") | not))
+      and ($long_pattern.line.normalization_status == "partial"
+        and ($long_pattern.line | has("search_pattern") | not))
+      and ($entropy.line.search_pattern == "[REDACTED]")
+      and ($complex.line.command_category == "search"
+        and $complex.line.normalization_status == "partial"
+        and ($complex.line | has("file_path") | not)
+        and ($complex.line | has("search_pattern") | not))
+      and ($patch.line.target_paths == [
+        "src/file01.ts", "src/file02.ts", "src/file03.ts", "src/file04.ts", "src/file05.ts",
+        "src/file06.ts", "src/file07.ts", "src/file08.ts", "src/file09.ts", "src/file10.ts",
+        "src/file11.ts", "src/file12.ts", "src/file13.ts", "src/file14.ts", "src/file15.ts",
+        "src/file16.ts", "src/file17.ts", "src/file18.ts", "src/file19.ts", "src/file20.ts"
+      ]
+        and $patch.line.targets_truncated == true
+        and $patch.line.path_scope == "workspace"
+        and $patch.line.normalization_status == "partial")
+      and ($malformed_patch.line.normalization_status == "partial"
+        and ($malformed_patch.line | has("target_paths") | not)
+        and ($malformed_patch.line | has("targets_truncated") | not))
+      and ($unsafe_patch.line.normalization_status == "partial"
+        and ($unsafe_patch.line | has("target_paths") | not)
+        and ($unsafe_patch.line | has("targets_truncated") | not))
+      and ([
+        $events[]
+        | select(.line.session_id == "claude-read-absolute" or .line.session_id == "claude-read-duplicate")
+        | .line.file_path
+      ] | length == 2 and unique == ["src/lib.ts"])
+  ' "$result_file" >/dev/null; then
+    echo 'NG: path/privacy matrix、重複read、または20件上限が一致しません' >&2
+    jq -c '[
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(claude-(read|grep|bash|edit)|codex-apply)"))
+      | {stream: $result.stream, line: .}
+    ]' "$result_file" >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[].values[]?[1]
+      | fromjson
+      | select(.operation != null)
+    ] as $tools
+    | all($tools[];
+        ((.file_path // "") | length <= 512)
+        and ((.file_path // "") | test("^(?:/|~)|(?:^|/)\\.\\.(?:/|$)") | not)
+        and ((.search_pattern // "") | length <= 256)
+        and ((.workspace // "") | test("/") | not)
+        and ((.target_paths // []) | length <= 20)
+        and all((.target_paths // [])[];
+          length <= 512
+          and (test("^(?:/|~)|(?:^|/)\\.\\.(?:/|$)") | not)
+        )
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: tool path/pattern/workspaceの長さまたはprivacy境界を超えています' >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[].values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(codex-exec-(git|build|other)|claude-grep-secret)$"))
+    ] as $lines
+    | any($lines[]; .session_id == "codex-exec-git" and .command_category == "git")
+      and any($lines[]; .session_id == "codex-exec-build" and .command_category == "build")
+      and any($lines[]; .session_id == "codex-exec-other" and .command_category == "execute")
+      and any($lines[]; .session_id == "claude-grep-secret" and .search_pattern == "[REDACTED]")
+  ' "$result_file" >/dev/null; then
+    echo 'NG: shell command_categoryまたは専用search patternのredactionが一致しません' >&2
     return 1
   fi
 
@@ -517,7 +800,9 @@ assert_normalized_log_count() {
   done
 
   if ! grep -Eq '^agent_telemetry_events_total\{agent="claude_code",client="cli",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
-    || ! grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
+    || ! grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="token_usage"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+    || ! grep -Eq '^agent_telemetry_events_total\{agent="claude_code",client="cli",event_kind="tool_activity"\} [0-9]+(\.[0-9]+)?$' "$metrics_file" \
+    || ! grep -Eq '^agent_telemetry_events_total\{agent="codex",client="unknown",event_kind="tool_activity"\} [0-9]+(\.[0-9]+)?$' "$metrics_file"; then
     echo 'NG: agent_telemetry_events_totalの実名またはtoken_usage dimensionが一致しません' >&2
     grep -E '^agent_telemetry_events(_total)?' "$metrics_file" >&2 || true
     return 1
@@ -534,6 +819,7 @@ assert_normalized_log_count() {
   local forbidden
   for forbidden in \
     session_id workspace model source_event schema_version version normalization_status \
+    tool_category tool_native file_path target_paths command_category detection_source \
     claude-token-primary codex-token-primary api_request response.completed; do
     if grep '^agent_telemetry_events_total{' "$metrics_file" | grep -Fq "$forbidden"; then
       echo "NG: count metricへraw logまたは高cardinality値が到達しました: $forbidden" >&2
@@ -548,6 +834,7 @@ query_start="$(date +%s)000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"
 add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-privacy-boundary.json"
+make_tool_boundary_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-tool-boundary.json"
 make_unsupported_fixture "$tmp_dir/claude-logs-base.json" "$tmp_dir/unsupported-logs.json"
 render_fixture tests/fixtures/codex-logs.json "$tmp_dir/codex-logs-base.json"
 make_service_name_client_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-service-name-client.json"
@@ -564,6 +851,9 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-privacy-boundary.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/claude-tool-boundary.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-logs.json" \
