@@ -1,4 +1,4 @@
-.PHONY: up down reload logs ps smoke names test-config test-telemetry test
+.PHONY: up down reload logs ps smoke names test-config test-dashboards test-telemetry test
 
 up:
 	docker compose up -d
@@ -23,6 +23,10 @@ names:
 
 test-config:
 	bash scripts/test-config.sh
+	bash scripts/test-dashboards.sh
+
+test-dashboards:
+	bash scripts/test-dashboards.sh
 
 test-telemetry:
 	bash scripts/test-telemetry.sh

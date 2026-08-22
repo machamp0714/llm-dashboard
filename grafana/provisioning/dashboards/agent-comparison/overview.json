@@ -1,0 +1,437 @@
+{
+  "uid": "agent-comparison-overview",
+  "title": "Agent Comparison - 全体比較",
+  "description": "同じ期間とfilterでClaude CodeとCodexのCoverage、Token flow、Behavior、Latencyを比較します。",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "tags": ["agent-comparison", "telemetry"],
+  "time": {"from": "now-24h", "to": "now"},
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "agent",
+        "label": "Agent",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "label_values({schema_version=\"1\"}, agent)",
+        "definition": "label_values({schema_version=\"1\"}, agent)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      },
+      {
+        "name": "client",
+        "label": "Client",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "definition": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      },
+      {
+        "name": "workspace",
+        "label": "Workspace",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "query_result(sum by (workspace) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace != \"\" [$__range])))",
+        "definition": "query_result(sum by (workspace) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace != \"\" [$__range])))",
+        "regex": "/workspace=\"([^\"]+)\"/",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      },
+      {
+        "name": "model",
+        "label": "Model",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
+        "definition": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
+        "regex": "/model=\"([^\"]+)\"/",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      },
+      {
+        "name": "originator",
+        "label": "Originator",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "query_result(sum by (originator) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator != \"\" [$__range])))",
+        "definition": "query_result(sum by (originator) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator != \"\" [$__range])))",
+        "regex": "/originator=\"([^\"]+)\"/",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      },
+      {
+        "name": "session_source",
+        "label": "Session source",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "query_result(sum by (session_source) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source != \"\" [$__range])))",
+        "definition": "query_result(sum by (session_source) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source != \"\" [$__range])))",
+        "regex": "/session_source=\"([^\"]+)\"/",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "refresh": 2,
+        "sort": 1,
+        "options": [],
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "比較プロトコル",
+      "gridPos": {"h": 4, "w": 24, "x": 0, "y": 0},
+      "options": {
+        "mode": "markdown",
+        "content": "**同じ期間・filterで二つのagentを読みます。** Coverage → Token flow → Behavior → Latencyの順に確認し、差が出た`session_id`を次の調査対象にしてください。\n\n- この画面は作業過程を計測します。成果物の品質や勝敗を自動判定しません。\n- 欠損は0として扱いません。取得できない値はN/Aのまま残します。\n- Lokiの比較対象期間は保持期間内の30日です。同じ`event_id`の再送は一度だけ集計します。"
+      }
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "Coverage",
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 4},
+      "panels": []
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "ユニークセッション",
+      "description": "集計単位: 表示interval内のagent別session_id。session_idの重複を一度にまとめます。session_id欠損は数えず、0へ補完しません。",
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "count by (agent) (sum by (agent, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"session_start\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "モデル応答",
+      "description": "集計単位: 表示interval内のmodel_response event。event_id別seriesを一度ずつ数えて再送重複を除外します。event_idまたはusage_scope欠損は数えません。",
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "client構成",
+      "description": "集計単位: 表示interval内のagent/client別session_id。session_id重複を除外します。clientまたはsession_id欠損は推測せず、0へ補完しません。",
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · {{client}}",
+          "expr": "count by (agent, client) (sum by (agent, client, session_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"session_start\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 45, "showPoints": "never", "stacking": {"mode": "normal", "group": "A"}}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Token flow",
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 13},
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "logical input",
+      "description": "集計単位: 表示interval内のmodel_response token。event_id別の最大値を一件分として再送重複を除外します。logical_input_tokens欠損はN/Aのままです。",
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 14},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap logical_input_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "output",
+      "description": "集計単位: 表示interval内のmodel_response token。event_id別の最大値を一件分として再送重複を除外します。output_tokens欠損はN/Aのままです。",
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 14},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap output_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "cached input",
+      "description": "集計単位: 表示interval内のmodel_response token。event_id別の最大値を一件分として再送重複を除外します。cached_input_tokens欠損は0にせずN/Aのままです。",
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 14},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap cached_input_tokens | __error__=\"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "thresholds": {"mode": "absolute", "steps": [{"color": "#8A94A6", "value": null}, {"color": "#3FAF8F", "value": 1}]}, "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never"}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "セッション別 logical input 分布",
+      "description": "集計単位: 選択期間のsession別logical input合計。event_id別最大値で再送重複を除外した後、session値のmedian/p90を算出します。token欠損sessionは0にせず分布から外れます。",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 22},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap logical_input_tokens | __error__=\"\" [$__range])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Agent"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"claude_code": {"color": "#D97757", "index": 0, "text": "Claude Code"}, "codex": {"color": "#4C9BE8", "index": 1, "text": "Codex"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}
+        ]
+      },
+      "options": {"cellHeight": "sm", "footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
+      "transformations": [
+        {"id": "seriesToRows", "options": {}},
+        {"id": "groupBy", "options": {"fields": {"Metric": {"aggregations": [], "operation": "groupby"}, "Time": {"aggregations": [], "operation": "ignored"}, "Value": {"aggregations": ["median", "p90"], "operation": "aggregate"}}}},
+        {"id": "organize", "options": {"excludeByName": {"Time": true}, "includeByName": {}, "indexByName": {"Metric": 0, "Value (median)": 1, "Value (p90)": 2}, "renameByName": {"Metric": "Agent", "Value (median)": "Median", "Value (p90)": "P90"}}}
+      ]
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "Behavior",
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 30},
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "tool activity",
+      "description": "集計単位: 表示interval内のagent/tool_category別event。event_id別seriesを一度ずつ数えて再送重複を除外します。event_idまたはtool_category欠損は推測しません。",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 31},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}} · {{tool_category}}",
+          "expr": "count by (agent, tool_category) (sum by (agent, tool_category, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\",tool_category=~\".+\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "noValue": "N/A", "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 35, "showPoints": "never", "stacking": {"mode": "normal", "group": "A"}}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "失敗率",
+      "description": "集計単位: 表示interval内でsuccessが存在するevent。false eventと分母をevent_id別seriesとして一度ずつ数え、再送重複を除外します。success欠損は分母へ含めず0扱いしません。",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 31},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "range",
+          "legendFormat": "{{agent}}",
+          "expr": "100 * count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval]))) / count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percent", "noValue": "N/A", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "#8A94A6", "value": null}, {"color": "#E05D5D", "value": 5}]}, "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 5, "showPoints": "never", "thresholdsStyle": {"mode": "line"}}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^claude_code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
+          {"matcher": {"id": "byRegexp", "options": "^codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
+        ]
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+      ]
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Latency",
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 39},
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "セッション別 平均response時間分布",
+      "description": "集計単位: 選択期間のsession別model_response平均duration_ms。event_id別最大値とdistinct件数で再送重複を除外し、session平均のmedian/p90を算出します。duration欠損は0にせず分布から外れます。",
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 40},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{agent}}",
+          "expr": "sum by (agent, session_id) (max by (agent, session_id, event_id) (max_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | unwrap duration_ms | __error__=\"\" [$__range]))) / count by (agent, session_id) (sum by (agent, session_id, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"token_usage\"} | json | usage_scope=\"model_response\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | session_id != \"\" | event_id != \"\" | duration_ms != \"\" [$__range])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "ms", "noValue": "N/A", "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Agent"}, "properties": [{"id": "mappings", "value": [{"type": "value", "options": {"claude_code": {"color": "#D97757", "index": 0, "text": "Claude Code"}, "codex": {"color": "#4C9BE8", "index": 1, "text": "Codex"}}}]}, {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}
+        ]
+      },
+      "options": {"cellHeight": "sm", "footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
+      "transformations": [
+        {"id": "seriesToRows", "options": {}},
+        {"id": "groupBy", "options": {"fields": {"Metric": {"aggregations": [], "operation": "groupby"}, "Time": {"aggregations": [], "operation": "ignored"}, "Value": {"aggregations": ["median", "p90"], "operation": "aggregate"}}}},
+        {"id": "organize", "options": {"excludeByName": {"Time": true}, "includeByName": {}, "indexByName": {"Metric": 0, "Value (median)": 1, "Value (p90)": 2}, "renameByName": {"Metric": "Agent", "Value (median)": "Median", "Value (p90)": "P90"}}}
+      ]
+    }
+  ]
+}
