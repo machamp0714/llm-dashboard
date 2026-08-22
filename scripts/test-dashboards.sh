@@ -6,6 +6,8 @@ dashboard_root = "grafana/provisioning/dashboards"
 comparison_root = File.join(dashboard_root, "agent-comparison")
 overview_path = File.join(comparison_root, "overview.json")
 tokens_cache_path = File.join(comparison_root, "tokens-cache.json")
+investigation_editing_path = File.join(comparison_root, "investigation-editing.json")
+autonomy_reliability_path = File.join(comparison_root, "autonomy-reliability.json")
 allowed_datasource_uids = %w[prometheus loki].freeze
 allowed_loki_labels = %w[agent client event_kind tool_category success schema_version].freeze
 high_cardinality_fields = %w[workspace model originator session_source].freeze
@@ -130,6 +132,14 @@ end
 
 assert_contract(File.file?(overview_path), "Agent Comparison overview がありません: #{overview_path}")
 assert_contract(File.file?(tokens_cache_path), "token/cache dashboard がありません: #{tokens_cache_path}")
+assert_contract(
+  File.file?(investigation_editing_path),
+  "調査・編集dashboard がありません: #{investigation_editing_path}"
+)
+assert_contract(
+  File.file?(autonomy_reliability_path),
+  "自律性・安定性dashboard がありません: #{autonomy_reliability_path}"
+)
 
 %w[failed_cost_total usage_USD_sum].each do |fixture|
   assert_contract(forbidden_amount_text?(fixture), "underscore区切りの金額語を検出できません: #{fixture}")
@@ -610,6 +620,252 @@ assert_contract(
 assert_contract(
   token_expressions.none? { |query| query.include?("derived_total_tokens") && query.include?("reasoning_output_tokens") },
   "reasoning outputをderived totalへ再加算するqueryがあります"
+)
+
+investigation = JSON.parse(File.read(investigation_editing_path))
+assert_contract(
+  investigation["uid"] == "agent-comparison-investigation-editing",
+  "調査・編集dashboard UIDが固定値ではありません"
+)
+required_investigation_titles = [
+  "Reference Events",
+  "Unique Files Lower Bound",
+  "Reference Coverage Ratio",
+  "Reread Count / Ratio",
+  "Search Events",
+  "Write Events",
+  "External Reference Events",
+  "Exact / Heuristic",
+  "参照ファイル一覧",
+  "検索pattern一覧",
+  "最初の編集までの時間",
+  "ツール実行順序"
+].freeze
+investigation_data_panels = data_panels(investigation)
+investigation_panels_by_title = investigation_data_panels.to_h { |panel| [panel["title"], panel] }
+missing_investigation_panels = required_investigation_titles - investigation_panels_by_title.keys
+assert_contract(
+  missing_investigation_panels.empty?,
+  "調査・編集必須panelがありません: #{missing_investigation_panels.join(', ')}"
+)
+assert_contract(
+  investigation_data_panels.length == required_investigation_titles.length,
+  "調査・編集data panelが12枚ではありません"
+)
+
+investigation_data_panels.each do |panel|
+  description = panel["description"].to_s
+  %w[式: 分母: N/A: 重複排除:].each do |term|
+    assert_contract(description.include?(term), "調査・編集descriptionに#{term}がありません: #{panel['title']}")
+  end
+  assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "欠損表示がN/Aではありません: #{panel['title']}")
+end
+
+reference_titles = [
+  "Reference Events", "Unique Files Lower Bound", "Reference Coverage Ratio",
+  "Reread Count / Ratio", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
+].freeze
+reference_expressions = reference_titles.flat_map do |title|
+  panel_expressions(investigation_panels_by_title.fetch(title))
+end
+assert_contract(
+  reference_expressions.all? { |query| query.include?('operation=~"read|search"') && query.include?("event_id") },
+  "reference queryがread/search限定またはevent_id重複排除ではありません"
+)
+assert_contract(
+  reference_expressions.none? { |query| query.include?('operation="write"') || query.include?('operation=~"read|search|write"') },
+  "reference queryへwriteが混入しています"
+)
+
+unique_panel = investigation_panels_by_title.fetch("Unique Files Lower Bound")
+unique_query = panel_expressions(unique_panel).join("\n")
+assert_contract(
+  unique_panel["description"].to_s.include?("file_path") && unique_panel["description"].to_s.include?("Lower Bound") &&
+    unique_query.include?("session_id, file_path") && unique_query.include?('file_path != ""'),
+  "Unique Files Lower Boundがdistinct session/file_pathの下限ではありません"
+)
+
+coverage_query = panel_expressions(investigation_panels_by_title.fetch("Reference Coverage Ratio")).join("\n")
+assert_contract(
+  coverage_query.include?("file_path") && coverage_query.include?("target_paths") &&
+    coverage_query.include?("count by (agent)") && coverage_query.include?("/") && coverage_query.include?("event_id"),
+  "reference coverageがfile_path/target_pathsのevent coverageではありません"
+)
+
+reread_panel = investigation_panels_by_title.fetch("Reread Count / Ratio")
+reread_query = panel_expressions(reread_panel).join("\n")
+assert_contract(
+  reread_query.include?("session_id, file_path, event_id") && reread_query.include?("- 1") && reread_query.include?("/") &&
+    reread_panel["description"].to_s.include?("file_pathのみ"),
+  "rereadが同一session/fileの2件目以降または下限説明ではありません"
+)
+
+reference_table = investigation_panels_by_title.fetch("参照ファイル一覧")
+reference_table_text = reference_table.to_json
+%w[agent session_id file_path operation reference_confidence detection_source].each do |field|
+  assert_contract(reference_table_text.include?(field), "参照一覧に#{field}がありません")
+end
+assert_contract(
+  !reference_table_text.match?(%r{/(Users|home)/|[A-Za-z]:\\\\Users\\\\}),
+  "参照一覧fixtureへabsolute pathが埋め込まれています"
+)
+
+pattern_table = investigation_panels_by_title.fetch("検索pattern一覧")
+assert_contract(
+  pattern_table.to_json.include?("search_pattern") && panel_expressions(pattern_table).all? { |query| query.include?('search_pattern != ""') },
+  "検索pattern一覧が正規化済みsearch_patternだけを表示していません"
+)
+
+first_edit_panel = investigation_panels_by_title.fetch("最初の編集までの時間")
+first_edit_query = panel_expressions(first_edit_panel).join("\n")
+assert_contract(
+  first_edit_query.include?('operation="write"') && first_edit_query.include?("claude_code.session_start") &&
+    first_edit_query.include?("codex.conversation_starts") && first_edit_query.include?("min by (agent, session_id, event_id)") &&
+    first_edit_query.scan("event_timestamp > 0").length == 2 && first_edit_query.include?("unwrap event_timestamp") &&
+    first_edit_query.include?("/ 1000000000"),
+  "first editが実session startから最初のwriteまでをsecondsで算出していません"
+)
+assert_contract(
+  first_edit_panel["description"].to_s.include?("開始event欠損") &&
+    first_edit_panel["description"].to_s.include?("現行catalog") && first_edit_panel["description"].to_s.include?("N/A"),
+  "first editにClaude session_startのversion/availabilityまたはN/A説明がありません"
+)
+
+timeline_panel = investigation_panels_by_title.fetch("ツール実行順序")
+timeline_text = timeline_panel.to_json
+assert_contract(
+  panel_expressions(timeline_panel).all? { |query| query.include?("event_timestamp > 0") },
+  "timelineがevent_timestamp=0をN/Aとしていません"
+)
+%w[event_timestamp tool_category operation duration_ms success].each do |field|
+  assert_contract(timeline_text.include?(field), "timelineにsafe field #{field}がありません")
+end
+%w[raw_args raw_output arguments command patch prompt tool_output].each do |field|
+  assert_contract(!timeline_text.match?(/\b#{Regexp.escape(field)}\b/i), "timelineに禁止field #{field}があります")
+end
+
+autonomy = JSON.parse(File.read(autonomy_reliability_path))
+assert_contract(
+  autonomy["uid"] == "agent-comparison-autonomy-reliability",
+  "自律性・安定性dashboard UIDが固定値ではありません"
+)
+required_autonomy_titles = [
+  "Approval要求・承認・拒否",
+  "API失敗率",
+  "ツール失敗率",
+  "再試行",
+  "Context Compaction",
+  "Skill利用",
+  "MCP利用",
+  "Subagent利用",
+  "TTFT / TTFM / Turn Duration",
+  "比較条件の注意"
+].freeze
+autonomy_panels = Array(autonomy["panels"])
+autonomy_panels_by_title = autonomy_panels.to_h { |panel| [panel["title"], panel] }
+missing_autonomy_panels = required_autonomy_titles - autonomy_panels_by_title.keys
+assert_contract(missing_autonomy_panels.empty?, "自律性・安定性必須panelがありません: #{missing_autonomy_panels.join(', ')}")
+
+autonomy_variables = Array(autonomy.dig("templating", "list")).to_h { |variable| [variable["name"], variable] }
+%w[approval_policy sandbox_policy].each do |name|
+  variable = autonomy_variables[name]
+  assert_contract(variable, "#{name} variableがありません")
+  assert_contract(variable["includeAll"] == true && variable["allValue"] == ".*", "#{name} variableのAll契約が不正です")
+  query = dashboard_query(variable)
+  assert_contract(query.include?("| json") && query.include?("#{name} != \"\""), "#{name} variableがsafe JSON fieldを参照していません")
+end
+
+autonomy_data_panels = data_panels(autonomy)
+autonomy_data_panels.each do |panel|
+  description = panel["description"].to_s
+  %w[式: 分母: N/A: 境界:].each do |term|
+    assert_contract(description.include?(term), "自律性・安定性descriptionに#{term}がありません: #{panel['title']}")
+  end
+  assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "欠損表示がN/Aではありません: #{panel['title']}")
+end
+
+approval_panel = autonomy_panels_by_title.fetch("Approval要求・承認・拒否")
+approval_query = panel_expressions(approval_panel).join("\n")
+assert_contract(
+  approval_query.include?('event_kind="approval"') && approval_query.include?("approval_policy") &&
+    approval_query.include?("sandbox_policy") && approval_query.include?("approval_decision") &&
+    approval_query.include?("approved_with_amendment") && approval_query.include?("approved_for_session") &&
+    approval_query.include?("accept") && approval_query.include?("denied") && approval_query.include?("reject") &&
+    approval_query.include?("abort") && approval_query.include?("event_id"),
+  "approval queryがclosed decisionの共通表示・condition・重複排除を満たしていません"
+)
+
+api_failure_panel = autonomy_panels_by_title.fetch("API失敗率")
+api_failure_query = panel_expressions(api_failure_panel).join("\n")
+assert_contract(
+  api_failure_query.include?("claude_code.api_error") && api_failure_query.include?("codex.api_request") &&
+    api_failure_query.include?('success="false"') && api_failure_query.include?('success=~"true|false"') &&
+    api_failure_query.include?("/") && api_failure_query.include?("event_id") &&
+    api_failure_panel["description"].to_s.include?("success欠損"),
+  "API失敗率が観測済みsuccessだけを分母にしていません"
+)
+
+tool_failure_query = panel_expressions(autonomy_panels_by_title.fetch("ツール失敗率")).join("\n")
+assert_contract(
+  tool_failure_query.include?('event_kind="tool_activity"') && tool_failure_query.include?('success="false"') &&
+    tool_failure_query.include?('success=~"true|false"') && tool_failure_query.include?("event_id"),
+  "ツール失敗率が共通tool_activity/success境界ではありません"
+)
+
+retry_panel = autonomy_panels_by_title.fetch("再試行")
+retry_query = panel_expressions(retry_panel).join("\n")
+assert_contract(
+  retry_query.include?("unwrap attempt") && retry_query.include?("- count by (agent)") && retry_query.include?("unless on (agent)") &&
+    retry_query.include?("claude_code.api_error") && retry_query.include?("codex.api_request") &&
+    retry_panel["description"].to_s.include?("attempt - 1") && retry_panel["description"].to_s.include?("1..100"),
+  "再試行がattempt-1・field coverage・provider別境界を満たしていません"
+)
+
+%w[Skill利用 MCP利用 Subagent利用].zip(%w[skill mcp subagent]).each do |title, category|
+  panel = autonomy_panels_by_title.fetch(title)
+  query = panel_expressions(panel).join("\n")
+  assert_contract(
+    query.include?('event_kind="tool_activity"') && query.include?(%(tool_category="#{category}")) && query.include?("event_id"),
+    "#{title}が共通tool_activityのdistinct eventではありません"
+  )
+end
+
+compaction_panel = autonomy_panels_by_title.fetch("Context Compaction")
+assert_contract(
+  panel_expressions(compaction_panel).join("\n").include?("claude_code.compaction") &&
+    compaction_panel["description"].to_s.include?("Claude Code event"),
+  "Claude Context Compactionのsource event境界がありません"
+)
+codex_compaction_panel = autonomy_panels_by_title["Context Compaction — Codex native"]
+assert_contract(codex_compaction_panel, "Codex native compaction panelがありません")
+assert_contract(
+  panel_expressions(codex_compaction_panel).join("\n").include?("codex_task_compact_total"),
+  "Codex compactionがpinned Collector実名ではありません"
+)
+
+latency_panel = autonomy_panels_by_title.fetch("TTFT / TTFM / Turn Duration")
+latency_query = panel_expressions(latency_panel).join("\n")
+%w[
+  codex_turn_ttft_duration_ms_milliseconds_sum
+  codex_turn_ttft_duration_ms_milliseconds_count
+  codex_turn_ttfm_duration_ms_milliseconds_sum
+  codex_turn_ttfm_duration_ms_milliseconds_count
+  codex_turn_e2e_duration_ms_milliseconds_sum
+  codex_turn_e2e_duration_ms_milliseconds_count
+].each do |metric_name|
+  assert_contract(latency_query.include?(metric_name), "latencyにpinned Collector metric #{metric_name}がありません")
+end
+assert_contract(
+  latency_query.scan(%r{/\s*1000}).length == 3 && latency_panel.dig("fieldConfig", "defaults", "unit") == "s" &&
+    latency_panel["description"].to_s.include?("Claude Code") && latency_panel["description"].to_s.include?("active_time.total") &&
+    latency_panel["description"].to_s.include?("N/A"),
+  "latencyのmilliseconds→seconds変換またはClaude非対応境界が不正です"
+)
+
+behavior_expressions = (investigation_data_panels + autonomy_data_panels).flat_map { |panel| panel_expressions(panel) }
+assert_contract(
+  behavior_expressions.none? { |query| query.match?(/\bor\s+vector\s*\(\s*0\s*\)/) },
+  "調査・自律性dashboardが欠損をvector(0)へ変換しています"
 )
 
 puts "dashboard契約: OK (#{dashboards.length} dashboards, #{overview_data_panels.length} overview panels)"

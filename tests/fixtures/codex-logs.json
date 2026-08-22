@@ -346,6 +346,126 @@
               "attributes": [
                 {"key": "event.name", "value": {"stringValue": "codex.user_prompt"}}
               ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_30S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "CODEX_BEHAVIOR_START_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.conversation_starts"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-start"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-session"}},
+                {"key": "model", "value": {"stringValue": "codex-behavior-model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "approval_policy", "value": {"stringValue": "on-request"}},
+                {"key": "sandbox_policy", "value": {"stringValue": "workspace-write"}},
+                {"key": "app.version", "value": {"stringValue": "0.99.0"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_20S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "CODEX_BEHAVIOR_READ_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:exec_command"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-read"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-session"}},
+                {"key": "tool.name", "value": {"stringValue": "exec_command"}},
+                {"key": "tool.command", "value": {"stringValue": "rg TODO ./src/main.ts"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "success", "value": {"boolValue": true}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_10S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "CODEX_BEHAVIOR_WRITE_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-write"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-session"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "tool.patch", "value": {"stringValue": "*** Begin Patch\n*** Update File: src/main.ts\n*** End Patch"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "success", "value": {"boolValue": true}},
+                {"key": "duration_ms", "value": {"intValue": "50"}},
+                {"key": "approved", "value": {"stringValue": "approved"}},
+                {"key": "attempt", "value": {"intValue": "2"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_9S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "CODEX_BEHAVIOR_APPROVAL_ARGS_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_decision"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-approval"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-session"}},
+                {"key": "approved", "value": {"stringValue": "approved_with_amendment"}},
+                {"key": "approval_policy", "value": {"stringValue": "on-request"}},
+                {"key": "sandbox_policy", "value": {"stringValue": "workspace-write"}},
+                {"key": "app.version", "value": {"stringValue": "0.99.0"}},
+                {"key": "model", "value": {"stringValue": "codex-behavior-model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "tool.args", "value": {"stringValue": "CODEX_BEHAVIOR_ARGS_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_8S__",
+              "severityText": "ERROR",
+              "body": {"stringValue": "CODEX_BEHAVIOR_ERROR_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.api_request"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-api-error"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-session"}},
+                {"key": "attempt", "value": {"intValue": "2"}},
+                {"key": "success", "value": {"boolValue": false}},
+                {"key": "model", "value": {"stringValue": "codex-behavior-model"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "error.message", "value": {"stringValue": "CODEX_BEHAVIOR_ERROR_ATTR_SHOULD_NOT_SURVIVE"}},
+                {"key": "request.id", "value": {"stringValue": "CODEX_BEHAVIOR_REQUEST_ID_SHOULD_NOT_SURVIVE"}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_5S__",
+              "severityText": "INFO",
+              "body": {"stringValue": "CODEX_BEHAVIOR_NO_START_WRITE_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_result:apply_patch"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-no-start-write"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-no-start"}},
+                {"key": "tool.name", "value": {"stringValue": "apply_patch"}},
+                {"key": "tool.patch", "value": {"stringValue": "*** Begin Patch\n*** Update File: src/missing-start.ts\n*** End Patch"}},
+                {"key": "repo.root", "value": {"stringValue": "/Users/fixture-user/repo/behavior-bench"}},
+                {"key": "originator", "value": {"stringValue": "codex_cli_rs"}},
+                {"key": "session_source", "value": {"stringValue": "cli"}},
+                {"key": "success", "value": {"boolValue": true}}
+              ]
+            },
+            {
+              "timeUnixNano": "__TIME_MINUS_4S__",
+              "severityText": "WARN",
+              "body": {"stringValue": "CODEX_BEHAVIOR_INVALID_VALUES_SHOULD_NOT_SURVIVE"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "codex.tool_decision"}},
+                {"key": "event.id", "value": {"stringValue": "codex-behavior-invalid"}},
+                {"key": "session.id", "value": {"stringValue": "codex-behavior-invalid"}},
+                {"key": "approved", "value": {"stringValue": "always"}},
+                {"key": "attempt", "value": {"intValue": "0"}},
+                {"key": "approval_policy", "value": {"stringValue": "yes"}},
+                {"key": "sandbox_policy", "value": {"stringValue": "unrestricted-host"}},
+                {"key": "app.version", "value": {"stringValue": "api-key"}}
+              ]
             }
           ]
         }

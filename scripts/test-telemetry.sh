@@ -5,10 +5,16 @@ test_compose=(docker compose -p cc-telemetry-test -f tests/compose.yml)
 tmp_dir=""
 query_start=""
 tokens_cache_dashboard_path="${TOKENS_CACHE_DASHBOARD_PATH:-grafana/provisioning/dashboards/agent-comparison/tokens-cache.json}"
+investigation_dashboard_path="${INVESTIGATION_DASHBOARD_PATH:-grafana/provisioning/dashboards/agent-comparison/investigation-editing.json}"
+autonomy_dashboard_path="${AUTONOMY_DASHBOARD_PATH:-grafana/provisioning/dashboards/agent-comparison/autonomy-reliability.json}"
+grafana_test_container="cc-telemetry-test-grafana"
+prometheus_test_container="cc-telemetry-test-prometheus"
 tokens_cache_query_start=""
 tokens_cache_query_end=""
 
 cleanup() {
+  docker rm -f "$grafana_test_container" >/dev/null 2>&1 || true
+  docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
   "${test_compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   if [[ -n "$tmp_dir" ]]; then
     rm -rf "$tmp_dir"
@@ -27,10 +33,40 @@ tmp_dir="$(mktemp -d)"
 render_fixture() {
   local source_file=$1
   local rendered_file=$2
-  local now
-  now="$(date +%s)000000000"
-  jq --arg now "$now" \
-    'walk(if type == "string" and . == "__TIME_UNIX_NANO__" then $now else . end)' \
+  local now_seconds
+  now_seconds="$(date +%s)"
+  jq \
+    --arg now "${now_seconds}000000000" \
+    --arg minus_30s "$((now_seconds - 30))000000000" \
+    --arg minus_20s "$((now_seconds - 20))000000000" \
+    --arg minus_15s "$((now_seconds - 15))000000000" \
+    --arg minus_12s "$((now_seconds - 12))000000000" \
+    --arg minus_10s "$((now_seconds - 10))000000000" \
+    --arg minus_9s "$((now_seconds - 9))000000000" \
+    --arg minus_8s "$((now_seconds - 8))000000000" \
+    --arg minus_7s "$((now_seconds - 7))000000000" \
+    --arg minus_6s "$((now_seconds - 6))000000000" \
+    --arg minus_5s "$((now_seconds - 5))000000000" \
+    --arg minus_4s "$((now_seconds - 4))000000000" '
+      walk(
+        if type != "string" then .
+        elif . == "__TIME_UNIX_NANO__" then $now
+        elif . == "__TIME_MINUS_30S__" then $minus_30s
+        elif . == "__TIME_MINUS_20S__" then $minus_20s
+        elif . == "__TIME_MINUS_15S__" then $minus_15s
+        elif . == "__TIME_MINUS_12S__" then $minus_12s
+        elif . == "__TIME_MINUS_10S__" then $minus_10s
+        elif . == "__TIME_MINUS_9S__" then $minus_9s
+        elif . == "__TIME_MINUS_8S__" then $minus_8s
+        elif . == "__TIME_MINUS_7S__" then $minus_7s
+        elif . == "__TIME_MINUS_6S__" then $minus_6s
+        elif . == "__TIME_MINUS_5S__" then $minus_5s
+        elif . == "__TIME_MINUS_4S__" then $minus_4s
+        else .
+        end
+      )
+      | .resourceLogs[]?.scopeLogs[]?.logRecords |= sort_by(.timeUnixNano | tonumber)
+    ' \
     "$source_file" >"$rendered_file"
 }
 
@@ -128,7 +164,7 @@ add_metric_boundary_attributes() {
         attr("opaque.unc"; "\\\\metric-server\\share\\RESOURCE_UNC_PATH_SHOULD_NOT_SURVIVE")
       ] end
     )
-    | .resourceMetrics[].scopeMetrics[].metrics[].sum.dataPoints[].attributes += (
+    | (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[].attributes) += (
       if $agent == "claude_code" then [
         attr("session_id"; "claude-native-session-compat"),
         attr("auth.session.id"; "CLAUDE_DATAPOINT_NESTED_DOT_SESSION_SHOULD_NOT_SURVIVE"),
@@ -888,7 +924,7 @@ wait_for_ingestion() {
       http://127.0.0.1:13100/loki/api/v1/query_range \
       | jq -e '.status == "success" and (.data.result | length > 0)' >/dev/null \
       && curl -fsS http://127.0.0.1:18889/metrics \
-      | grep -q 'agent_telemetry_events_total'; then
+      | grep 'agent_telemetry_events_total' >/dev/null; then
       return 0
     fi
     sleep 1
@@ -906,6 +942,7 @@ assert_normalized_logs() {
     "event_id", "source_event", "normalization_status", "session_id", "turn_id", "success",
     "event_timestamp", "model", "workspace", "workspace_basis", "originator",
     "session_source", "duration_ms", "app_version", "approval_policy", "sandbox_policy",
+    "approval_decision", "attempt",
     "usage_scope", "input_tokens", "cached_input_tokens", "cache_write_input_tokens",
     "output_tokens", "reasoning_output_tokens", "reported_total_tokens",
     "logical_input_tokens", "uncached_input_tokens", "derived_total_tokens",
@@ -930,6 +967,104 @@ assert_normalized_logs() {
   ' \
     "$result_file" >/dev/null; then
     echo 'NG: schema_version=1 以外のstreamが存在するか、正規化済みstreamがありません' >&2
+    return 1
+  fi
+
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | {stream: $result.stream, line: .}
+    ] as $events
+    | any($events[];
+        .line.source_event == "claude_code.session_start"
+        and .line.session_id == "claude-behavior-session"
+        and .stream.event_kind == "session_start"
+      )
+      and any($events[];
+        .line.source_event == "codex.conversation_starts"
+        and .line.session_id == "codex-behavior-session"
+        and .line.app_version == "0.99.0"
+        and .line.approval_policy == "on-request"
+        and .line.sandbox_policy == "workspace-write"
+        and .stream.event_kind == "session_start"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.tool_decision"
+        and .line.session_id == "claude-behavior-session"
+        and .line.approval_decision == "accept"
+        and .line.approval_policy == "on-request"
+        and .line.sandbox_policy == "workspace-write"
+        and .line.app_version == "1.2.3"
+        and .stream.event_kind == "approval"
+      )
+      and any($events[];
+        .line.source_event == "codex.tool_decision"
+        and .line.session_id == "codex-behavior-session"
+        and .line.approval_decision == "approved_with_amendment"
+        and .stream.event_kind == "approval"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.api_error"
+        and .line.session_id == "claude-behavior-session"
+        and .line.attempt == 3
+        and .line.success == false
+        and .stream.event_kind == "error"
+        and .stream.success == "false"
+      )
+      and any($events[];
+        .line.source_event == "codex.api_request"
+        and .line.session_id == "codex-behavior-session"
+        and .line.attempt == 2
+        and .line.success == false
+        and .stream.event_kind == "error"
+      )
+      and any($events[];
+        .line.source_event == "tool_result:Write"
+        and .line.session_id == "claude-behavior-session"
+        and (.line | has("approval_decision") | not)
+        and (.line | has("attempt") | not)
+      )
+      and any($events[];
+        .line.source_event == "codex.tool_result:apply_patch"
+        and .line.session_id == "codex-behavior-session"
+        and (.line | has("approval_decision") | not)
+        and (.line | has("attempt") | not)
+      )
+      and any($events[];
+        .line.source_event == "claude_code.skill_activated"
+        and .stream.event_kind == "tool_activity"
+        and .stream.tool_category == "skill"
+        and .line.operation == "execute"
+      )
+      and any($events[];
+        .line.source_event == "claude_code.subagent_completed"
+        and .stream.event_kind == "tool_activity"
+        and .stream.tool_category == "subagent"
+        and .line.operation == "execute"
+      )
+      and all(["claude-behavior-invalid", "codex-behavior-invalid"][];
+        . as $session
+        | any($events[];
+            .line.session_id == $session
+            and .line.normalization_status == "partial"
+            and (.line | has("approval_decision") | not)
+            and (.line | has("attempt") | not)
+            and (.line | has("approval_policy") | not)
+            and (.line | has("sandbox_policy") | not)
+            and (.line | has("app_version") | not)
+          )
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: behavior safe fieldのclosed set、event分類、またはfail-closed境界が一致しません' >&2
+    jq -c '[
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id // "") | test("^(claude|codex)-behavior"))
+      | {stream: $result.stream, line: .}
+    ]' "$result_file" >&2
     return 1
   fi
 
@@ -1198,6 +1333,20 @@ assert_normalized_logs() {
     EXTERNAL_PATH_SHOULD_NOT_SURVIVE ROOT_UNKNOWN_PATH_SHOULD_NOT_SURVIVE \
     PARENT_PATH_SHOULD_NOT_SURVIVE TILDE_PATH_SHOULD_NOT_SURVIVE \
     ABSOLUTE_TRAVERSAL_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_RAW_START_SHOULD_NOT_SURVIVE BEHAVIOR_RAW_READ_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_RAW_REREAD_SHOULD_NOT_SURVIVE BEHAVIOR_RAW_SEARCH_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_RAW_WRITE_SHOULD_NOT_SURVIVE BEHAVIOR_APPROVAL_ARGS_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_SECRET_SHOULD_NOT_SURVIVE BEHAVIOR_ARGS_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_ERROR_MESSAGE_SHOULD_NOT_SURVIVE BEHAVIOR_ERROR_ATTR_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_REQUEST_ID_SHOULD_NOT_SURVIVE BEHAVIOR_COMPACTION_DETAILS_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_SKILL_NAME_SHOULD_NOT_SURVIVE BEHAVIOR_SKILL_IDENTIFIER_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_SUBAGENT_DETAILS_SHOULD_NOT_SURVIVE BEHAVIOR_AGENT_ID_SHOULD_NOT_SURVIVE \
+    BEHAVIOR_INVALID_VALUES_SHOULD_NOT_SURVIVE CODEX_BEHAVIOR_START_SHOULD_NOT_SURVIVE \
+    CODEX_BEHAVIOR_READ_SHOULD_NOT_SURVIVE CODEX_BEHAVIOR_WRITE_SHOULD_NOT_SURVIVE \
+    CODEX_BEHAVIOR_APPROVAL_ARGS_SHOULD_NOT_SURVIVE CODEX_BEHAVIOR_ARGS_SHOULD_NOT_SURVIVE \
+    CODEX_BEHAVIOR_ERROR_SHOULD_NOT_SURVIVE CODEX_BEHAVIOR_ERROR_ATTR_SHOULD_NOT_SURVIVE \
+    CODEX_BEHAVIOR_REQUEST_ID_SHOULD_NOT_SURVIVE CODEX_BEHAVIOR_INVALID_VALUES_SHOULD_NOT_SURVIVE \
+    CODEX_BEHAVIOR_NO_START_WRITE_SHOULD_NOT_SURVIVE \
     A9b8C7d6E5f4G3h2I1j0K9l8M7n6O5p4 \
     fixture-user@example.invalid /Users/fixture-user/ /Users/a/x '~/private' 'user_id=alice' \
     'account_id=alice' 'user_account_id=alice' 'user_account_uuid=alice' \
@@ -1891,7 +2040,7 @@ assert_overview_query_contract() {
     return 1
   fi
 
-  run_overview_query "失敗率" ".*" "cli" ".*" ".*" ".*" ".*" "$failure_cli_file"
+  run_overview_query "失敗率" ".*" "cli" "comparison-bench" ".*" ".*" ".*" "$failure_cli_file"
   if ! jq -e '
     any(.data.result[]; .metric.agent == "claude_code" and (.["value"][1] | tonumber) > 0)
     and any(.data.result[]; .metric.agent == "codex" and (.["value"][1] | tonumber) == 0)
@@ -1901,7 +2050,7 @@ assert_overview_query_contract() {
     return 1
   fi
 
-  run_overview_query "失敗率" "codex" "desktop" ".*" ".*" ".*" ".*" "$failure_desktop_file"
+  run_overview_query "失敗率" "codex" "desktop" "comparison-bench" ".*" ".*" ".*" "$failure_desktop_file"
   if ! jq -e '
     any(.data.result[]; .metric.agent == "codex" and (.["value"][1] | tonumber) > 0)
   ' "$failure_desktop_file" >/dev/null; then
@@ -1910,14 +2059,14 @@ assert_overview_query_contract() {
     return 1
   fi
 
-  run_overview_query "失敗率" "codex" "ide" ".*" ".*" ".*" ".*" "$failure_ide_file"
+  run_overview_query "失敗率" "codex" "ide" "comparison-bench" ".*" ".*" ".*" "$failure_ide_file"
   if ! jq -e '.data.result | length == 0' "$failure_ide_file" >/dev/null; then
     echo 'NG: success telemetry欠損agent/clientがN/Aになりません' >&2
     cat "$failure_ide_file" >&2
     return 1
   fi
 
-  run_overview_query "セッション別 平均response時間分布" ".*" ".*" ".*" ".*" ".*" ".*" "$duration_file"
+  run_overview_query "セッション別 平均response時間分布" ".*" ".*" "comparison-bench" ".*" ".*" ".*" "$duration_file"
   if ! jq -e '
     any(.data.result[]; .metric.agent == "claude_code")
     and any(.data.result[]; .metric.agent == "codex")
@@ -1926,6 +2075,459 @@ assert_overview_query_contract() {
     cat "$duration_file" >&2
     return 1
   fi
+}
+
+behavior_loki_expression() {
+  local dashboard_path=$1
+  local title=$2
+  local ref_id=$3
+  local query
+
+  query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
+    [
+      .panels[]
+      | select(.title == $title)
+      | .targets[]
+      | select(.refId == $ref_id)
+      | .expr
+    ]
+    | if length == 1 then .[0] else error("target式が一意ではありません") end
+  ' "$dashboard_path")" || {
+    echo "NG: behavior target式を取得できません: $title/$ref_id" >&2
+    return 1
+  }
+
+  query="${query//\$__range/5m}"
+  query="${query//\$__interval/1m}"
+  query="${query//\$agent/.*}"
+  query="${query//\$client/.*}"
+  query="${query//\$workspace/behavior-bench}"
+  query="${query//\$model/.*}"
+  query="${query//\$originator/.*}"
+  query="${query//\$session_source/.*}"
+  query="${query//\$approval_policy/.*}"
+  query="${query//\$sandbox_policy/.*}"
+  printf '%s' "$query"
+}
+
+run_behavior_loki_query() {
+  local dashboard_path=$1
+  local title=$2
+  local ref_id=$3
+  local result_file=$4
+  local query
+
+  query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id")"
+  if ! curl -sS -G --data-urlencode "query=$query" \
+    http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
+    echo "NG: behavior queryをLokiへ送信できません: $title/$ref_id" >&2
+    return 1
+  fi
+  if ! jq -e '.status == "success"' "$result_file" >/dev/null; then
+    echo "NG: behavior queryをLoki 3.3.2が実行できません: $title/$ref_id" >&2
+    cat "$result_file" >&2
+    printf '\nquery=%s\n' "$query" >&2
+    return 1
+  fi
+}
+
+assert_behavior_agent_value() {
+  local assertion_name=$1
+  local dashboard_path=$2
+  local title=$3
+  local ref_id=$4
+  local agent=$5
+  local expected=$6
+  local result_file="$tmp_dir/behavior-${assertion_name}.json"
+
+  run_behavior_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file"
+  if ! jq -e --arg agent "$agent" --argjson expected "$expected" '
+    [
+      .data.result[]
+      | select(.metric.agent == $agent)
+      | .value[1]
+      | tonumber
+    ] as $values
+    | ($values | length == 1)
+      and ($values[0] >= ($expected - 0.000001))
+      and ($values[0] <= ($expected + 0.000001))
+  ' "$result_file" >/dev/null; then
+    echo "NG: $assertion_name: $agent expected $expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_behavior_loki_query_parser() {
+  local query_file="$tmp_dir/behavior-loki-queries.tsv"
+  local result_file="$tmp_dir/behavior-loki-parser.json"
+  local dashboard_path
+  local title
+  local ref_id
+
+  jq -r '
+    .panels[]
+    | select(.datasource.uid == "loki")
+    | .title as $title
+    | .targets[]?
+    | [$title, .refId]
+    | @tsv
+  ' "$investigation_dashboard_path" >"$query_file"
+  jq -r '
+    .panels[]
+    | select(.datasource.uid == "loki")
+    | .title as $title
+    | .targets[]?
+    | [$title, .refId]
+    | @tsv
+  ' "$autonomy_dashboard_path" >>"$query_file"
+
+  while IFS=$'\t' read -r title ref_id; do
+    if jq -e --arg title "$title" 'any(.panels[]; .title == $title)' \
+      "$investigation_dashboard_path" >/dev/null; then
+      dashboard_path="$investigation_dashboard_path"
+    else
+      dashboard_path="$autonomy_dashboard_path"
+    fi
+    run_behavior_loki_query "$dashboard_path" "$title" "$ref_id" "$result_file"
+  done <"$query_file"
+
+  echo 'behavior Loki query parser: OK'
+}
+
+assert_behavior_dashboard_runtime() {
+  local first_edit_file="$tmp_dir/behavior-first-edit.json"
+
+  assert_behavior_agent_value reference-claude "$investigation_dashboard_path" "Reference Events" A claude_code 3
+  assert_behavior_agent_value reference-codex "$investigation_dashboard_path" "Reference Events" A codex 1
+  assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A claude_code 2
+  assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A codex 1
+  assert_behavior_agent_value coverage-claude "$investigation_dashboard_path" "Reference Coverage Ratio" A claude_code 100
+  assert_behavior_agent_value coverage-codex "$investigation_dashboard_path" "Reference Coverage Ratio" A codex 100
+  assert_behavior_agent_value reread-claude "$investigation_dashboard_path" "Reread Count / Ratio" A claude_code 1
+  assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
+  assert_behavior_agent_value write-codex "$investigation_dashboard_path" "Write Events" A codex 2
+
+  run_behavior_loki_query "$investigation_dashboard_path" "最初の編集までの時間" A "$first_edit_file"
+  if ! jq -e '
+    [.data.result[] | {agent: .metric.agent, session: .metric.session_id, value: (.value[1] | tonumber)}] as $values
+    | ($values | length == 2)
+      and any($values[]; .agent == "claude_code" and .session == "claude-behavior-session" and .value == 20)
+      and any($values[]; .agent == "codex" and .session == "codex-behavior-session" and .value == 20)
+      and all($values[]; .session != "codex-behavior-no-start")
+  ' "$first_edit_file" >/dev/null; then
+    echo 'NG: first editのstart/write差またはstart欠損N/Aが一致しません' >&2
+    jq -c '.data.result' "$first_edit_file" >&2
+    return 1
+  fi
+
+  assert_behavior_agent_value approval-request-claude "$autonomy_dashboard_path" "Approval要求・承認・拒否" A claude_code 1
+  assert_behavior_agent_value approval-request-codex "$autonomy_dashboard_path" "Approval要求・承認・拒否" A codex 1
+  assert_behavior_agent_value approval-approved-claude "$autonomy_dashboard_path" "Approval要求・承認・拒否" B claude_code 1
+  assert_behavior_agent_value approval-approved-codex "$autonomy_dashboard_path" "Approval要求・承認・拒否" B codex 1
+  assert_behavior_agent_value api-failure-claude "$autonomy_dashboard_path" "API失敗率" A claude_code 100
+  assert_behavior_agent_value api-failure-codex "$autonomy_dashboard_path" "API失敗率" A codex 100
+  assert_behavior_agent_value retry-claude "$autonomy_dashboard_path" "再試行" A claude_code 2
+  assert_behavior_agent_value retry-codex "$autonomy_dashboard_path" "再試行" B codex 1
+  assert_behavior_agent_value compaction-claude "$autonomy_dashboard_path" "Context Compaction" A claude_code 1
+  assert_behavior_agent_value skill-claude "$autonomy_dashboard_path" "Skill利用" A claude_code 1
+  assert_behavior_agent_value subagent-claude "$autonomy_dashboard_path" "Subagent利用" A claude_code 1
+
+  echo 'behavior dashboard runtime values: OK'
+}
+
+assert_behavior_promql_parser() {
+  local rules_file="$tmp_dir/behavior-promql-rules.yml"
+
+  jq -s '
+    [
+      .[]
+      | .panels[]
+      | select(.datasource.uid == "prometheus")
+      | .targets[]?.expr
+      | gsub("\\$__range"; "5m")
+      | gsub("\\$agent"; ".*")
+      | gsub("\\$client"; ".*")
+    ] as $expressions
+    | {
+        groups: [{
+          name: "behavior_dashboard_parser",
+          rules: ($expressions | to_entries | map({record: ("behavior_parser_" + (.key | tostring)), expr: .value}))
+        }]
+      }
+  ' "$investigation_dashboard_path" "$autonomy_dashboard_path" >"$rules_file"
+
+  docker run --rm --entrypoint=/bin/promtool \
+    -v "$tmp_dir:/test:ro" \
+    "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
+    check rules /test/behavior-promql-rules.yml >/dev/null
+  echo 'behavior PromQL parser: OK'
+}
+
+behavior_prometheus_expression() {
+  local title=$1
+  local ref_id=$2
+  local query
+
+  query="$(jq -er --arg title "$title" --arg ref_id "$ref_id" '
+    [
+      .panels[]
+      | select(.title == $title)
+      | .targets[]
+      | select(.refId == $ref_id)
+      | .expr
+    ]
+    | if length == 1 then .[0] else error("target式が一意ではありません") end
+  ' "$autonomy_dashboard_path")" || {
+    echo "NG: behavior Prometheus target式を取得できません: $title/$ref_id" >&2
+    return 1
+  }
+
+  query="${query//\$__range/5m}"
+  query="${query//\$agent/codex}"
+  query="${query//\$client/.*}"
+  printf '%s' "$query"
+}
+
+run_behavior_prometheus_query() {
+  local title=$1
+  local ref_id=$2
+  local result_file=$3
+  local query
+
+  query="$(behavior_prometheus_expression "$title" "$ref_id")"
+  if ! curl -fsS -G --data-urlencode "query=$query" \
+    http://127.0.0.1:13090/api/v1/query >"$result_file"; then
+    echo "NG: behavior Prometheus queryをAPIへ送信できません: $title/$ref_id" >&2
+    return 1
+  fi
+  if ! jq -e '.status == "success"' "$result_file" >/dev/null; then
+    echo "NG: behavior Prometheus queryをAPIが実行できません: $title/$ref_id" >&2
+    cat "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_behavior_prometheus_positive() {
+  local title=$1
+  local ref_id=$2
+  local result_file="$tmp_dir/behavior-prometheus-positive-${ref_id}.json"
+
+  run_behavior_prometheus_query "$title" "$ref_id" "$result_file"
+  if ! jq -e '
+    (.data.result | length == 1)
+    and (.data.result[0].metric.agent == "codex")
+    and ((.data.result[0].value[1] | tonumber) > 0)
+  ' "$result_file" >/dev/null; then
+    echo "NG: behavior native counterのincreaseが正になりません: $title/$ref_id" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_behavior_prometheus_approx() {
+  local title=$1
+  local ref_id=$2
+  local expected=$3
+  local result_file="$tmp_dir/behavior-prometheus-approx-${ref_id}.json"
+
+  run_behavior_prometheus_query "$title" "$ref_id" "$result_file"
+  if ! jq -e --argjson expected "$expected" '
+    (.data.result | length == 1)
+    and (.data.result[0].metric.agent == "codex")
+    and ((.data.result[0].value[1] | tonumber) >= ($expected - 0.000001))
+    and ((.data.result[0].value[1] | tonumber) <= ($expected + 0.000001))
+  ' "$result_file" >/dev/null; then
+    echo "NG: behavior native durationのseconds換算が一致しません: $title/$ref_id expected=$expected" >&2
+    jq -c '.data.result' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_behavior_prometheus_runtime() {
+  local config_file="$tmp_dir/behavior-prometheus.json"
+  local increment_fixture="$tmp_dir/codex-metrics-increment.json"
+  local ready_file="$tmp_dir/prometheus-ready.txt"
+  local probe_file="$tmp_dir/behavior-prometheus-probe.json"
+  local deadline
+  local now_seconds
+
+  assert_behavior_native_metric_names
+
+  jq -n '{
+    global: {scrape_interval: "1s", evaluation_interval: "1s"},
+    scrape_configs: [{
+      job_name: "otelcol-test",
+      static_configs: [{targets: ["otelcol-test:8889"]}]
+    }]
+  }' >"$config_file"
+
+  docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
+  docker run --rm -d \
+    --name "$prometheus_test_container" \
+    --network cc-telemetry-test_default \
+    --network-alias prometheus \
+    -p 127.0.0.1:13090:9090 \
+    -v "$config_file:/etc/prometheus/prometheus.yml:ro" \
+    "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
+    --config.file=/etc/prometheus/prometheus.yml \
+    --storage.tsdb.path=/prometheus >/dev/null
+
+  deadline=$((SECONDS + 60))
+  while (( SECONDS < deadline )); do
+    if curl -fsS http://127.0.0.1:13090/-/ready >"$ready_file" 2>/dev/null \
+      && curl -fsS -G --data-urlencode 'query=codex_task_compact_total{agent="codex",service_name="codex"}' \
+        2>/dev/null \
+        http://127.0.0.1:13090/api/v1/query >"$probe_file" \
+      && jq -e '.status == "success" and (.data.result | length == 1)' \
+        "$probe_file" >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  if ! jq -e '.status == "success" and (.data.result | length == 1)' \
+    "$probe_file" >/dev/null 2>&1; then
+    echo 'NG: 隔離PrometheusがCollectorのnative metricをscrapeできません' >&2
+    curl -fsS http://127.0.0.1:13090/api/v1/targets \
+      | jq -c '.data.activeTargets[]? | {health, lastError, scrapeUrl}' >&2 || true
+    docker exec "$prometheus_test_container" \
+      wget -q -O- http://otelcol-test:8889/metrics 2>/dev/null \
+      | grep '^codex_task_compact_total' >&2 || true
+    docker logs "$prometheus_test_container" >&2 || true
+    return 1
+  fi
+
+  now_seconds="$(date +%s)"
+  jq --arg now "${now_seconds}000000000" '
+    (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[]) |= (
+      .timeUnixNano = $now
+      | if .asInt != null then .asInt = ((.asInt | tonumber) * 2 | floor | tostring) else . end
+    )
+    | (.resourceMetrics[].scopeMetrics[].metrics[] | select(.histogram != null).histogram.dataPoints[]) |= (
+      .timeUnixNano = $now
+      | .count = ((.count | tonumber) * 2 | floor | tostring)
+      | .sum = (.sum * 2)
+      | .bucketCounts = [.bucketCounts[] | (tonumber * 2 | floor | tostring)]
+    )
+  ' "$tmp_dir/codex-metrics.json" >"$increment_fixture"
+  curl -fsS -H 'Content-Type: application/json' \
+    --data-binary @"$increment_fixture" \
+    http://127.0.0.1:14318/v1/metrics >/dev/null
+
+  deadline=$((SECONDS + 30))
+  while (( SECONDS < deadline )); do
+    if curl -fsS -G \
+      --data-urlencode 'query=codex_task_compact_total{agent="codex",service_name="codex"}' \
+      http://127.0.0.1:13090/api/v1/query >"$probe_file" 2>/dev/null \
+      && jq -e '
+        .status == "success"
+        and (.data.result | length == 1)
+        and ((.data.result[0].value[1] | tonumber) >= 2)
+      ' "$probe_file" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  if ! jq -e '
+    .status == "success"
+    and (.data.result | length == 1)
+    and ((.data.result[0].value[1] | tonumber) >= 2)
+  ' "$probe_file" >/dev/null 2>&1; then
+    echo 'NG: 隔離Prometheusが更新後のnative counterを観測できません' >&2
+    jq -c '.' "$probe_file" >&2 || true
+    return 1
+  fi
+
+  assert_behavior_prometheus_positive "Context Compaction — Codex native" A
+  assert_behavior_prometheus_positive "Native feature coverage" A
+  assert_behavior_prometheus_positive "Native feature coverage" B
+  assert_behavior_prometheus_positive "Native feature coverage" C
+  assert_behavior_prometheus_approx "TTFT / TTFM / Turn Duration" A 0.7
+  assert_behavior_prometheus_approx "TTFT / TTFM / Turn Duration" B 0.9
+  assert_behavior_prometheus_approx "TTFT / TTFM / Turn Duration" C 3
+
+  docker rm -f "$prometheus_test_container" >/dev/null
+  echo 'behavior Prometheus API runtime values: OK'
+}
+
+assert_behavior_grafana_provisioning() {
+  local deadline=$((SECONDS + 60))
+  local health_file="$tmp_dir/grafana-health.json"
+  local dashboard_file="$tmp_dir/grafana-dashboard.json"
+  local uid
+
+  docker rm -f "$grafana_test_container" >/dev/null 2>&1 || true
+  docker run --rm -d \
+    --name "$grafana_test_container" \
+    --network cc-telemetry-test_default \
+    -p 127.0.0.1:13000:3000 \
+    -e GF_SECURITY_ADMIN_USER=admin \
+    -e GF_SECURITY_ADMIN_PASSWORD=behavior-test \
+    -e GF_USERS_ALLOW_SIGN_UP=false \
+    -v "$PWD/grafana/provisioning:/etc/grafana/provisioning:ro" \
+    "${GRAFANA_TEST_IMAGE:-grafana/grafana:11.4.0}" >/dev/null
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS http://127.0.0.1:13000/api/health >"$health_file" \
+      && jq -e '.database == "ok"' "$health_file" >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  if ! jq -e '.database == "ok"' "$health_file" >/dev/null 2>&1; then
+    echo 'NG: 隔離Grafanaが60秒以内にreadyになりません' >&2
+    docker logs "$grafana_test_container" >&2 || true
+    return 1
+  fi
+
+  for uid in agent-comparison-investigation-editing agent-comparison-autonomy-reliability; do
+    if ! curl -fsS -u admin:behavior-test \
+      "http://127.0.0.1:13000/api/dashboards/uid/$uid" >"$dashboard_file" \
+      || ! jq -e --arg uid "$uid" '.dashboard.uid == $uid and .meta.provisioned == true' \
+        "$dashboard_file" >/dev/null; then
+      echo "NG: 隔離Grafana APIへprovision済みdashboardがありません: $uid" >&2
+      cat "$dashboard_file" >&2 || true
+      return 1
+    fi
+  done
+
+  docker rm -f "$grafana_test_container" >/dev/null
+  echo 'behavior Grafana provisioning API: OK'
+}
+
+assert_behavior_native_metric_names() {
+  local metrics_file="$tmp_dir/behavior-native-metrics.txt"
+  local metric_name
+  local required_names=(
+    codex_api_request_total
+    codex_tool_call_total
+    codex_approval_requested_total
+    codex_mcp_call_total
+    codex_task_compact_total
+    codex_skill_injected_total
+    codex_multi_agent_spawn_total
+    codex_api_request_duration_ms_milliseconds_sum
+    codex_api_request_duration_ms_milliseconds_count
+    codex_tool_call_duration_ms_milliseconds_sum
+    codex_tool_call_duration_ms_milliseconds_count
+    codex_mcp_call_duration_ms_milliseconds_sum
+    codex_mcp_call_duration_ms_milliseconds_count
+    codex_turn_e2e_duration_ms_milliseconds_sum
+    codex_turn_e2e_duration_ms_milliseconds_count
+    codex_turn_ttft_duration_ms_milliseconds_sum
+    codex_turn_ttft_duration_ms_milliseconds_count
+    codex_turn_ttfm_duration_ms_milliseconds_sum
+    codex_turn_ttfm_duration_ms_milliseconds_count
+  )
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  for metric_name in "${required_names[@]}"; do
+    if ! grep -q "^${metric_name}[{ ]" "$metrics_file"; then
+      echo "NG: pinned Collector 0.116.1のnative metric実名がありません: $metric_name" >&2
+      return 1
+    fi
+  done
+  echo 'behavior native metric names: OK'
 }
 
 assert_normalized_log_count() {
@@ -2477,7 +3079,7 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then
 fi
 
 run_tokens_cache_runtime_test
-query_start="$(date +%s)000000000"
+query_start="$(( $(date +%s) - 120 ))000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"
 add_privacy_boundary_cases "$tmp_dir/claude-logs-base.json" "$tmp_dir/claude-privacy-boundary.json"
@@ -2540,9 +3142,15 @@ wait_for_ingestion
 assert_normalized_logs
 assert_overview_query_contract
 assert_normalized_log_count
+assert_behavior_loki_query_parser
+assert_behavior_dashboard_runtime
+assert_behavior_promql_parser
+assert_behavior_prometheus_runtime
+assert_behavior_grafana_provisioning
 
 task5_failures=0
 assert_native_metric_contract || task5_failures=1
+assert_behavior_native_metric_names || task5_failures=1
 assert_claude_exact_session_boundary || task5_failures=1
 assert_codex_multi_datapoint_classification || task5_failures=1
 assert_native_count_spoof_boundary || task5_failures=1

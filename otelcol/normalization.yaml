@@ -112,6 +112,18 @@ processors:
           - set(cache["originator_input"], resource.attributes["originator"]) where cache["originator_input"] == nil and resource.attributes["originator"] != nil
           - set(cache["session_source_input"], attributes["session_source"]) where attributes["session_source"] != nil
           - set(cache["session_source_input"], resource.attributes["session_source"]) where cache["session_source_input"] == nil and resource.attributes["session_source"] != nil
+          - set(cache["app_version_input"], attributes["app.version"]) where attributes["app.version"] != nil
+          - set(cache["app_version_input"], attributes["app_version"]) where cache["app_version_input"] == nil and attributes["app_version"] != nil
+          - set(cache["app_version_input"], resource.attributes["app.version"]) where cache["app_version_input"] == nil and resource.attributes["app.version"] != nil
+          - set(cache["approval_policy_input"], attributes["approval_policy"]) where attributes["approval_policy"] != nil
+          - set(cache["approval_policy_input"], resource.attributes["approval_policy"]) where cache["approval_policy_input"] == nil and resource.attributes["approval_policy"] != nil
+          - set(cache["sandbox_policy_input"], attributes["sandbox_policy"]) where attributes["sandbox_policy"] != nil
+          - set(cache["sandbox_policy_input"], attributes["sandbox_mode"]) where cache["sandbox_policy_input"] == nil and attributes["sandbox_mode"] != nil
+          - set(cache["sandbox_policy_input"], resource.attributes["sandbox_policy"]) where cache["sandbox_policy_input"] == nil and resource.attributes["sandbox_policy"] != nil
+          - set(cache["sandbox_policy_input"], resource.attributes["sandbox_mode"]) where cache["sandbox_policy_input"] == nil and resource.attributes["sandbox_mode"] != nil
+          - set(cache["approval_decision_input"], attributes["approved"]) where attributes["approved"] != nil
+          - set(cache["approval_decision_input"], attributes["decision"]) where cache["approval_decision_input"] == nil and attributes["decision"] != nil
+          - set(cache["attempt_input"], attributes["attempt"]) where attributes["attempt"] != nil
           - delete_key(attributes, "event_kind")
           - delete_key(attributes, "tool_category")
           - delete_key(attributes, "success")
@@ -130,12 +142,22 @@ processors:
           - set(cache["safe"]["normalization_status"], "partial") where cache["originator_input"] != nil and cache["safe"]["originator"] == nil
           - set(cache["safe"]["session_source"], cache["session_source_input"]) where IsString(cache["session_source_input"]) and IsMatch(cache["session_source_input"], "^(codex_cli_rs|cli|exec|codex_desktop|desktop|app|vscode|jetbrains|ide)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["session_source_input"] != nil and cache["safe"]["session_source"] == nil
+          - set(cache["safe"]["app_version"], cache["app_version_input"]) where IsString(cache["app_version_input"]) and IsMatch(cache["app_version_input"], "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$") and not IsMatch(cache["app_version_input"], "(?i)(api[-_]?key|token|secret|password)")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["app_version_input"] != nil and cache["safe"]["app_version"] == nil
+          - set(cache["safe"]["approval_policy"], cache["approval_policy_input"]) where IsString(cache["approval_policy_input"]) and IsMatch(cache["approval_policy_input"], "^(untrusted|on-request|never|granular|on-failure|default|acceptEdits|bypassPermissions|plan|dontAsk|ask)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["approval_policy_input"] != nil and cache["safe"]["approval_policy"] == nil
+          - set(cache["safe"]["sandbox_policy"], cache["sandbox_policy_input"]) where IsString(cache["sandbox_policy_input"]) and IsMatch(cache["sandbox_policy_input"], "^(read-only|workspace-write|danger-full-access)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["sandbox_policy_input"] != nil and cache["safe"]["sandbox_policy"] == nil
           - set(cache["safe"]["source_event"], attributes["event.name"]) where IsString(attributes["event.name"])
           - set(cache["safe"]["source_event"], attributes["event_name"]) where cache["safe"]["source_event"] == nil and IsString(attributes["event_name"])
           - set(cache["safe"]["source_event"], "unknown") where cache["safe"]["source_event"] == nil
           - set(cache["safe"]["normalization_status"], "partial") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
           - set(cache["safe"]["source_event"], "unknown") where not IsMatch(cache["safe"]["source_event"], "^[A-Za-z0-9._:-]+$")
           - set(cache["safe"]["source_event"], Substring(cache["safe"]["source_event"], 0, 128)) where Len(cache["safe"]["source_event"]) > 128
+          - set(cache["safe"]["approval_decision"], cache["approval_decision_input"]) where IsString(cache["approval_decision_input"]) and IsMatch(cache["approval_decision_input"], "^(approved|approved_with_amendment|approved_for_session|denied|abort|accept|reject)$") and IsMatch(cache["safe"]["source_event"], "^(claude_code[.:]tool_decision|codex[.:]tool_decision)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["approval_decision_input"] != nil and cache["safe"]["approval_decision"] == nil
+          - set(cache["safe"]["attempt"], cache["attempt_input"]) where IsInt(cache["attempt_input"]) and cache["attempt_input"] >= 1 and cache["attempt_input"] <= 100 and IsMatch(cache["safe"]["source_event"], "^(api_request|claude_code[.:](api_request|api_error|api_retries_exhausted)|codex[.:]api_request)$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["attempt_input"] != nil and cache["safe"]["attempt"] == nil
           - set(cache["safe"]["session_id"], attributes["session.id"]) where IsString(attributes["session.id"])
           - set(cache["safe"]["session_id"], attributes["session_id"]) where cache["safe"]["session_id"] == nil and IsString(attributes["session_id"])
           - set(cache["safe"]["session_id"], Substring(cache["safe"]["session_id"], 0, 256)) where cache["safe"]["session_id"] != nil and Len(cache["safe"]["session_id"]) > 256
@@ -160,6 +182,11 @@ processors:
           - set(cache["client"], "cli") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_cli_rs|cli|exec)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_cli_rs|cli|exec)$")))
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_desktop|desktop|app)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_desktop|desktop|app)$")))
           - set(cache["client"], "ide") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(vscode|jetbrains|ide)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(vscode|jetbrains|ide)$")))
+
+          - set(cache["safe"]["success"], false) where cache["safe"]["success"] == nil and cache["safe"]["source_event"] == "claude_code.api_error"
+          - set(cache["event_kind"], "session_start") where IsMatch(cache["safe"]["source_event"], "^(claude_code[.:]session_start|codex[.:]conversation_starts)$")
+          - set(cache["event_kind"], "approval") where IsMatch(cache["safe"]["source_event"], "^(claude_code[.:]tool_decision|codex[.:]tool_decision)$")
+          - set(cache["event_kind"], "error") where cache["safe"]["source_event"] == "claude_code.api_error" or cache["safe"]["source_event"] == "claude_code.api_retries_exhausted" or (cache["safe"]["source_event"] == "codex.api_request" and cache["safe"]["success"] == false)
 
           - set(cache["usage_scope"], "model_response") where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(api_request|claude([_-]code)?[.:]api_request)$")
           - set(cache["usage_scope"], "model_response") where cache["agent"] == "codex" and IsMatch(cache["safe"]["source_event"], "^codex([.:]sse_event)?[:.]response[._]completed$")
@@ -239,6 +266,8 @@ processors:
           - set(cache["tool_is_web"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["tool_native_input"], "^(web__run|web_search)$")
           - set(cache["tool_is_skill"], true) where cache["agent"] == "codex" and (cache["tool_native_input"] == "skill" or cache["tool_native_input"] == "Skill")
           - set(cache["tool_is_subagent"], true) where cache["agent"] == "codex" and (cache["tool_native_input"] == "spawn_agent" or cache["tool_native_input"] == "subagent" or cache["tool_native_input"] == "Agent")
+          - set(cache["tool_is_skill"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.skill_activated"
+          - set(cache["tool_is_subagent"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.subagent_completed"
 
           - set(cache["event_kind"], "tool_activity") where cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true or cache["tool_is_shell"] == true or cache["tool_is_patch"] == true or cache["tool_is_mcp"] == true or cache["tool_is_web"] == true or cache["tool_is_skill"] == true or cache["tool_is_subagent"] == true
 

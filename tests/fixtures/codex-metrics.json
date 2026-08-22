@@ -25,6 +25,247 @@
                   }
                 ]
               }
+            },
+            {
+              "name": "codex.api_request",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "2",
+                    "attributes": [
+                      {"key": "status", "value": {"stringValue": "200"}},
+                      {"key": "success", "value": {"boolValue": true}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.api_request.duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "2",
+                    "sum": 2400,
+                    "bucketCounts": ["0", "1", "1"],
+                    "explicitBounds": [1000, 2000],
+                    "attributes": [
+                      {"key": "status", "value": {"stringValue": "200"}},
+                      {"key": "success", "value": {"boolValue": true}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.tool.call",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "3",
+                    "attributes": [
+                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
+                      {"key": "success", "value": {"boolValue": true}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.tool.call.duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "2",
+                    "sum": 800,
+                    "bucketCounts": ["1", "1"],
+                    "explicitBounds": [500],
+                    "attributes": [
+                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
+                      {"key": "success", "value": {"boolValue": true}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.approval.requested",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
+                      {"key": "approved", "value": {"stringValue": "approved"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.mcp.call",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {"key": "status", "value": {"stringValue": "ok"}},
+                      {"key": "tool", "value": {"stringValue": "example"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.mcp.call.duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 250,
+                    "bucketCounts": ["1", "0"],
+                    "explicitBounds": [500],
+                    "attributes": [
+                      {"key": "status", "value": {"stringValue": "ok"}},
+                      {"key": "tool", "value": {"stringValue": "example"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.turn.e2e_duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "2",
+                    "sum": 6000,
+                    "bucketCounts": ["0", "2"],
+                    "explicitBounds": [5000],
+                    "attributes": []
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.turn.ttft.duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "2",
+                    "sum": 1400,
+                    "bucketCounts": ["1", "1"],
+                    "explicitBounds": [1000],
+                    "attributes": []
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.turn.ttfm.duration_ms",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 2,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "2",
+                    "sum": 1800,
+                    "bucketCounts": ["1", "1"],
+                    "explicitBounds": [1000],
+                    "attributes": []
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.task.compact",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {"key": "type", "value": {"stringValue": "local"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.skill.injected",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {"key": "status", "value": {"stringValue": "success"}},
+                      {"key": "skill", "value": {"stringValue": "fixture-skill"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.multi_agent.spawn",
+              "sum": {
+                "aggregationTemporality": 2,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_UNIX_NANO__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {"key": "role", "value": {"stringValue": "worker"}}
+                    ]
+                  }
+                ]
+              }
             }
           ]
         }
