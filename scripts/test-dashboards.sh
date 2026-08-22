@@ -968,6 +968,7 @@ assert_contract(
 
 session_variables = Array(session_comparison.dig("templating", "list")).to_h { |variable| [variable["name"], variable] }
 task9_fix_1_failures = []
+task9_fix_2_failures = []
 {
   "claude_session_id" => "claude_code",
   "codex_session_id" => "codex"
@@ -999,6 +1000,9 @@ end
   )
   unless fallback_text.include?("候補") && fallback_text.include?("空") && fallback_text.include?("優先")
     task9_fix_1_failures << "#{name}に候補優先/fallback発動条件の説明がありません"
+  end
+  unless fallback_text.include?("両方") && fallback_text.include?("N/A")
+    task9_fix_2_failures << "#{name}に候補/fallback両方空=N/Aの説明がありません"
   end
 end
 
@@ -1061,6 +1065,9 @@ session_data_panels.each do |panel|
        !expression.include?(%(session_candidate_gate!~"\${#{session_name}:regex}")) ||
        !expression.match?(/\)\s+or\s+\(/)
       task9_fix_1_failures << "#{ref_id} targetが候補優先の単一effective session選択ではありません: #{panel['title']}"
+    end
+    unless expression.include?(%(session_candidate_gate!~"\${#{fallback_name}:regex}"))
+      task9_fix_2_failures << "#{ref_id} targetがfallback非空時だけ有効ではありません: #{panel['title']}"
     end
     if expression.match?(/\$\{(?:#{Regexp.escape(session_name)}|#{Regexp.escape(fallback_name)}):(?!regex\})/)
       task9_fix_1_failures << "#{ref_id} targetがsession IDをregex escapeせず挿入しています: #{panel['title']}"
@@ -1271,6 +1278,25 @@ end
     task9_fix_1_failures << "#{title}のraw agent legendへdual-lane色が適用されません"
   end
 end
+
+agent_legend_panels = health_data_panels.select do |panel|
+  Array(panel["targets"]).any? { |target| target["legendFormat"].to_s.include?("{{agent}}") }
+end
+expected_agent_legend_titles = [
+  "Last seen by agent / client",
+  "Partial normalization",
+  "Unknown event / client",
+  "Token derivation errors"
+].freeze
+unless agent_legend_panels.map { |panel| panel["title"] }.sort == expected_agent_legend_titles.sort
+  task9_fix_2_failures << "Healthのagent展開panel列挙が不正です: #{agent_legend_panels.map { |panel| panel['title'] }.join(', ')}"
+end
+agent_legend_panels.each do |panel|
+  unless has_fixed_color?(panel, ".*claude_code.*", claude_color) &&
+         has_fixed_color?(panel, ".*codex.*", codex_color)
+    task9_fix_2_failures << "Healthのraw agent legendへdual-lane色が適用されません: #{panel['title']}"
+  end
+end
 dropped_query = panel_expressions(health_panels_by_title.fetch("Dropped records")).join("\n")
 %w[
   filter/drop_sensitive_events
@@ -1341,6 +1367,10 @@ end
 
 unless task9_fix_1_failures.empty?
   task9_fix_1_failures.each { |failure| warn "NG: #{failure}" }
+  exit 1
+end
+unless task9_fix_2_failures.empty?
+  task9_fix_2_failures.each { |failure| warn "NG: #{failure}" }
   exit 1
 end
 

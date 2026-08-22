@@ -2394,6 +2394,9 @@ assert_session_comparison_runtime_values() {
     fallback-opaque-claude-logical-input "$session_comparison_dashboard_path" "Logical input tokens" A 55 \
     '' 'task9-claude-manual[.][[]x[]][+][(]42[)]' task9-codex-selected '' task9-bench
   assert_session_health_loki_value \
+    fallback-codex-logical-input "$session_comparison_dashboard_path" "Logical input tokens" B 800 \
+    task9-claude-selected '' '' task9-codex-outside task9-bench
+  assert_session_health_loki_value \
     health-partial "$telemetry_health_dashboard_path" "Partial normalization" A 2
   assert_session_health_loki_agent_value \
     health-token-missing-derived "Token derivation errors" A codex 1
@@ -2418,8 +2421,36 @@ assert_session_comparison_runtime_values() {
   assert_session_health_loki_value \
     candidate-precedence-claude-logical-input "$session_comparison_dashboard_path" "Logical input tokens" A 100 \
     task9-claude-selected 'task9-claude-manual[.][[]x[]][+][(]42[)]' task9-codex-selected '' task9-bench
+  assert_session_health_loki_value \
+    candidate-precedence-codex-logical-input "$session_comparison_dashboard_path" "Logical input tokens" B 200 \
+    task9-claude-selected '' task9-codex-selected task9-codex-outside task9-bench
 
   echo 'session/health Loki runtime values: OK'
+}
+
+assert_session_comparison_both_empty_na() {
+  local claude_result_file="$tmp_dir/session-both-empty-claude.json"
+  local codex_result_file="$tmp_dir/session-both-empty-codex.json"
+  local claude_value
+  local codex_value
+
+  run_session_health_loki_query \
+    "$session_comparison_dashboard_path" "Logical input tokens" A "$claude_result_file" \
+    '' '' '' '' task9-bench
+  run_session_health_loki_query \
+    "$session_comparison_dashboard_path" "Logical input tokens" B "$codex_result_file" \
+    '' '' '' '' task9-bench
+
+  if jq -e '.data.result | length == 0' "$claude_result_file" >/dev/null \
+    && jq -e '.data.result | length == 0' "$codex_result_file" >/dev/null; then
+    echo 'session comparison both-empty N/A: OK'
+    return 0
+  fi
+
+  claude_value="$(jq -r 'if (.data.result | length) == 0 then "N/A" else ([.data.result[].value[1] | tonumber] | add | tostring) end' "$claude_result_file")"
+  codex_value="$(jq -r 'if (.data.result | length) == 0 then "N/A" else ([.data.result[].value[1] | tonumber] | add | tostring) end' "$codex_result_file")"
+  echo "NG: candidate/fallback両方空がN/Aではありません: Claude Code=$claude_value Codex=$codex_value" >&2
+  return 1
 }
 
 assert_session_selection_query_stats() {
@@ -2632,11 +2663,12 @@ run_session_health_runtime_test() {
     http://127.0.0.1:14318/v1/logs >/dev/null
 
   wait_for_session_health_runtime_ingestion
+  assert_session_health_loki_parser
+  assert_session_comparison_both_empty_na
   start_session_health_prometheus
   wait_for_session_health_component_targets
   wait_for_session_health_counter_samples
   assert_session_health_prometheus_runtime
-  assert_session_health_loki_parser
   assert_session_health_legacy_loki_parser
   assert_session_comparison_runtime_values
   assert_session_selection_query_stats

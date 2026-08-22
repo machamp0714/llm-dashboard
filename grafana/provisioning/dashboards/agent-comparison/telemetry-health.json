@@ -255,7 +255,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Claude Code"
+              "options": ".*claude_code.*"
             },
             "properties": [
               {
@@ -270,7 +270,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Codex"
+              "options": ".*codex.*"
             },
             "properties": [
               {
@@ -679,7 +679,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Claude Code"
+              "options": ".*claude_code.*"
             },
             "properties": [
               {
@@ -694,7 +694,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^Codex"
+              "options": ".*codex.*"
             },
             "properties": [
               {
