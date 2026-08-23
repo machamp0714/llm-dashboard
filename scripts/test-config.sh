@@ -173,6 +173,15 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-key-account-id) fixture='{"account.id":"redacted"}' ;;
     privacy-key-org-id) fixture='{"org-id":"redacted"}' ;;
     privacy-key-tenant-id) fixture='{"auth.tenant_id":"redacted"}' ;;
+    privacy-key-user-bare) fixture='{"user":"redacted"}' ;;
+    privacy-key-account-bare) fixture='{"account":"redacted"}' ;;
+    privacy-key-organization-bare) fixture='{"organization":"redacted"}' ;;
+    privacy-key-tenant-bare) fixture='{"tenant":"redacted"}' ;;
+    privacy-key-username) fixture='{"username":"redacted"}' ;;
+    privacy-key-user-account-uuid) fixture='{"user_account_uuid":"redacted"}' ;;
+    privacy-key-organization-uuid) fixture='{"organization_uuid":"redacted"}' ;;
+    privacy-key-patch-content) fixture='{"patch_content":"redacted"}' ;;
+    privacy-key-raw-patch-content) fixture='{"raw_patch_content":"redacted"}' ;;
     privacy-key-secret) fixture='{"auth.client-secret":"redacted"}' ;;
     privacy-key-token) fixture='{"auth.access-token":"redacted"}' ;;
     privacy-key-credential) fixture='{"auth.credential":"redacted"}' ;;
@@ -290,6 +299,9 @@ privacy_failure_scenarios=(
   privacy-key-tool-parameters privacy-key-tool-command privacy-key-tool-patch
   privacy-key-request privacy-key-response privacy-key-error-detail privacy-key-error-message
   privacy-key-user-id privacy-key-account-id privacy-key-org-id privacy-key-tenant-id
+  privacy-key-user-bare privacy-key-account-bare privacy-key-organization-bare privacy-key-tenant-bare
+  privacy-key-username privacy-key-user-account-uuid privacy-key-organization-uuid
+  privacy-key-patch-content privacy-key-raw-patch-content
   privacy-key-secret privacy-key-token privacy-key-credential privacy-key-password
   privacy-key-bearer privacy-key-access-key
   privacy-value-unix-path privacy-value-windows-path privacy-value-sk privacy-value-api-key
