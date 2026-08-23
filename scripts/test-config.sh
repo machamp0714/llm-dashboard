@@ -10,7 +10,31 @@ trap 'rm -f "$dashboard_uids" "$compose_config" "$test_compose_config"; rm -rf "
 task10_failures=0
 task10_fake_bin="$task10_tmp_dir/bin"
 task10_fake_log="$task10_tmp_dir/calls.log"
+task10_real_codex_path="$(type -P codex || true)"
+task10_codex_doctor_json="$task10_tmp_dir/codex-doctor.json"
 mkdir -p "$task10_fake_bin"
+
+if [[ -n "$task10_real_codex_path" ]]; then
+  if [[ "$task10_real_codex_path" == "$task10_fake_bin/"* ]]; then
+    echo 'NG: strict OTel config検証がfake Codex CLIを参照しています' >&2
+    task10_failures=1
+  elif ! "$task10_real_codex_path" --strict-config \
+    -c 'otel.log_user_prompt=false' \
+    -c 'otel.exporter={otlp-grpc={endpoint="http://localhost:4317"}}' \
+    -c 'otel.metrics_exporter={otlp-grpc={endpoint="http://localhost:4317"}}' \
+    doctor --json >"$task10_codex_doctor_json"; then
+    echo 'NG: 実Codex CLIがstrict OTel configを受理しません' >&2
+    task10_failures=1
+  elif ! jq -e '.checks["config.load"].status == "ok"' \
+    "$task10_codex_doctor_json" >/dev/null; then
+    echo 'NG: 実Codex CLIのconfig.loadがokではありません' >&2
+    task10_failures=1
+  else
+    echo "Codex strict config validation: OK（${task10_real_codex_path}）"
+  fi
+else
+  echo 'Codex strict config validation: SKIP（codex commandなし）'
+fi
 
 if ! python3 - codex-config-snippet.toml <<'PY'
 import sys
@@ -128,33 +152,56 @@ elif [[ "$arguments" == *'/api/v1/label/__name__/values'* ]]; then
   else
     printf '%s\n' '{"status":"success","data":["claude_code_token_usage_tokens_total","codex_api_request_total","agent_telemetry_events_total","otelcol_process_uptime"]}'
   fi
-elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'raw_tool_output'* && "$arguments" == *'access_token'* ]]; then
-  if [[ "$scenario" == "privacy-sensitive-key" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"5"]}]}}'
-  elif [[ "$scenario" == "privacy-prefixed-key" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"4"]}]}}'
-  elif [[ "$scenario" == "privacy-violation" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"2"]}]}}'
-  else
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
-  fi
-elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'request_body'* ]]; then
-  if [[ "$scenario" == "privacy-prefixed-key" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"4"]}]}}'
-  elif [[ "$scenario" == "privacy-violation" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"2"]}]}}'
-  else
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
-  fi
-elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'tool_output'* ]]; then
-  if [[ "$scenario" == "privacy-violation" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"2"]}]}}'
-  else
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
-  fi
-elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'sk-'* ]]; then
-  if [[ "$scenario" == "privacy-value" ]]; then
-    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"3"]}]}}'
+elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$scenario" == privacy-* ]]; then
+  case "$scenario" in
+    privacy-key-raw-exact) fixture='{"raw":"redacted"}' ;;
+    privacy-key-raw-prefix) fixture='{"vendor.raw_tool_output":"redacted"}' ;;
+    privacy-key-raw-prompt) fixture='{"source.raw-prompt":"redacted"}' ;;
+    privacy-key-user-prompt) fixture='{"user.prompt":"redacted"}' ;;
+    privacy-key-tool-output) fixture='{"tool.output":"redacted"}' ;;
+    privacy-key-tool-detail) fixture='{"tool-detail":"redacted"}' ;;
+    privacy-key-tool-args) fixture='{"tool.args":"redacted"}' ;;
+    privacy-key-tool-arguments) fixture='{"tool-arguments":"redacted"}' ;;
+    privacy-key-tool-parameters) fixture='{"tool.parameters":"redacted"}' ;;
+    privacy-key-tool-command) fixture='{"tool.command":"redacted"}' ;;
+    privacy-key-tool-patch) fixture='{"tool.patch":"redacted"}' ;;
+    privacy-key-request) fixture='{"http.request-body":"redacted"}' ;;
+    privacy-key-response) fixture='{"http.response.body":"redacted"}' ;;
+    privacy-key-error-detail) fixture='{"error.detail":"redacted"}' ;;
+    privacy-key-error-message) fixture='{"error-message":"redacted"}' ;;
+    privacy-key-user-id) fixture='{"identity.user-id":"redacted"}' ;;
+    privacy-key-account-id) fixture='{"account.id":"redacted"}' ;;
+    privacy-key-org-id) fixture='{"org-id":"redacted"}' ;;
+    privacy-key-tenant-id) fixture='{"auth.tenant_id":"redacted"}' ;;
+    privacy-key-secret) fixture='{"auth.client-secret":"redacted"}' ;;
+    privacy-key-token) fixture='{"auth.access-token":"redacted"}' ;;
+    privacy-key-credential) fixture='{"auth.credential":"redacted"}' ;;
+    privacy-key-password) fixture='{"password":"redacted"}' ;;
+    privacy-key-bearer) fixture='{"http.bearer":"redacted"}' ;;
+    privacy-key-access-key) fixture='{"aws.access-key":"redacted"}' ;;
+    privacy-value-unix-path) fixture='{"note":"/Users/alice/repository/file.txt"}' ;;
+    privacy-value-windows-path) fixture='{"note":"C:\\Users\\alice\\repository\\file.txt"}' ;;
+    privacy-value-sk) fixture='{"note":"sk-fixture123456789"}' ;;
+    privacy-value-api-key) fixture='{"note":"api-key=fixture123456"}' ;;
+    privacy-value-password) fixture='{"note":"password=fixture123456"}' ;;
+    privacy-value-bearer) fixture='{"note":"Bearer fixture123456"}' ;;
+    privacy-value-aws) fixture='{"note":"AKIAABCDEFGHIJKLMNOP"}' ;;
+    privacy-value-github) fixture='{"note":"ghp_abcdefghijklmnopqrst"}' ;;
+    privacy-value-email) fixture='{"note":"alice@example.com"}' ;;
+    privacy-safe) fixture='{"event_id":"hash","source_event":"event","normalization_status":"ok","session_id":"opaque","turn_id":"opaque","success":true,"event_timestamp":1,"model":"gpt","workspace":"repo","workspace_basis":"resource","originator":"cli","session_source":"exec","duration_ms":1,"app_version":"1","approval_policy":"ask","sandbox_policy":"read-only","approval_decision":"approved","attempt":1,"usage_scope":"model_response","input_tokens":8,"cached_input_tokens":4,"cache_write_input_tokens":2,"output_tokens":3,"reasoning_output_tokens":1,"reported_total_tokens":11,"logical_input_tokens":12,"uncached_input_tokens":8,"derived_total_tokens":15,"operation":"search","tool_native":"Search","file_path":"src/main.rb","target_paths":["src/main.rb"],"path_scope":"workspace","reference_confidence":"exact","search_pattern":"literal","command_category":"shell","detection_source":"native","targets_truncated":false}' ;;
+    *) exit 96 ;;
+  esac
+
+  if ruby - "$fixture" "$@" <<'RUBY'
+fixture = ARGV.shift
+query_arg = ARGV.find { |argument| argument.start_with?("query=") }
+exit 2 if query_arg.nil?
+match = query_arg.delete_prefix("query=").match(/\|~\s*`(.*?)`\s*\[30d\]/)
+exit 2 if match.nil?
+exit Regexp.new(match[1]).match?(fixture) ? 0 : 1
+RUBY
+  then
+    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"1"]}]}}'
   else
     printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
   fi
@@ -219,37 +266,53 @@ else
   done
 fi
 
-for scenario in unhealthy api-failure privacy-violation; do
+for scenario in unhealthy api-failure; do
   failure_output="$task10_tmp_dir/$scenario.out"
   if run_task10_make "$scenario" smoke "$failure_output"; then
     echo "NG: make smokeが${scenario}を失敗として扱いません" >&2
     task10_failures=1
   fi
 done
-if ! grep -Eq 'privacy.*2件|2件.*privacy' "$task10_tmp_dir/privacy-violation.out"; then
-  echo 'NG: make smokeがprivacy違反件数だけを報告しません' >&2
-  task10_failures=1
-fi
 
 for scenario in \
   collector-health-failure prometheus-health-failure loki-health-failure grafana-health-failure \
-  loki-api-failure privacy-value privacy-prefixed-key privacy-sensitive-key; do
+  loki-api-failure; do
   failure_output="$task10_tmp_dir/$scenario.out"
   if run_task10_make "$scenario" smoke "$failure_output"; then
     echo "NG: make smokeが${scenario}を失敗として扱いません" >&2
     task10_failures=1
   fi
 done
-if ! grep -Eq 'privacy.*3件|3件.*privacy' "$task10_tmp_dir/privacy-value.out"; then
-  echo 'NG: make smokeがabsolute path・secret/email値の違反件数を報告しません' >&2
+
+privacy_failure_scenarios=(
+  privacy-key-raw-exact privacy-key-raw-prefix privacy-key-raw-prompt privacy-key-user-prompt
+  privacy-key-tool-output privacy-key-tool-detail privacy-key-tool-args privacy-key-tool-arguments
+  privacy-key-tool-parameters privacy-key-tool-command privacy-key-tool-patch
+  privacy-key-request privacy-key-response privacy-key-error-detail privacy-key-error-message
+  privacy-key-user-id privacy-key-account-id privacy-key-org-id privacy-key-tenant-id
+  privacy-key-secret privacy-key-token privacy-key-credential privacy-key-password
+  privacy-key-bearer privacy-key-access-key
+  privacy-value-unix-path privacy-value-windows-path privacy-value-sk privacy-value-api-key
+  privacy-value-password privacy-value-bearer privacy-value-aws privacy-value-github privacy-value-email
+)
+for scenario in "${privacy_failure_scenarios[@]}"; do
+  failure_output="$task10_tmp_dir/$scenario.out"
+  if run_task10_make "$scenario" smoke "$failure_output"; then
+    echo "NG: make smokeが${scenario}を失敗として扱いません" >&2
+    task10_failures=1
+  elif ! grep -Eq 'privacy.*1件|1件.*privacy' "$failure_output"; then
+    echo "NG: make smokeが${scenario}の件数だけを報告しません" >&2
+    task10_failures=1
+  fi
+done
+
+privacy_safe_output="$task10_tmp_dir/privacy-safe.out"
+if ! run_task10_make privacy-safe smoke "$privacy_safe_output"; then
+  echo 'NG: make smokeがsafe fieldをprivacy違反として扱います' >&2
+  sed -n '1,120p' "$privacy_safe_output" >&2
   task10_failures=1
-fi
-if ! grep -Eq 'privacy.*4件|4件.*privacy' "$task10_tmp_dir/privacy-prefixed-key.out"; then
-  echo 'NG: make smokeがprefix付きraw keyの違反件数を報告しません' >&2
-  task10_failures=1
-fi
-if ! grep -Eq 'privacy.*5件|5件.*privacy' "$task10_tmp_dir/privacy-sensitive-key.out"; then
-  echo 'NG: make smokeがraw tool detail・token keyの違反件数を報告しません' >&2
+elif ! grep -q '禁止key/valueなし' "$privacy_safe_output"; then
+  echo 'NG: make smokeがsafe fieldのprivacy監査成功を報告しません' >&2
   task10_failures=1
 fi
 

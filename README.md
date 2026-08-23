@@ -198,7 +198,7 @@ docker compose up -d --force-recreate otelcol
 make down && make up
 ```
 
-全serviceは`restart: unless-stopped`。Docker Desktopの「Start Docker Desktop when you sign in to your computer」を有効にすれば、明示的に`make down`していないcontainerはDocker起動時に復帰する。
+Collector、Prometheus、Loki、Grafanaの4 runtime serviceは`restart: unless-stopped`。Docker Desktopの「Start Docker Desktop when you sign in to your computer」を有効にすれば、明示的に`make down`していないruntime containerはDocker起動時に復帰する。
 
 保持期間の変更箇所:
 
