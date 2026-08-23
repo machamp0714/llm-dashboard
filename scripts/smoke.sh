@@ -203,7 +203,7 @@ assert_schema_privacy() {
   key_result_file="$smoke_tmp_dir/privacy-keys.json"
   value_result_file="$smoke_tmp_dir/privacy-values.json"
   key_query='sum(count_over_time({schema_version="1"} |~ `(?i)"(?:[a-z0-9]+[._-])*(?:raw|prompt|user[._-]prompt|tool[._-](?:input|output|detail|args|arguments|parameters|command|patch)|input|output|args|arguments|parameters|command|patch(?:[._-]content)?|(?:request|response)(?:[._-](?:body|detail|data|payload))?|error(?:[._-](?:detail|message))?|(?:user|account|org|organization|tenant)(?:[._-](?:id|name|email|uuid))?|username|secret|token|credential|password|bearer|authorization|(?:access|api|private)[._-]key|(?:access|refresh|auth)[._-]token|client[._-]secret|absolute[._-]path|cwd|home)"[[:space:]]*:` [30d]))'
-  value_query='sum(count_over_time({schema_version="1"} |~ `(?i):[[:space:]]*"(?:/|[a-z]:[\\/]|\\\\|file:|[^\"]*(?:sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(?:api[_-]?key|password|secret)[=:][^\"]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^\"[:space:]@]+@[^\"[:space:]@]+[.][a-z]{2,}))` [30d]))'
+  value_query='sum(count_over_time({schema_version="1"} |~ `(?i):[[:space:]]*"(?:/|[a-z]:[\\/]|\\\\|file:|sk-[a-z0-9_-]{8,}|[^\"]*[^a-z0-9]sk-[a-z0-9_-]{8,}|[^\"]*(?:akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(?:api[_-]?key|password|secret)[=:][^\"]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^\"[:space:]@]+@[^\"[:space:]@]+[.][a-z]{2,}))` [30d]))'
   query_loki "$loki_url" "$key_query" "$key_result_file"
   query_loki "$loki_url" "$value_query" "$value_result_file"
   key_violation_count="$(jq -r '[.data.result[].value[1] | tonumber] | add // 0' "$key_result_file")"

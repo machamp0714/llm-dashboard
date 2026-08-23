@@ -195,6 +195,7 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-value-file-uri) fixture='{"note":"file:///Users/alice/repository/file.txt"}' ;;
     privacy-value-remote-file-uri) fixture='{"note":"file://server/share/file.txt"}' ;;
     privacy-value-sk) fixture='{"note":"sk-fixture123456789"}' ;;
+    privacy-value-segment-sk) fixture='{"note":"src/sk-fixture123456789/file.txt"}' ;;
     privacy-value-api-key) fixture='{"note":"api-key=fixture123456"}' ;;
     privacy-value-password) fixture='{"note":"password=fixture123456"}' ;;
     privacy-value-bearer) fixture='{"note":"Bearer fixture123456"}' ;;
@@ -202,6 +203,8 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-value-github) fixture='{"note":"ghp_abcdefghijklmnopqrst"}' ;;
     privacy-value-email) fixture='{"note":"alice@example.com"}' ;;
     privacy-safe) fixture='{"event_id":"hash","source_event":"event","normalization_status":"ok","session_id":"opaque","turn_id":"opaque","success":true,"event_timestamp":1,"model":"gpt","workspace":"repo","workspace_basis":"resource","originator":"cli","session_source":"exec","duration_ms":1,"app_version":"1","approval_policy":"ask","sandbox_policy":"read-only","approval_decision":"approved","attempt":1,"usage_scope":"model_response","input_tokens":8,"cached_input_tokens":4,"cache_write_input_tokens":2,"output_tokens":3,"reasoning_output_tokens":1,"reported_total_tokens":11,"logical_input_tokens":12,"uncached_input_tokens":8,"derived_total_tokens":15,"operation":"search","tool_native":"Search","file_path":"src/main.rb","target_paths":["src/main.rb"],"path_scope":"workspace","reference_confidence":"exact","search_pattern":"literal","command_category":"shell","detection_source":"native","targets_truncated":false}' ;;
+    privacy-safe-risk-adaptive) fixture='{"skill_name":"risk-adaptive-engineering"}' ;;
+    privacy-safe-tasks-keeper) fixture='{"agent_name":"tasks-keeper"}' ;;
     *) exit 96 ;;
   esac
 
@@ -310,7 +313,7 @@ privacy_failure_scenarios=(
   privacy-key-bearer privacy-key-access-key
   privacy-value-unix-path privacy-value-windows-path privacy-value-unc-path
   privacy-value-rooted-backslash privacy-value-file-uri privacy-value-remote-file-uri
-  privacy-value-sk privacy-value-api-key
+  privacy-value-sk privacy-value-segment-sk privacy-value-api-key
   privacy-value-password privacy-value-bearer privacy-value-aws privacy-value-github privacy-value-email
 )
 for scenario in "${privacy_failure_scenarios[@]}"; do
@@ -324,15 +327,17 @@ for scenario in "${privacy_failure_scenarios[@]}"; do
   fi
 done
 
-privacy_safe_output="$task10_tmp_dir/privacy-safe.out"
-if ! run_task10_make privacy-safe smoke "$privacy_safe_output"; then
-  echo 'NG: make smokeがsafe fieldをprivacy違反として扱います' >&2
-  sed -n '1,120p' "$privacy_safe_output" >&2
-  task10_failures=1
-elif ! grep -q '禁止key/valueなし' "$privacy_safe_output"; then
-  echo 'NG: make smokeがsafe fieldのprivacy監査成功を報告しません' >&2
-  task10_failures=1
-fi
+for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keeper; do
+  privacy_safe_output="$task10_tmp_dir/$scenario.out"
+  if ! run_task10_make "$scenario" smoke "$privacy_safe_output"; then
+    echo "NG: make smokeがsafe fieldをprivacy違反として扱います: $scenario" >&2
+    sed -n '1,120p' "$privacy_safe_output" >&2
+    task10_failures=1
+  elif ! grep -q '禁止key/valueなし' "$privacy_safe_output"; then
+    echo "NG: make smokeがsafe fieldのprivacy監査成功を報告しません: $scenario" >&2
+    task10_failures=1
+  fi
+done
 
 names_failure_output="$task10_tmp_dir/names-api-failure.out"
 if run_task10_make api-failure names "$names_failure_output"; then

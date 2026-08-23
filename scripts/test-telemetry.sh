@@ -124,6 +124,17 @@ add_metric_boundary_attributes() {
     def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
     def int_attr($key; $value): {"key": $key, "value": {"intValue": $value}};
     def bool_attr($key; $value): {"key": $key, "value": {"boolValue": $value}};
+    def free_string_keys: ["session_id", "model", "skill_name", "agent_name"];
+    def signature_cases: [
+      {name: "sk", value: "sk-fixture123456789"},
+      {name: "aws", value: "AKIA1234567890ABCDEF"},
+      {name: "github", value: "ghp_12345678901234567890"},
+      {name: "api_key", value: "api-key=fixture123456"},
+      {name: "password", value: "password:fixture123456"},
+      {name: "secret", value: "secret=fixture123456"},
+      {name: "bearer", value: "Bearer fixture123456"},
+      {name: "email", value: "metric-fixture@example.com"}
+    ];
     def sensitive_attrs($scope): [
       attr("prompt"; ($scope + "_RAW_PROMPT_SHOULD_NOT_SURVIVE")),
       attr("tool.output"; ($scope + "_RAW_TOOL_OUTPUT_SHOULD_NOT_SURVIVE")),
@@ -241,6 +252,38 @@ add_metric_boundary_attributes() {
             attr("decision"; "password")
           ])
       end
+    | if $agent == "claude_code" then
+        .resourceMetrics[0] as $source
+        | $source.scopeMetrics[0].metrics[0].sum.dataPoints[0] as $source_point
+        | .resourceMetrics += [
+            free_string_keys[] as $key
+            | signature_cases[] as $signature
+            | ($source
+                | .resource.attributes = [
+                    attr("service.name"; "claude-code"),
+                    attr($key; $signature.value)
+                  ]
+                | .scopeMetrics[0].metrics = [
+                    (.scopeMetrics[0].metrics[0]
+                      | .name = ("privacy.resource." + $key + "." + $signature.name)
+                      | .sum.dataPoints = [
+                          ($source_point | .attributes = [attr("type"; "input")])
+                        ])
+                  ]),
+              ($source
+                | .resource.attributes = [attr("service.name"; "claude-code")]
+                | .scopeMetrics[0].metrics = [
+                    (.scopeMetrics[0].metrics[0]
+                      | .name = ("privacy.datapoint." + $key + "." + $signature.name)
+                      | .sum.dataPoints = [
+                          ($source_point | .attributes = [
+                            attr("type"; "input"),
+                            attr($key; $signature.value)
+                          ])
+                        ])
+                  ])
+          ]
+      else . end
     | if $agent == "codex" then
         .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0] as $first_point
         | .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints += [
@@ -971,18 +1014,41 @@ make_final_review_path_fixture() {
                 tool_event($time; "tool_result:Read"; "final-path-rooted"; "final-path-rooted"; "Read"; [attr("tool.path"; "\\rooted\\ROOTED_PATH_SHOULD_NOT_SURVIVE")]),
                 tool_event($time; "tool_result:Read"; "final-path-file-uri"; "final-path-file-uri"; "Read"; [attr("tool.path"; "file:///Users/fixture-user/FILE_URI_PATH_SHOULD_NOT_SURVIVE")]),
                 tool_event($time; "tool_result:Read"; "final-path-file-remote"; "final-path-file-remote"; "Read"; [attr("tool.path"; "file://server/share/REMOTE_FILE_URI_SHOULD_NOT_SURVIVE")]),
-                tool_event($time; "tool_result:Read"; "final-path-secret-relative"; "final-path-secret-relative"; "Read"; [attr("tool.path"; "src/secret/RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE.ts")])
+                tool_event($time; "tool_result:Read"; "final-path-secret-relative"; "final-path-secret-relative"; "Read"; [attr("tool.path"; "src/secret/RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE.ts")]),
+                tool_event($time; "tool_result:Read"; "final-path-signature-relative-aws"; "final-path-signature-relative-aws"; "Read"; [attr("tool.path"; "src/AKIAABCDEFGHIJKLMNOP/aws.ts")]),
+                tool_event($time; "tool_result:Read"; "final-path-signature-relative-github"; "final-path-signature-relative-github"; "Read"; [attr("tool.path"; "src/ghp_abcdefghijklmnopqrst/github.ts")]),
+                tool_event($time; "tool_result:Read"; "final-path-signature-relative-email"; "final-path-signature-relative-email"; "Read"; [attr("tool.path"; "src/alice@example.com/email.ts")]),
+                tool_event($time; "tool_result:Edit"; "final-path-signature-absolute-edit"; "final-path-signature-absolute-edit"; "Edit"; [attr("tool.path"; "/Users/fixture-user/repo/final-review-safe/src/AKIAABCDEFGHIJKLMNOP/edit.ts")]),
+                tool_event($time; "tool_result:Read"; "final-path-safe-relative"; "final-path-safe-relative"; "Read"; [attr("tool.path"; "src/risk-adaptive-engineering/tasks-keeper.ts")])
               ]),
           ($claude
             | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/password-WORKSPACE_SECRET_SHOULD_NOT_SURVIVE")]
             | .scopeLogs[0].logRecords = [
                 tool_event($time; "tool_result:Read"; "final-path-secret-workspace"; "final-path-secret-workspace"; "Read"; [attr("tool.path"; "src/main.ts")])
               ]),
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/AKIAABCDEFGHIJKLMNOP")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "tool_result:Read"; "final-path-signature-workspace-aws"; "final-path-signature-workspace-aws"; "Read"; [attr("tool.path"; "src/main.ts")])
+              ]),
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/ghp_abcdefghijklmnopqrst")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "tool_result:Read"; "final-path-signature-workspace-github"; "final-path-signature-workspace-github"; "Read"; [attr("tool.path"; "src/main.ts")])
+              ]),
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/alice@example.com")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "tool_result:Read"; "final-path-signature-workspace-email"; "final-path-signature-workspace-email"; "Read"; [attr("tool.path"; "src/main.ts")])
+              ]),
           ($codex_resource
             | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-safe")]
             | .scopeLogs[0].logRecords = [
                 tool_event($time; "codex.tool_result:apply_patch"; "final-path-secret-patch"; "final-path-secret-patch"; "apply_patch"; [
                   attr("tool.patch"; "*** Begin Patch\n*** Add File: src/token/PATCH_SECRET_PATH_SHOULD_NOT_SURVIVE.ts\n*** End Patch")
+                ]),
+                tool_event($time; "codex.tool_result:apply_patch"; "final-path-signature-patch"; "final-path-signature-patch"; "apply_patch"; [
+                  attr("tool.patch"; "*** Begin Patch\n*** Add File: src/safe.ts\n*** Add File: src/ghp_abcdefghijklmnopqrst/unsafe.ts\n*** End Patch")
                 ])
               ])
         ]
@@ -1031,6 +1097,44 @@ make_final_review_token_fixture() {
         ])
       ]
   ' "$codex_source" >"$rendered_file"
+}
+
+make_final_review_claude_token_fixture() {
+  local claude_source=$1
+  local rendered_file=$2
+
+  jq '
+    def sattr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def iattr($key; $value): {"key": $key, "value": {"intValue": ($value | tostring)}};
+    def token_event($time; $session; $extra): {
+      "timeUnixNano": $time,
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_CLAUDE_TOKEN_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": ([
+        sattr("event.name"; "api_request"),
+        sattr("event.id"; ($session + "-event")),
+        sattr("session.id"; $session)
+      ] + $extra)
+    };
+
+    .resourceLogs[0].scopeLogs[0].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[0].scopeLogs[0].logRecords = [
+        token_event($time; "final-token-claude-invalid-cached"; [
+          iattr("input_tokens"; 10), sattr("cache_read_tokens"; "not-an-integer"),
+          iattr("cache_creation_tokens"; 2), iattr("output_tokens"; 3),
+          iattr("total_tokens"; 15)
+        ]),
+        token_event($time; "final-token-claude-missing-cache-write"; [
+          iattr("input_tokens"; 10), iattr("cache_read_tokens"; 4),
+          iattr("output_tokens"; 3), iattr("total_tokens"; 13)
+        ]),
+        token_event($time; "final-token-claude-invalid-cache-write"; [
+          iattr("input_tokens"; 10), iattr("cache_read_tokens"; 4),
+          sattr("cache_creation_tokens"; "not-an-integer"),
+          iattr("output_tokens"; 3), iattr("total_tokens"; 13)
+        ])
+      ]
+  ' "$claude_source" >"$rendered_file"
 }
 
 make_final_review_event_id_fixture() {
@@ -1154,15 +1258,27 @@ assert_final_review_path_contract() {
       | fromjson
       | select((.session_id? // "") | startswith("final-path-"))
     ] as $events
-    | ($events | length == 7)
-      and all($events[]; .normalization_status == "partial")
-      and all($events[] | select(.session_id != "final-path-secret-workspace");
+    | ($events | length == 16)
+      and all($events[] | select(.session_id != "final-path-safe-relative"); .normalization_status == "partial")
+      and any($events[];
+        .session_id == "final-path-safe-relative"
+        and .normalization_status == "complete"
+        and .file_path == "src/risk-adaptive-engineering/tasks-keeper.ts"
+      )
+      and all($events[] | select(
+        .session_id != "final-path-secret-workspace"
+        and (.session_id | startswith("final-path-signature-workspace-") | not)
+        and .session_id != "final-path-safe-relative"
+      );
         (has("file_path") | not) and (has("target_paths") | not)
       )
-      and all($events[] | select(.session_id == "final-path-secret-workspace");
+      and all($events[] | select(
+        .session_id == "final-path-secret-workspace"
+        or (.session_id | startswith("final-path-signature-workspace-"))
+      );
         (has("workspace") | not) and .file_path == "src/main.ts"
       )
-      and all($events[] | select(.session_id == "final-path-secret-patch");
+      and all($events[] | select(.session_id == "final-path-secret-patch" or .session_id == "final-path-signature-patch");
         (has("target_paths") | not)
       )
   ' "$result_file" >/dev/null; then
@@ -1171,7 +1287,7 @@ assert_final_review_path_contract() {
     return 1
   fi
 
-  if grep -Eq 'UNC_PATH_SHOULD_NOT_SURVIVE|ROOTED_PATH_SHOULD_NOT_SURVIVE|FILE_URI_PATH_SHOULD_NOT_SURVIVE|REMOTE_FILE_URI_SHOULD_NOT_SURVIVE|RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE|WORKSPACE_SECRET_SHOULD_NOT_SURVIVE|PATCH_SECRET_PATH_SHOULD_NOT_SURVIVE' "$result_file"; then
+  if grep -Eq 'UNC_PATH_SHOULD_NOT_SURVIVE|ROOTED_PATH_SHOULD_NOT_SURVIVE|FILE_URI_PATH_SHOULD_NOT_SURVIVE|REMOTE_FILE_URI_SHOULD_NOT_SURVIVE|RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE|WORKSPACE_SECRET_SHOULD_NOT_SURVIVE|PATCH_SECRET_PATH_SHOULD_NOT_SURVIVE|AKIAABCDEFGHIJKLMNOP|ghp_abcdefghijklmnopqrst|alice@example.com' "$result_file"; then
     echo 'NG: 危険pathまたはsecret-bearing pathの値がLokiへ残りました' >&2
     return 1
   fi
@@ -1188,7 +1304,7 @@ assert_final_review_token_contract() {
       | fromjson
       | select((.session_id? // "") | startswith("final-token-"))
     ] as $events
-    | ($events | length == 4)
+    | ($events | length == 7)
       and any($events[];
         .session_id == "final-token-invalid-reasoning"
         and .normalization_status == "partial"
@@ -1222,6 +1338,33 @@ assert_final_review_token_contract() {
         and .reasoning_output_tokens == 2 and .reported_total_tokens == 12
         and .logical_input_tokens == 12 and .uncached_input_tokens == 8
         and (has("output_tokens") | not) and (has("derived_total_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-claude-invalid-cached"
+        and .normalization_status == "partial"
+        and .input_tokens == 10 and .cache_write_input_tokens == 2
+        and .output_tokens == 3 and .reported_total_tokens == 15
+        and .uncached_input_tokens == 12
+        and (has("cached_input_tokens") | not)
+        and (has("logical_input_tokens") | not) and (has("derived_total_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-claude-missing-cache-write"
+        and .normalization_status == "complete"
+        and .input_tokens == 10 and .cached_input_tokens == 4
+        and .output_tokens == 3 and .reported_total_tokens == 13
+        and (has("cache_write_input_tokens") | not)
+        and (has("logical_input_tokens") | not) and (has("uncached_input_tokens") | not)
+        and (has("derived_total_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-claude-invalid-cache-write"
+        and .normalization_status == "partial"
+        and .input_tokens == 10 and .cached_input_tokens == 4
+        and .output_tokens == 3 and .reported_total_tokens == 13
+        and (has("cache_write_input_tokens") | not)
+        and (has("logical_input_tokens") | not) and (has("uncached_input_tokens") | not)
+        and (has("derived_total_tokens") | not)
       )
   ' "$result_file" >/dev/null; then
     echo 'NG: token fieldの独立validationまたはderived依存条件が一致しません' >&2
@@ -3923,6 +4066,14 @@ assert_native_metric_contract() {
     QUERY_SOURCE_SECRET_SHOULD_NOT_SURVIVE \
     'raw prompt should not survive' \
     'git status should not survive' \
+    sk-fixture123456789 \
+    AKIA1234567890ABCDEF \
+    ghp_12345678901234567890 \
+    api-key=fixture123456 \
+    password:fixture123456 \
+    secret=fixture123456 \
+    'Bearer fixture123456' \
+    metric-fixture@example.com \
     /Users/metric-fixture/; do
     if grep -Fq "$forbidden" "$metrics_file"; then
       echo "NG: metricのresource/datapointから識別属性またはpathが除去されません: $forbidden" >&2
@@ -4309,6 +4460,8 @@ make_final_review_path_fixture \
   "$tmp_dir/final-review-path.json"
 make_final_review_token_fixture \
   "$tmp_dir/codex-logs-base.json" "$tmp_dir/final-review-token.json"
+make_final_review_claude_token_fixture \
+  "$tmp_dir/claude-logs-base.json" "$tmp_dir/final-review-claude-token.json"
 make_final_review_event_id_fixture \
   "$tmp_dir/claude-logs-base.json" "$tmp_dir/codex-logs-base.json" \
   "$tmp_dir/final-review-event-id.json"
@@ -4360,6 +4513,9 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/final-review-token.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/final-review-claude-token.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/final-review-event-id.json" \
