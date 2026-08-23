@@ -124,6 +124,19 @@ add_metric_boundary_attributes() {
     def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
     def int_attr($key; $value): {"key": $key, "value": {"intValue": $value}};
     def bool_attr($key; $value): {"key": $key, "value": {"boolValue": $value}};
+    def sensitive_attrs($scope): [
+      attr("prompt"; ($scope + "_RAW_PROMPT_SHOULD_NOT_SURVIVE")),
+      attr("tool.output"; ($scope + "_RAW_TOOL_OUTPUT_SHOULD_NOT_SURVIVE")),
+      attr("tool.args"; ($scope + "_RAW_TOOL_ARGS_SHOULD_NOT_SURVIVE")),
+      attr("tool.command"; ($scope + "_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE")),
+      attr("tool.patch"; ($scope + "_RAW_TOOL_PATCH_SHOULD_NOT_SURVIVE")),
+      attr("authorization"; ("Bearer " + $scope + "_CREDENTIAL_SHOULD_NOT_SURVIVE")),
+      attr("password"; ($scope + "_PASSWORD_SHOULD_NOT_SURVIVE")),
+      attr("user"; ($scope + "_USER_SHOULD_NOT_SURVIVE")),
+      attr("account"; ($scope + "_ACCOUNT_SHOULD_NOT_SURVIVE")),
+      attr("opaque.secret"; ("sk-" + $scope + "12345678901234567890")),
+      attr("opaque.path"; ("/Users/metric-fixture/" + $scope + "_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"))
+    ];
 
     .resourceMetrics[].resource.attributes += (
       if $agent == "claude_code" then [
@@ -209,6 +222,25 @@ add_metric_boundary_attributes() {
         attr("opaque_value"; "D:\\workspace\\DATAPOINT_WINDOWS_PATH_SHOULD_NOT_SURVIVE")
       ] end
     )
+    | if $agent == "claude_code" then
+        (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[].attributes) |=
+          (map(select(.key != "model" and .key != "query_source" and .key != "skill_name" and .key != "agent_name" and .key != "decision")) + [
+            attr("model"; "claude-opus-5[1m]"),
+            attr("query_source"; "auxiliary"),
+            attr("skill_name"; "risk-adaptive-engineering"),
+            attr("agent_name"; "task-reviewer"),
+            attr("decision"; "accept")
+          ])
+      else
+        (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[].attributes) |=
+          (map(select(.key != "model" and .key != "query_source" and .key != "skill_name" and .key != "agent_name" and .key != "decision")) + [
+            attr("model"; "/Users/metric-fixture/MODEL_PATH_SHOULD_NOT_SURVIVE"),
+            attr("query_source"; "token=QUERY_SOURCE_SECRET_SHOULD_NOT_SURVIVE"),
+            attr("skill_name"; "raw prompt should not survive"),
+            attr("agent_name"; "git status should not survive"),
+            attr("decision"; "password")
+          ])
+      end
     | if $agent == "codex" then
         .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0] as $first_point
         | .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints += [
@@ -217,7 +249,7 @@ add_metric_boundary_attributes() {
               | (.attributes[] | select(.key == "type").value.stringValue) = "output"
               | (.attributes[] | select(.key == "safe_label").value.stringValue) = "safe-second-datapoint")
           ]
-        | .resourceMetrics[0] as $source
+        | (.resourceMetrics[0] | .scopeMetrics[0].metrics = [.scopeMetrics[0].metrics[0]]) as $source
         | $source.scopeMetrics[0].metrics[0].sum.dataPoints[0] as $source_point
         | .resourceMetrics += [
             ($source
@@ -471,6 +503,8 @@ add_metric_boundary_attributes() {
                 ])
           ]
       else . end
+    | .resourceMetrics[].resource.attributes += sensitive_attrs("RESOURCE_METRIC")
+    | (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[].attributes) += sensitive_attrs("DATAPOINT_METRIC")
   ' "$source_file" >"$rendered_file"
 }
 
@@ -906,6 +940,386 @@ make_missing_tool_inputs_fixture() {
   ' "$source_file" >"$rendered_file"
 }
 
+make_final_review_path_fixture() {
+  local claude_source=$1
+  local codex_source=$2
+  local rendered_file=$3
+
+  jq --slurpfile codex "$codex_source" '
+    def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def tool_event($time; $event; $id; $session; $tool; $extra): {
+      "timeUnixNano": $time,
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_PATH_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": ([
+        attr("event.name"; $event),
+        attr("event.id"; $id),
+        attr("session.id"; $session),
+        attr("tool.name"; $tool)
+      ] + $extra)
+    };
+
+    .resourceLogs[0] as $claude
+    | $codex[0].resourceLogs[0] as $codex_resource
+    | $claude.scopeLogs[0].logRecords[0].timeUnixNano as $time
+    | {
+        "resourceLogs": [
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-safe")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "tool_result:Read"; "final-path-unc"; "final-path-unc"; "Read"; [attr("tool.path"; "\\\\server\\share\\UNC_PATH_SHOULD_NOT_SURVIVE")]),
+                tool_event($time; "tool_result:Read"; "final-path-rooted"; "final-path-rooted"; "Read"; [attr("tool.path"; "\\rooted\\ROOTED_PATH_SHOULD_NOT_SURVIVE")]),
+                tool_event($time; "tool_result:Read"; "final-path-file-uri"; "final-path-file-uri"; "Read"; [attr("tool.path"; "file:///Users/fixture-user/FILE_URI_PATH_SHOULD_NOT_SURVIVE")]),
+                tool_event($time; "tool_result:Read"; "final-path-file-remote"; "final-path-file-remote"; "Read"; [attr("tool.path"; "file://server/share/REMOTE_FILE_URI_SHOULD_NOT_SURVIVE")]),
+                tool_event($time; "tool_result:Read"; "final-path-secret-relative"; "final-path-secret-relative"; "Read"; [attr("tool.path"; "src/secret/RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE.ts")])
+              ]),
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/password-WORKSPACE_SECRET_SHOULD_NOT_SURVIVE")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "tool_result:Read"; "final-path-secret-workspace"; "final-path-secret-workspace"; "Read"; [attr("tool.path"; "src/main.ts")])
+              ]),
+          ($codex_resource
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-safe")]
+            | .scopeLogs[0].logRecords = [
+                tool_event($time; "codex.tool_result:apply_patch"; "final-path-secret-patch"; "final-path-secret-patch"; "apply_patch"; [
+                  attr("tool.patch"; "*** Begin Patch\n*** Add File: src/token/PATCH_SECRET_PATH_SHOULD_NOT_SURVIVE.ts\n*** End Patch")
+                ])
+              ])
+        ]
+      }
+  ' "$claude_source" >"$rendered_file"
+}
+
+make_final_review_token_fixture() {
+  local codex_source=$1
+  local rendered_file=$2
+
+  jq '
+    def sattr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def iattr($key; $value): {"key": $key, "value": {"intValue": ($value | tostring)}};
+    def token_event($time; $session; $extra): {
+      "timeUnixNano": $time,
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_TOKEN_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": ([
+        sattr("event.name"; "codex.sse_event:response.completed"),
+        sattr("event.id"; ($session + "-event")),
+        sattr("session.id"; $session)
+      ] + $extra)
+    };
+
+    .resourceLogs[0].scopeLogs[0].logRecords[0].timeUnixNano as $time
+    | .resourceLogs[0].scopeLogs[0].logRecords = [
+        token_event($time; "final-token-invalid-reasoning"; [
+          iattr("input_token_count"; 20), iattr("cached_token_count"; 5),
+          iattr("cache_write_token_count"; 2), iattr("output_token_count"; 4),
+          sattr("reasoning_token_count"; "not-an-integer"), iattr("total_token_count"; 24)
+        ]),
+        token_event($time; "final-token-invalid-total"; [
+          iattr("input_token_count"; 30), iattr("cached_token_count"; 10),
+          iattr("output_token_count"; 6), iattr("reasoning_token_count"; 2),
+          iattr("total_token_count"; -1)
+        ]),
+        token_event($time; "final-token-missing-input"; [
+          iattr("cached_token_count"; 3), iattr("output_token_count"; 5),
+          iattr("reasoning_token_count"; 1), iattr("total_token_count"; 5)
+        ]),
+        token_event($time; "final-token-invalid-output"; [
+          iattr("input_token_count"; 12), iattr("cached_token_count"; 4),
+          sattr("output_token_count"; "not-an-integer"), iattr("reasoning_token_count"; 2),
+          iattr("total_token_count"; 12)
+        ])
+      ]
+  ' "$codex_source" >"$rendered_file"
+}
+
+make_final_review_event_id_fixture() {
+  local claude_source=$1
+  local codex_source=$2
+  local rendered_file=$3
+  local base_seconds
+
+  base_seconds="$(date +%s)"
+  jq --slurpfile codex "$codex_source" \
+    --arg time1 "${base_seconds}000000000" \
+    --arg time2 "$((base_seconds + 1))000000000" '
+    def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def provider_event($time; $event; $session): {
+      "timeUnixNano": $time,
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_EVENT_ID_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": [
+        attr("event.name"; $event),
+        attr("event.id"; "final-review-reused-provider-id"),
+        attr("session.id"; $session)
+      ]
+    };
+    def trace_event($time; $session): {
+      "timeUnixNano": $time,
+      "traceId": "0123456789abcdef0123456789abcdef",
+      "spanId": "0123456789abcdef",
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_TRACE_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": [
+        attr("event.name"; "trace.fixture"),
+        attr("session.id"; $session)
+      ]
+    };
+
+    .resourceLogs[0] as $claude
+    | $codex[0].resourceLogs[0] as $codex_resource
+    | {
+        "resourceLogs": [
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-event-id")]
+            | .scopeLogs[0].logRecords = [
+                provider_event($time1; "shared.fixture"; "final-event-id-base"),
+                provider_event($time2; "shared.fixture"; "final-event-id-base"),
+                provider_event($time1; "shared.fixture"; "final-event-id-other-session"),
+                provider_event($time1; "other.fixture"; "final-event-id-base"),
+                trace_event($time1; "final-event-id-trace-base"),
+                trace_event($time2; "final-event-id-trace-base"),
+                trace_event($time1; "final-event-id-trace-other-session")
+              ]),
+          ($codex_resource
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-event-id")]
+            | .scopeLogs[0].logRecords = [
+                provider_event($time1; "shared.fixture"; "final-event-id-base")
+              ])
+        ]
+      }
+  ' "$claude_source" >"$rendered_file"
+}
+
+make_final_review_unknown_event_fixture() {
+  local claude_source=$1
+  local codex_source=$2
+  local rendered_file=$3
+
+  jq --slurpfile codex "$codex_source" '
+    def attr($key; $value): {"key": $key, "value": {"stringValue": $value}};
+    def event($time; $name; $session): {
+      "timeUnixNano": $time,
+      "severityText": "INFO",
+      "body": {"stringValue": "FINAL_REVIEW_UNKNOWN_RAW_BODY_SHOULD_NOT_SURVIVE"},
+      "attributes": ([
+        attr("event.id"; ($session + "-event")),
+        attr("session.id"; $session)
+      ] + (if $name == null then [] else [attr("event.name"; $name)] end))
+    };
+
+    .resourceLogs[0] as $claude
+    | $codex[0].resourceLogs[0] as $codex_resource
+    | $claude.scopeLogs[0].logRecords[0].timeUnixNano as $time
+    | {
+        "resourceLogs": [
+          ($claude
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-unknown")]
+            | .scopeLogs[0].logRecords = [
+                event($time; "claude_code.some_new_event"; "final-unknown-claude-prefixed"),
+                event($time; "some_new_event"; "final-unknown-claude-unprefixed"),
+                event($time; null; "final-unknown-claude-missing"),
+                event($time; "api_retries_exhausted"; "final-known-claude-retry")
+              ]),
+          ($codex_resource
+            | .resource.attributes += [attr("repo.root"; "/Users/fixture-user/repo/final-review-unknown")]
+            | .scopeLogs[0].logRecords = [
+                event($time; "codex.some_new_event"; "final-unknown-codex-prefixed"),
+                event($time; "codex.api_request"; "final-known-codex-api")
+              ])
+        ]
+      }
+  ' "$claude_source" >"$rendered_file"
+}
+
+fetch_final_review_logs() {
+  local result_file=$1
+
+  curl -fsS -G \
+    --data-urlencode 'query={schema_version="1"}' \
+    --data-urlencode "start=$query_start" \
+    --data-urlencode 'direction=forward' \
+    --data-urlencode 'limit=5000' \
+    http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file"
+}
+
+assert_final_review_path_contract() {
+  local result_file="$tmp_dir/final-review-path-result.json"
+
+  fetch_final_review_logs "$result_file"
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id? // "") | startswith("final-path-"))
+    ] as $events
+    | ($events | length == 7)
+      and all($events[]; .normalization_status == "partial")
+      and all($events[] | select(.session_id != "final-path-secret-workspace");
+        (has("file_path") | not) and (has("target_paths") | not)
+      )
+      and all($events[] | select(.session_id == "final-path-secret-workspace");
+        (has("workspace") | not) and .file_path == "src/main.ts"
+      )
+      and all($events[] | select(.session_id == "final-path-secret-patch");
+        (has("target_paths") | not)
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: UNC/rooted backslash/file URI/secret-bearing pathのprivacy境界が一致しません' >&2
+    jq -c '[.data.result[].values[]?[1] | fromjson | select((.session_id? // "") | startswith("final-path-"))]' "$result_file" >&2
+    return 1
+  fi
+
+  if grep -Eq 'UNC_PATH_SHOULD_NOT_SURVIVE|ROOTED_PATH_SHOULD_NOT_SURVIVE|FILE_URI_PATH_SHOULD_NOT_SURVIVE|REMOTE_FILE_URI_SHOULD_NOT_SURVIVE|RELATIVE_SECRET_PATH_SHOULD_NOT_SURVIVE|WORKSPACE_SECRET_SHOULD_NOT_SURVIVE|PATCH_SECRET_PATH_SHOULD_NOT_SURVIVE' "$result_file"; then
+    echo 'NG: 危険pathまたはsecret-bearing pathの値がLokiへ残りました' >&2
+    return 1
+  fi
+}
+
+assert_final_review_token_contract() {
+  local result_file="$tmp_dir/final-review-token-result.json"
+
+  fetch_final_review_logs "$result_file"
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id? // "") | startswith("final-token-"))
+    ] as $events
+    | ($events | length == 4)
+      and any($events[];
+        .session_id == "final-token-invalid-reasoning"
+        and .normalization_status == "partial"
+        and .input_tokens == 20 and .cached_input_tokens == 5
+        and .cache_write_input_tokens == 2 and .output_tokens == 4
+        and .reported_total_tokens == 24 and .logical_input_tokens == 20
+        and .uncached_input_tokens == 15 and .derived_total_tokens == 24
+        and (has("reasoning_output_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-invalid-total"
+        and .normalization_status == "partial"
+        and .input_tokens == 30 and .cached_input_tokens == 10
+        and .output_tokens == 6 and .reasoning_output_tokens == 2
+        and .logical_input_tokens == 30 and .uncached_input_tokens == 20
+        and .derived_total_tokens == 36
+        and (has("reported_total_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-missing-input"
+        and .normalization_status == "partial"
+        and .cached_input_tokens == 3 and .output_tokens == 5
+        and .reasoning_output_tokens == 1 and .reported_total_tokens == 5
+        and (has("input_tokens") | not) and (has("logical_input_tokens") | not)
+        and (has("uncached_input_tokens") | not) and (has("derived_total_tokens") | not)
+      )
+      and any($events[];
+        .session_id == "final-token-invalid-output"
+        and .normalization_status == "partial"
+        and .input_tokens == 12 and .cached_input_tokens == 4
+        and .reasoning_output_tokens == 2 and .reported_total_tokens == 12
+        and .logical_input_tokens == 12 and .uncached_input_tokens == 8
+        and (has("output_tokens") | not) and (has("derived_total_tokens") | not)
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: token fieldの独立validationまたはderived依存条件が一致しません' >&2
+    jq -c '[.data.result[].values[]?[1] | fromjson | select((.session_id? // "") | startswith("final-token-"))]' "$result_file" >&2
+    return 1
+  fi
+}
+
+assert_final_review_event_id_contract() {
+  local result_file="$tmp_dir/final-review-event-id-result.json"
+
+  fetch_final_review_logs "$result_file"
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select((.session_id? // "") | startswith("final-event-id-"))
+    ] as $events
+    | ($events | length == 8)
+      and ([$events[].event_id] | unique | length == 6)
+      and ([ $events[] | select(.session_id == "final-event-id-base" and .source_event == "shared.fixture" and .event_id != null) ] as $base
+        | ($base | length == 3))
+      and ([ $events[] | select(.session_id == "final-event-id-trace-base") | .event_id ] | unique | length == 1)
+      and ([ $events[] | select(.session_id == "final-event-id-other-session") | .event_id ][0]
+        != [ $events[] | select(.session_id == "final-event-id-base" and .source_event == "shared.fixture") | .event_id ][0])
+      and ([ $events[] | select(.session_id == "final-event-id-base" and .source_event == "other.fixture") | .event_id ][0]
+        != [ $events[] | select(.session_id == "final-event-id-base" and .source_event == "shared.fixture") | .event_id ][0])
+      and ([ $events[] | select(.session_id == "final-event-id-trace-other-session") | .event_id ][0]
+        != [ $events[] | select(.session_id == "final-event-id-trace-base") | .event_id ][0])
+  ' "$result_file" >/dev/null; then
+    echo 'NG: event IDがagent/session/source_event/source identifierでnamespaceされていません' >&2
+    jq -c '[.data.result[] as $result | $result.values[]?[1] | fromjson | select((.session_id? // "") | startswith("final-event-id-")) | {agent:$result.stream.agent,session_id,source_event,event_id,event_timestamp}]' "$result_file" >&2
+    return 1
+  fi
+
+  local dedupe_query dedupe_file="$tmp_dir/final-review-event-id-dedupe.json"
+  dedupe_query='count by (agent) (sum by (agent, event_id) (count_over_time({schema_version="1"} | json | workspace="final-review-event-id" | event_id != "" [5m])))'
+  curl -fsS -G --data-urlencode "query=$dedupe_query" \
+    http://127.0.0.1:13100/loki/api/v1/query >"$dedupe_file"
+  if ! jq -e '
+    .status == "success"
+    and any(.data.result[]; .metric.agent == "claude_code" and (.value[1] | tonumber) == 5)
+    and any(.data.result[]; .metric.agent == "codex" and (.value[1] | tonumber) == 1)
+  ' "$dedupe_file" >/dev/null; then
+    echo 'NG: dashboard-style event_id dedupeでClaude=5/Codex=1になりません' >&2
+    cat "$dedupe_file" >&2
+    return 1
+  fi
+}
+
+assert_final_review_unknown_event_contract() {
+  local result_file="$tmp_dir/final-review-unknown-result.json"
+
+  fetch_final_review_logs "$result_file"
+  if ! jq -e '
+    [
+      .data.result[] as $result
+      | $result.values[]?[1]
+      | fromjson
+      | select(((.session_id? // "") | startswith("final-unknown-")) or ((.session_id? // "") | startswith("final-known-")))
+    ] as $events
+    | ($events | length == 6)
+      and ([ $events[] | select((.session_id? // "") | startswith("final-unknown-")) ] | length == 4)
+      and all($events[] | select((.session_id? // "") | startswith("final-unknown-"));
+        .unknown_event == true and .normalization_status == "partial"
+      )
+      and all($events[] | select((.session_id? // "") | startswith("final-known-"));
+        (.unknown_event != true) and .normalization_status == "complete"
+      )
+      and any($events[]; .session_id == "final-known-claude-retry" and .source_event == "claude_code.api_retries_exhausted")
+      and any($events[]; .session_id == "final-known-codex-api" and .source_event == "codex.api_request")
+  ' "$result_file" >/dev/null; then
+    echo 'NG: known event catalogまたはbody unknown_event markerが一致しません' >&2
+    jq -c '[.data.result[] as $result | $result.values[]?[1] | fromjson | select(((.session_id? // "") | startswith("final-unknown-")) or ((.session_id? // "") | startswith("final-known-"))) | {stream:$result.stream,line:.}]' "$result_file" >&2
+    return 1
+  fi
+
+  if jq -e 'any(.data.result[]; .stream | has("unknown_event"))' "$result_file" >/dev/null; then
+    echo 'NG: unknown_event markerがindexed stream labelへ追加されました' >&2
+    return 1
+  fi
+
+  local marker_file="$tmp_dir/final-review-unknown-marker.json"
+  run_session_health_loki_query \
+    "$telemetry_health_dashboard_path" "Unknown event / client" A "$marker_file" \
+    '.*' '' '.*' '' 'final-review-unknown'
+  if ! jq -e '
+    .status == "success"
+    and any(.data.result[]; .metric.agent == "claude_code" and (.value[1] | tonumber) == 3)
+    and any(.data.result[]; .metric.agent == "codex" and (.value[1] | tonumber) == 1)
+  ' "$marker_file" >/dev/null; then
+    echo 'NG: Telemetry Health unknown_event targetがClaude=3/Codex=1になりません' >&2
+    cat "$marker_file" >&2
+    return 1
+  fi
+}
+
 wait_for_otlp_endpoint() {
   local deadline=$((SECONDS + 30))
 
@@ -954,7 +1368,7 @@ assert_normalized_logs() {
     "logical_input_tokens", "uncached_input_tokens", "derived_total_tokens",
     "operation", "tool_native", "file_path", "target_paths", "path_scope",
     "reference_confidence", "search_pattern", "command_category", "detection_source",
-    "targets_truncated"
+    "targets_truncated", "unknown_event"
   ]'
   allowed_label_keys='[
     "agent", "client", "event_kind", "tool_category", "success", "schema_version"
@@ -1669,15 +2083,6 @@ assert_normalized_logs() {
       and (has("derived_total_tokens") | not);
 
     [.data.result[].values[]?[1] | fromjson] as $lines
-    | [
-        $lines[]
-        | select(
-            .session_id == "claude-token-negative"
-            or .session_id == "claude-token-nonnumeric"
-            or .session_id == "claude-token-missing-output"
-            or .session_id == "codex-token-cached-overflow"
-          )
-      ] as $invalid
     | any($lines[];
         .session_id == "claude-token-primary"
         and .normalization_status == "complete"
@@ -1759,16 +2164,52 @@ assert_normalized_logs() {
         and .derived_total_tokens == 36
         and (has("cache_write_input_tokens") | not)
       )
-      and ([$invalid[].session_id] | unique | sort) == [
-        "claude-token-missing-output",
-        "claude-token-negative",
-        "claude-token-nonnumeric",
-        "codex-token-cached-overflow"
-      ]
-      and all($invalid[];
-        .normalization_status == "partial"
+      and any($lines[];
+        .session_id == "claude-token-negative"
+        and .normalization_status == "partial"
         and .usage_scope == "model_response"
-        and no_token_values
+        and .cached_input_tokens == 0
+        and .cache_write_input_tokens == 0
+        and .output_tokens == 2
+        and (has("input_tokens") | not)
+        and (has("logical_input_tokens") | not)
+        and (has("uncached_input_tokens") | not)
+        and (has("derived_total_tokens") | not)
+      )
+      and any($lines[];
+        .session_id == "claude-token-nonnumeric"
+        and .normalization_status == "partial"
+        and .usage_scope == "model_response"
+        and .cached_input_tokens == 1
+        and .cache_write_input_tokens == 1
+        and .output_tokens == 2
+        and (has("input_tokens") | not)
+        and (has("logical_input_tokens") | not)
+        and (has("uncached_input_tokens") | not)
+        and (has("derived_total_tokens") | not)
+      )
+      and any($lines[];
+        .session_id == "claude-token-missing-output"
+        and .normalization_status == "partial"
+        and .usage_scope == "model_response"
+        and .input_tokens == 8
+        and .cached_input_tokens == 2
+        and .cache_write_input_tokens == 1
+        and .logical_input_tokens == 11
+        and .uncached_input_tokens == 9
+        and (has("output_tokens") | not)
+        and (has("derived_total_tokens") | not)
+      )
+      and any($lines[];
+        .session_id == "codex-token-cached-overflow"
+        and .normalization_status == "partial"
+        and .usage_scope == "model_response"
+        and .input_tokens == 10
+        and .output_tokens == 2
+        and .logical_input_tokens == 10
+        and .derived_total_tokens == 12
+        and (has("cached_input_tokens") | not)
+        and (has("uncached_input_tokens") | not)
       )
       and any($lines[];
         .session_id == "codex-turn-token-usage"
@@ -3100,7 +3541,7 @@ assert_behavior_prometheus_runtime() {
   deadline=$((SECONDS + 60))
   while (( SECONDS < deadline )); do
     if curl -fsS http://127.0.0.1:13090/-/ready >"$ready_file" 2>/dev/null \
-      && curl -fsS -G --data-urlencode 'query=codex_task_compact_total{agent="codex",service_name="codex"}' \
+      && curl -fsS -G --data-urlencode 'query=codex_task_compact_total{agent="codex",client="desktop"}' \
         2>/dev/null \
         http://127.0.0.1:13090/api/v1/query >"$probe_file" \
       && jq -e '.status == "success" and (.data.result | length == 1)' \
@@ -3123,7 +3564,8 @@ assert_behavior_prometheus_runtime() {
 
   now_seconds="$(date +%s)"
   jq --arg now "${now_seconds}000000000" '
-    (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[]) |= (
+    .resourceMetrics |= map(select([.scopeMetrics[].metrics[].name] | index("agent.activity") | not))
+    | (.resourceMetrics[].scopeMetrics[].metrics[] | select(.sum != null).sum.dataPoints[]) |= (
       .timeUnixNano = $now
       | if .asInt != null then .asInt = ((.asInt | tonumber) * 2 | floor | tostring) else . end
     )
@@ -3141,7 +3583,7 @@ assert_behavior_prometheus_runtime() {
   deadline=$((SECONDS + 30))
   while (( SECONDS < deadline )); do
     if curl -fsS -G \
-      --data-urlencode 'query=codex_task_compact_total{agent="codex",service_name="codex"}' \
+      --data-urlencode 'query=codex_task_compact_total{agent="codex",client="desktop"}' \
       http://127.0.0.1:13090/api/v1/query >"$probe_file" 2>/dev/null \
       && jq -e '
         .status == "success"
@@ -3338,32 +3780,28 @@ assert_native_metric_contract() {
   if [[ -z "$claude_line" || -z "$codex_line" || -z "$unknown_line" || -z "$count_lines" ]]; then
     echo 'NG: Claude/Codex/unknownのnative metric名または共通count metric名が維持されていません' >&2
     grep -E '^(claude|codex|custom|agent_telemetry)' "$metrics_file" >&2 || true
+    "${test_compose[@]}" logs --no-color otelcol-test >&2 || true
     return 1
   fi
 
   if [[ "$claude_line" != *'agent="claude_code"'* \
     || "$claude_line" != *'client="cli"'* \
     || "$claude_line" != *'session_id="claude-native-session-compat"'* \
-    || "$claude_line" != *'safe_label="safe-datapoint-label"'* \
-    || "$claude_line" != *'safe_resource="safe-resource-label"'* \
-    || "$claude_line" != *'safe_enabled="true"'* \
-    || "$claude_line" != *'safe_number="42"'* \
-    || "$claude_line" != *'safe_special="safe = quoted \"value\" \\ slash"'* \
+    || "$claude_line" != *'model="claude-opus-5[1m]"'* \
+    || "$claude_line" != *'query_source="auxiliary"'* \
+    || "$claude_line" != *'skill_name="risk-adaptive-engineering"'* \
+    || "$claude_line" != *'agent_name="task-reviewer"'* \
+    || "$claude_line" != *'decision="accept"'* \
     || "$claude_line" != *'type="input"'* ]]; then
-    echo 'NG: Claude native metricのagent/client、session互換、または既存safe labelが一致しません' >&2
+    echo 'NG: Claude native metricのclosed allowlist labelが維持されません' >&2
     printf '%s\n' "$claude_line" >&2
     return 1
   fi
 
   if [[ "$codex_line" != *'agent="codex"'* \
     || "$codex_line" != *'client="desktop"'* \
-    || "$codex_line" != *'safe_label="safe-datapoint-label"'* \
-    || "$codex_line" != *'safe_resource="safe-resource-label"'* \
-    || "$codex_line" != *'safe_enabled="true"'* \
-    || "$codex_line" != *'safe_number="42"'* \
-    || "$codex_line" != *'safe_special="safe = quoted \"value\" \\ slash"'* \
     || "$codex_line" != *'type="input"'* ]]; then
-    echo 'NG: Codex native metricのagent/clientまたは既存safe labelが一致しません' >&2
+    echo 'NG: Codex native metricのclosed allowlist labelが維持されません' >&2
     printf '%s\n' "$codex_line" >&2
     return 1
   fi
@@ -3371,34 +3809,36 @@ assert_native_metric_contract() {
   if [[ "$unknown_line" == *'agent='* \
     || "$unknown_line" == *'client='* \
     || "$unknown_line" == *'session_id='* \
-    || "$unknown_line" != *'safe_label="safe-datapoint-label"'* \
-    || "$unknown_line" != *'safe_resource="safe-resource-label"'* \
     || "$unknown_line" != *'type="input"'* ]]; then
-    echo 'NG: unknown metricのraw agent/clientが除去されないか、既存safe labelが維持されません' >&2
+    echo 'NG: unknown metricの名前/値またはclosed allowlist境界が一致しません' >&2
     printf '%s\n' "$unknown_line" >&2
     return 1
   fi
 
   if printf '%s\n%s\n' "$codex_lines" "$count_lines" \
-    | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator|session_source)="'; then
+    | grep -Eq '(^|[,{])(session_id|model|workspace|path|file_path|cwd|originator|session_source|safe_)'; then
     echo 'NG: Codex native metricまたは共通count metricへ高cardinality labelが追加されました' >&2
     printf '%s\n%s\n' "$codex_lines" "$count_lines" >&2
     return 1
   fi
 
   if printf '%s\n' "$claude_line" \
-    | grep -Eq '(^|[,{])(model|workspace|path|file_path|cwd|originator|session_source)="'; then
-    echo 'NG: Claude native metricでsession_id以外の高cardinality labelが維持されました' >&2
+    | grep -Eq '(^|[,{])(workspace|path|file_path|cwd|originator|session_source|safe_)'; then
+    echo 'NG: Claude native metricでclosed allowlist外labelが維持されました' >&2
     printf '%s\n' "$claude_line" >&2
     return 1
   fi
 
-  if [[ "$claude_line" != *'opaque_unix="[REDACTED_PATH]"'* \
-    || "$claude_line" != *'opaque_value="[REDACTED_PATH]"'* \
-    || "$codex_line" != *'opaque_unc="[REDACTED_PATH]"'* \
-    || "$codex_line" != *'opaque_value="[REDACTED_PATH]"'* ]]; then
-    echo 'NG: key名非依存のabsolute path値が閉じた定数へ非可逆置換されません' >&2
-    printf '%s\n%s\n' "$claude_line" "$codex_line" >&2
+  if ! printf '%s\n%s\n%s\n' "$claude_line" "$codex_lines" "$unknown_line" | ruby -e '
+    allowed = %w[agent client model type query_source skill_name agent_name decision session_id]
+    invalid = STDIN.each_line.filter_map do |line|
+      keys = line.scan(/(?:\{|,)([A-Za-z_][A-Za-z0-9_]*)="/).flatten
+      extra = keys - allowed
+      [line.strip, extra] unless extra.empty?
+    end
+    abort invalid.map { |line, extra| "#{extra.join(",")}: #{line}" }.join("\n") unless invalid.empty?
+  '; then
+    echo 'NG: native metricへclosed allowlist外labelがあります' >&2
     return 1
   fi
 
@@ -3461,6 +3901,28 @@ assert_native_metric_contract() {
     SPOOF_RESOURCE_MODEL_SHOULD_NOT_SURVIVE \
     SPOOF_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE \
     SPOOF_DATAPOINT_MODEL_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_RAW_PROMPT_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_RAW_TOOL_OUTPUT_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_RAW_TOOL_ARGS_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_RAW_TOOL_PATCH_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_CREDENTIAL_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_PASSWORD_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_USER_SHOULD_NOT_SURVIVE \
+    RESOURCE_METRIC_ACCOUNT_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_RAW_PROMPT_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_RAW_TOOL_OUTPUT_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_RAW_TOOL_ARGS_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_RAW_TOOL_PATCH_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_CREDENTIAL_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_PASSWORD_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_USER_SHOULD_NOT_SURVIVE \
+    DATAPOINT_METRIC_ACCOUNT_SHOULD_NOT_SURVIVE \
+    MODEL_PATH_SHOULD_NOT_SURVIVE \
+    QUERY_SOURCE_SECRET_SHOULD_NOT_SURVIVE \
+    'raw prompt should not survive' \
+    'git status should not survive' \
     /Users/metric-fixture/; do
     if grep -Fq "$forbidden" "$metrics_file"; then
       echo "NG: metricのresource/datapointから識別属性またはpathが除去されません: $forbidden" >&2
@@ -3518,10 +3980,10 @@ assert_codex_multi_datapoint_classification() {
   if [[ "$(printf '%s\n' "$codex_lines" | grep -c '^codex_turn_token_usage{' || true)" != "2" \
     || "$input_line" != *'agent="codex"'* \
     || "$input_line" != *'client="desktop"'* \
-    || "$input_line" != *'safe_label="safe-datapoint-label"'* \
     || "$output_line" != *'agent="codex"'* \
     || "$output_line" != *'client="desktop"'* \
-    || "$output_line" != *'safe_label="safe-second-datapoint"'* ]]; then
+    || "$input_line" != *'type="input"'* \
+    || "$output_line" != *'type="output"'* ]]; then
     echo 'NG: 同一Codex resourceの2 datapointがともdesktopへ分類されません' >&2
     printf '%s\n' "$codex_lines" >&2
     return 1
@@ -3535,7 +3997,7 @@ assert_native_count_spoof_boundary() {
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
   collector_logs="$("${test_compose[@]}" logs --no-color otelcol-test 2>&1 || true)"
-  positive_line="$(grep '^agent_activity_events_total{' "$metrics_file" | head -n 1 || true)"
+  positive_line="$(grep '^agent_activity_events_total ' "$metrics_file" | head -n 1 || true)"
 
   if grep -q '^agent_telemetry_events{' "$metrics_file" \
     || grep -Fq 'spoof_marker="native-spoof' "$metrics_file" \
@@ -3545,10 +4007,8 @@ assert_native_count_spoof_boundary() {
     return 1
   fi
 
-  if [[ "$positive_line" != *'positive_marker="native-positive-agent-activity"'* \
-    || "$positive_line" != *'safe_label="safe-positive-native"'* \
-    || "$positive_line" != *'safe_resource="safe-positive-resource"'* ]]; then
-    echo 'NG: reserved namespace外の通常native metricが維持されません' >&2
+  if [[ "$positive_line" != 'agent_activity_events_total 31' ]]; then
+    echo 'NG: reserved namespace外native metricの名前/値またはclosed属性境界が一致しません' >&2
     printf '%s\n' "$positive_line" >&2
     return 1
   fi
@@ -3829,7 +4289,9 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-health" ]]; then
   exit 0
 fi
 
-run_tokens_cache_runtime_test
+if [[ "${TELEMETRY_TEST_FOCUS:-}" != final-review-* ]]; then
+  run_tokens_cache_runtime_test
+fi
 query_start="$(( $(date +%s) - 120 ))000000000"
 
 render_fixture tests/fixtures/claude-logs.json "$tmp_dir/claude-logs-base.json"
@@ -3842,6 +4304,17 @@ make_service_name_client_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex
 make_resource_label_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-resource-labels.json"
 make_patch_allowlist_fixture "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-patch-allowlist.json"
 add_fixture_event_ids "$tmp_dir/codex-logs-base.json" "$tmp_dir/codex-logs.json"
+make_final_review_path_fixture \
+  "$tmp_dir/claude-logs-base.json" "$tmp_dir/codex-logs-base.json" \
+  "$tmp_dir/final-review-path.json"
+make_final_review_token_fixture \
+  "$tmp_dir/codex-logs-base.json" "$tmp_dir/final-review-token.json"
+make_final_review_event_id_fixture \
+  "$tmp_dir/claude-logs-base.json" "$tmp_dir/codex-logs-base.json" \
+  "$tmp_dir/final-review-event-id.json"
+make_final_review_unknown_event_fixture \
+  "$tmp_dir/claude-logs-base.json" "$tmp_dir/codex-logs-base.json" \
+  "$tmp_dir/final-review-unknown-event.json"
 jq --arg duplicate_time "$(( $(date +%s) + 1 ))000000000" '
   (.resourceLogs[].scopeLogs[].logRecords[].timeUnixNano) = $duplicate_time
 ' "$tmp_dir/codex-logs.json" >"$tmp_dir/codex-logs-duplicate.json"
@@ -3883,6 +4356,18 @@ curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/codex-patch-allowlist.json" \
   http://127.0.0.1:14318/v1/logs
 curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/final-review-path.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/final-review-token.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/final-review-event-id.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
+  --data-binary @"$tmp_dir/final-review-unknown-event.json" \
+  http://127.0.0.1:14318/v1/logs
+curl -fsS -H 'Content-Type: application/json' \
   --data-binary @"$tmp_dir/claude-metrics.json" \
   http://127.0.0.1:14318/v1/metrics
 curl -fsS -H 'Content-Type: application/json' \
@@ -3890,6 +4375,38 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:14318/v1/metrics
 
 wait_for_ingestion
+
+case "${TELEMETRY_TEST_FOCUS:-}" in
+  final-review-1)
+    assert_native_metric_contract
+    exit 0
+    ;;
+  final-review-2)
+    assert_final_review_path_contract
+    exit 0
+    ;;
+  final-review-3)
+    assert_final_review_token_contract
+    exit 0
+    ;;
+  final-review-4)
+    assert_final_review_event_id_contract
+    exit 0
+    ;;
+  final-review-5)
+    assert_final_review_unknown_event_contract
+    exit 0
+    ;;
+  final-review)
+    assert_native_metric_contract
+    assert_final_review_path_contract
+    assert_final_review_token_contract
+    assert_final_review_event_id_contract
+    assert_final_review_unknown_event_contract
+    exit 0
+    ;;
+esac
+
 assert_normalized_logs
 assert_overview_query_contract
 assert_normalized_log_count

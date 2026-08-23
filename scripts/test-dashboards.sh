@@ -1248,7 +1248,12 @@ assert_contract(
 partial_query = panel_expressions(health_panels_by_title.fetch("Partial normalization")).join("\n")
 assert_contract(partial_query.include?('normalization_status="partial"') && partial_query.include?("event_id"), "partial eventをdistinct集計していません")
 unknown_query = panel_expressions(health_panels_by_title.fetch("Unknown event / client")).join("\n")
-assert_contract(unknown_query.include?('source_event="unknown"') && unknown_query.include?('client="unknown"'), "unknown source/clientを分けて表示していません")
+assert_contract(
+  unknown_query.include?('unknown_event="true"') &&
+    !unknown_query.include?('source_event="unknown"') &&
+    unknown_query.include?('client="unknown"'),
+  "provider catalog外event markerとunknown clientを分けて表示していません"
+)
 token_error_query = panel_expressions(health_panels_by_title.fetch("Token derivation errors")).join("\n")
 assert_contract(
   token_error_query.include?("reported_total_tokens") && token_error_query.include?("derived_total_tokens") &&

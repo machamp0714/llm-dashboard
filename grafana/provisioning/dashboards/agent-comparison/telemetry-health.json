@@ -566,7 +566,7 @@
         "x": 16,
         "y": 14
       },
-      "description": "N/A: 対象field未観測。0: source/clientの既知値を観測してunknownが0なら問題なし。source_eventとclientを混同せずevent_idで重複排除します。",
+      "description": "N/A: 対象field未観測。0: provider catalog内event/clientの既知値を観測してunknownが0なら問題なし。AはJSON本文のunknown_event=true（event名欠損・不正・既知providerのcatalog外schema drift）、Bはindexed client=unknownを数え、両者を混同せずevent_idで重複排除します。unknown_eventはindexed labelではありません。",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -577,7 +577,7 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{agent}} / {{client}} unknown event",
-          "expr": "(count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | source_event=\"unknown\" | event_id != \"\" [$__range])))) or on (agent, client) ((count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) * 0)"
+          "expr": "(count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | unknown_event=\"true\" | event_id != \"\" [$__range])))) or on (agent, client) ((count by (agent, client) (sum by (agent, client, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) * 0)"
         },
         {
           "refId": "B",

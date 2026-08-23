@@ -190,6 +190,10 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-key-access-key) fixture='{"aws.access-key":"redacted"}' ;;
     privacy-value-unix-path) fixture='{"note":"/Users/alice/repository/file.txt"}' ;;
     privacy-value-windows-path) fixture='{"note":"C:\\Users\\alice\\repository\\file.txt"}' ;;
+    privacy-value-unc-path) fixture='{"note":"\\\\server\\share\\file.txt"}' ;;
+    privacy-value-rooted-backslash) fixture='{"note":"\\rooted\\file.txt"}' ;;
+    privacy-value-file-uri) fixture='{"note":"file:///Users/alice/repository/file.txt"}' ;;
+    privacy-value-remote-file-uri) fixture='{"note":"file://server/share/file.txt"}' ;;
     privacy-value-sk) fixture='{"note":"sk-fixture123456789"}' ;;
     privacy-value-api-key) fixture='{"note":"api-key=fixture123456"}' ;;
     privacy-value-password) fixture='{"note":"password=fixture123456"}' ;;
@@ -304,7 +308,9 @@ privacy_failure_scenarios=(
   privacy-key-patch-content privacy-key-raw-patch-content
   privacy-key-secret privacy-key-token privacy-key-credential privacy-key-password
   privacy-key-bearer privacy-key-access-key
-  privacy-value-unix-path privacy-value-windows-path privacy-value-sk privacy-value-api-key
+  privacy-value-unix-path privacy-value-windows-path privacy-value-unc-path
+  privacy-value-rooted-backslash privacy-value-file-uri privacy-value-remote-file-uri
+  privacy-value-sk privacy-value-api-key
   privacy-value-password privacy-value-bearer privacy-value-aws privacy-value-github privacy-value-email
 )
 for scenario in "${privacy_failure_scenarios[@]}"; do
