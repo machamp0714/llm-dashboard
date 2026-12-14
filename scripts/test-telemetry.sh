@@ -4430,6 +4430,10 @@ assert_queue_recovery() {
 
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
+  python3 tests/session-query.py
+  exit 0
+fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   python3 tests/omp-ingestion.py
   exit 0
@@ -4439,6 +4443,7 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then
   python3 tests/omp-ingestion.py --health
   exit 0
 fi
+python3 tests/session-query.py
 python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
 

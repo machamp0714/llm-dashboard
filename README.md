@@ -10,6 +10,7 @@ Claude CodeとCodexのOpenTelemetry telemetryをローカルDockerで受け、�
 - Prometheus: metricsを既定90日保存する。
 - Loki: logsを既定30日保存する。新schemaは正規化済みmetadataだけを保存する。
 - Grafana: 既存3 dashboardとAgent Comparison 6 dashboard、合計9 dashboardをprovisioningする。
+- セッション照会: Docker 内の読み取り専用の Loki 互換サービス。Grafana の標準 Loki データソースから受けたセッション集計を Loki の保存済み観測から作る。保存先と Grafana プラグインは追加しない。
 
 既存のClaude Code向けdashboardは次の3枚。
 

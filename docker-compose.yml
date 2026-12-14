@@ -82,6 +82,21 @@ services:
       timeout: 5s
       retries: 5
 
+  session-query:
+    image: python:3.13.11-alpine3.23
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["python3", "-B", "/app/session-query.py"]
+    volumes:
+      - ./scripts/session-query.py:/app/session-query.py:ro
+    restart: unless-stopped
+    depends_on:
+      loki:
+        condition: service_healthy
+
   grafana:
     image: ${GRAFANA_IMAGE}
     container_name: cc-grafana
@@ -105,3 +120,5 @@ services:
         condition: service_healthy
       loki:
         condition: service_healthy
+      session-query:
+        condition: service_started

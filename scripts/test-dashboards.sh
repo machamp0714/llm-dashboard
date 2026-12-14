@@ -235,12 +235,14 @@ comparison_dashboards.each do |path, dashboard|
 
   agent_query = dashboard_query(variables_by_name.fetch("agent"))
   client_query = dashboard_query(variables_by_name.fetch("client"))
+  session_view = [tokens_cache_path, investigation_editing_path].include?(path)
+  session_schema = session_view ? /schema_version(?:="1"|=~"1\|2")/ : /schema_version="1"/
   assert_contract(
-    agent_query.match?(/label_values\(\{[^}]*schema_version="1"[^}]*\},\s*agent\)/),
+    agent_query.match?(/label_values\(\{[^}]*#{session_schema}[^}]*\},\s*agent\)/),
     "agent variable がschema 1のlabel queryではありません: #{path}"
   )
   assert_contract(
-    client_query.match?(/label_values\(\{[^}]*schema_version="1"[^}]*agent=~"\$agent"[^}]*\},\s*client\)/),
+    client_query.match?(/label_values\(\{[^}]*#{session_schema}[^}]*agent=~"\$agent"[^}]*\},\s*client\)/),
     "client variable がagent連動のlabel queryではありません: #{path}"
   )
 
@@ -284,7 +286,9 @@ comparison_dashboards.each do |path, dashboard|
     selectors = query_without_templates.scan(/\{([^{}]*)\}/).flatten
     assert_contract(!selectors.empty?, "Loki query にstream selectorがありません: #{path}: #{query}")
     selectors.each do |selector|
-      assert_contract(selector.include?('schema_version="1"'), "Loki query がschema_version=1を起点にしていません: #{path}: #{query}")
+      next if session_view && selector.match?(/\Allm_dashboard_view="[a-z_]*"\z/)
+      schema_ok = selector.match?(session_schema) || (session_view && selector.include?('schema_version="2"'))
+      assert_contract(schema_ok, "Loki query が承認されたスキーマを起点にしていません: #{path}: #{query}")
       labels = selector.scan(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:!?=~?)/).flatten
       unexpected_labels = labels - allowed_loki_labels
       assert_contract(unexpected_labels.empty?, "Loki indexed selectorに高cardinality labelがあります: #{path}: #{unexpected_labels.join(', ')}")
@@ -439,9 +443,15 @@ assert_contract(token_data_panels.length == required_token_panel_titles.length, 
 
 token_row_titles = Array(tokens_cache["panels"]).select { |panel| panel["type"] == "row" }.map { |panel| panel["title"] }
 assert_contract(
-  token_row_titles == ["Volume", "Cache efficiency", "Warm behavior", "Data quality"],
+  token_row_titles == ["Volume", "Cache efficiency", "Warm behavior", "Data quality", "セッションの入力を見直す"],
   "token/cache rowの順序が不正です: #{token_row_titles.join(' -> ')}"
 )
+
+session_row = tokens_cache.fetch("panels").find { |panel| panel["title"] == "セッションの入力を見直す" }
+assert_contract(session_row["collapsed"] && session_row.fetch("panels").map { |panel| panel["type"] } == %w[table barchart table], "セッション行が標準の折りたたみ棒・表ではありません")
+session_bar = session_row.fetch("panels")[1]
+assert_contract(session_bar.dig("options", "orientation") == "horizontal" && session_bar.dig("options", "stacking") == "normal", "入力の内訳は横向きの通常の積み上げ棒で表示します")
+assert_contract(tokens_cache.dig("time", "from") == "now-1h" && overview.fetch("links").any? { |link| link["url"].include?("from=now-6h") }, "既定の1時間と専用の6時間リンクが必要です")
 
 token_data_panels.each do |panel|
   description = panel["description"].to_s

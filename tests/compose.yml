@@ -63,6 +63,26 @@ services:
         aliases:
           - loki
 
+  session-query-test:
+    image: python:3.13.11-alpine3.23
+    environment:
+      SESSION_QUERY_ROW_LIMIT: "24"
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["python3", "-B", "/app/session-query.py"]
+    volumes:
+      - ../scripts/session-query.py:/app/session-query.py:ro
+    depends_on:
+      loki-test:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - session-query
+
 volumes:
   otelcol-test-data: {}
   loki-test-data: {}

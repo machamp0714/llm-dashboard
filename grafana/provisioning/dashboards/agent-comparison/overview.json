@@ -2,6 +2,11 @@
   "uid": "agent-comparison-overview",
   "title": "Agent Comparison - 全体比較",
   "description": "同じ期間とfilterでClaude CodeとCodexのCoverage、Token flow、Behavior、Latencyを比較します。",
+  "links": [{
+    "type": "link", "title": "トークンとキャッシュ（直近6時間）",
+    "url": "/d/agent-comparison-tokens-cache?from=now-6h&to=now",
+    "includeVars": true, "keepTime": false, "targetBlank": false, "icon": "dashboard"
+  }],
   "schemaVersion": 39,
   "version": 1,
   "editable": false,
