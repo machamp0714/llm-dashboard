@@ -46,7 +46,11 @@ def options(directive):
             raise ValueError('不正な絞り込み条件')
         # Grafana percentencode joins a multi-select with commas before encoding.
         # The existing filter fields and session IDs do not admit commas.
-        values = tuple(unquote(match[2], errors='strict').split(','))
+        decoded = unquote(match[2], errors='strict')
+        # Loki dashboard interpolation represents a multiple choice as {a,b}.
+        if decoded.startswith('{') and decoded.endswith('}'):
+            decoded = decoded[1:-1]
+        values = tuple(decoded.split(','))
         if len(values) > 32 or any(len(value) > 256 for value in values):
             raise ValueError('絞り込み条件の上限')
         filters[match[1]] = () if any(v in ('', '.*', '$__all') for v in values) else values

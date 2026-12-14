@@ -152,6 +152,29 @@ elif [[ "$arguments" == *'/api/v1/label/__name__/values'* ]]; then
   else
     printf '%s\n' '{"status":"success","data":["claude_code_token_usage_tokens_total","codex_api_request_total","agent_telemetry_events_total","otelcol_process_uptime"]}'
   fi
+elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'schema_version="2"'* ]]; then
+  fixture=''
+  case "$scenario" in
+    privacy-omp-safe) fixture='{"agent":"omp","schema_version":"2","model":"example-model","seq":1}' ;;
+    privacy-omp-path) fixture='{"agent":"omp","model":"/fixture/local/path","seq":1}' ;;
+    privacy-omp-title) fixture='{"agent":"omp","title":"fixture","seq":1}' ;;
+  esac
+  if [[ -n "$fixture" ]] && ruby - "$fixture" "$@" <<'RUBY'
+fixture = ARGV.shift
+query = ARGV.find { |arg| arg.start_with?("query=") }
+eval_at = ARGV.find { |arg| arg.start_with?("time=") }
+exit 1 unless eval_at && eval_at.delete_prefix("time=").to_i / 1_000_000_000 >= Time.now.to_i - 86400
+exit 0 if query.include?("[30d]")
+condition = query.match(/(!~|\|~)\s*`(.*?)`\s*\[3d\]/)
+exit 2 unless condition
+matched = Regexp.new(condition[2]).match?(fixture)
+exit ((condition[1] == "|~" ? matched : !matched) ? 0 : 1)
+RUBY
+  then
+    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"1"]}]}}'
+  else
+    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
+  fi
 elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$scenario" == privacy-* ]]; then
   case "$scenario" in
     privacy-key-raw-exact) fixture='{"raw":"redacted"}' ;;
@@ -205,6 +228,7 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-safe) fixture='{"event_id":"hash","source_event":"event","normalization_status":"ok","session_id":"opaque","turn_id":"opaque","success":true,"event_timestamp":1,"model":"gpt","workspace":"repo","workspace_basis":"resource","originator":"cli","session_source":"exec","duration_ms":1,"app_version":"1","approval_policy":"ask","sandbox_policy":"read-only","approval_decision":"approved","attempt":1,"usage_scope":"model_response","input_tokens":8,"cached_input_tokens":4,"cache_write_input_tokens":2,"output_tokens":3,"reasoning_output_tokens":1,"reported_total_tokens":11,"logical_input_tokens":12,"uncached_input_tokens":8,"derived_total_tokens":15,"operation":"search","tool_native":"Search","file_path":"src/main.rb","target_paths":["src/main.rb"],"path_scope":"workspace","reference_confidence":"exact","search_pattern":"literal","command_category":"shell","detection_source":"native","targets_truncated":false}' ;;
     privacy-safe-risk-adaptive) fixture='{"skill_name":"risk-adaptive-engineering"}' ;;
     privacy-safe-tasks-keeper) fixture='{"agent_name":"tasks-keeper"}' ;;
+    privacy-omp-*) fixture='{}' ;;
     *) exit 96 ;;
   esac
 
@@ -315,6 +339,7 @@ privacy_failure_scenarios=(
   privacy-value-rooted-backslash privacy-value-file-uri privacy-value-remote-file-uri
   privacy-value-sk privacy-value-segment-sk privacy-value-api-key
   privacy-value-password privacy-value-bearer privacy-value-aws privacy-value-github privacy-value-email
+  privacy-omp-path privacy-omp-title
 )
 for scenario in "${privacy_failure_scenarios[@]}"; do
   failure_output="$task10_tmp_dir/$scenario.out"
@@ -327,7 +352,7 @@ for scenario in "${privacy_failure_scenarios[@]}"; do
   fi
 done
 
-for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keeper; do
+for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keeper privacy-omp-safe; do
   privacy_safe_output="$task10_tmp_dir/$scenario.out"
   if ! run_task10_make "$scenario" smoke "$privacy_safe_output"; then
     echo "NG: make smokeがsafe fieldをprivacy違反として扱います: $scenario" >&2

@@ -79,7 +79,7 @@ def tool_tests(when):
               ('codex', dict(old, event_id='read-3', file_path='other/example.txt', success=False)),
               ('omp', observed), ('omp', unknown), ('omp', missing_model), ('omp', separate)]
     put(events, when)
-    tools = query(dash, 'ツール実行順序', a, b, agent='omp', session=PARENT, source=SOURCE)
+    tools = query(dash, 'ツール実行順序', a, b, agent='%7Bomp%7D', session=PARENT, source=SOURCE)
     assert [r['operation'] for r in sorted(tools, key=lambda r: r['order'])] == ['read','unknown','read']
     assert {r['outcome'] for r in tools} == {'不明','失敗'}
     assert sum(r['operation'] == 'read' for r in query(dash, 'ツール実行順序', a, b, agent='omp',
@@ -129,6 +129,8 @@ def main():
     assert all(r.get('session_key') not in ('missing', COLLISION) for r in bars)
     selected, = query(dash, '期間内のセッション', a, b, agent='omp', provider='other', model='second')
     assert (selected['session_key'], selected['responses'], selected['uncached'], selected['scope']) == (PARENT, 1, 15, '選択モデルの応答分')
+    multiple, = query(dash, '期間内のセッション', a, b, agent='%7Bomp%7D', provider='%7Bother%2Cunknown%7D')
+    assert (multiple['session_key'], multiple['responses'], multiple['uncached']) == (PARENT, 2, 20)
     none, = query(dash, '対象と集計の状態', a-1_000_000_000, a-100_000_000)
     assert none['total_count'] == 0 and none['state'] == '対象0件'
     later = when + 1_000_000_000

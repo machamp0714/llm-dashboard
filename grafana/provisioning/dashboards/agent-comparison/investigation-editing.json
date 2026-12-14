@@ -147,7 +147,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^(Claude Code|Codex|omp)$/",
           "values": false
         }
       },
@@ -224,7 +224,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^(Claude Code|Codex|omp)$/",
           "values": false
         }
       },
@@ -286,7 +286,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^(Claude Code|Codex|omp)$/",
           "values": false
         }
       },
@@ -534,7 +534,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": "",
+          "fields": "/^(Claude Code|Codex|omp)$/",
           "values": false
         }
       },
