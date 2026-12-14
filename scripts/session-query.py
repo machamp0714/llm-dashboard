@@ -247,11 +247,11 @@ def tool_views(events, filters, errors):
             continue
         records = selected[agent]
         references = [event for event in records if event.get('operation') in ('read', 'search', 'grep', 'glob')]
-        reads = [event for event in references if event['operation'] == 'read']
-        known = [event for event in reads if event.get('file_path') or event.get('target_paths')]
+        known = [event for event in references if event.get('file_path') or event.get('target_paths')]
+        known_reads = [event for event in known if event['operation'] == 'read']
         destinations = collections.Counter(
             (*identity(event), event.get('workspace'), path)
-            for event in known
+            for event in known_reads
             if identity(event)[2] and event.get('reference_confidence') == 'exact'
             for path in set(event.get('target_paths') or [event['file_path']])
         )
@@ -261,9 +261,9 @@ def tool_views(events, filters, errors):
         column = f'value_{agent}'
         views['tool_reference'][column] = '取得分 ' + str(len(references)) if errors else str(len(references)) if records else '未受信'
         views['tool_coverage'][column] = ('取得非対応' if agent == 'omp' else '取得分・不明' if errors
-                                          else f'{len(known)/len(reads):.1%}' if reads else '分母ゼロ' if records else '未受信')
+                                          else f'{len(known)/len(references):.1%}' if references else '分母ゼロ' if records else '未受信')
         views['tool_reread'][column] = ('取得非対応' if agent == 'omp' else '取得分・不明' if errors
-                                        else f'{sum(count-1 for count in destinations.values())}件（下限）' if known
+                                        else f'{sum(count-1 for count in destinations.values())}件（下限）' if known_reads
                                         else '不明' if records else '未受信')
         views['tool_failure'][column] = ('取得分・不明' if errors else f'{rate} / 成否不明 {len(records)-observed}件'
                                          if records else '未受信')
