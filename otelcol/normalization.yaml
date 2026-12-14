@@ -481,6 +481,82 @@ processors:
           - set(attributes["schema_version"], "1")
           - set(attributes["normalization_complete"], "true")
 
+  filter/drop_omp:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'resource.attributes["service.name"] == "llm-dashboard.omp"'
+
+  filter/only_omp:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'resource.attributes["service.name"] != "llm-dashboard.omp"'
+
+  filter/drop_invalid_omp:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'not IsString(attributes["source_key"]) or not IsMatch(attributes["source_key"], "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")'
+        - 'not IsString(attributes["record_key"]) or not IsMatch(attributes["record_key"], "^[0-9a-f]{64}$")'
+        - 'attributes["event_kind"] != "token_usage" and attributes["event_kind"] != "tool_activity"'
+        - 'not IsInt(attributes["seq"]) or attributes["seq"] < 1'
+        - 'time_unix_nano == 0'
+        - 'attributes["agent_role"] != "main" and attributes["agent_role"] != "subagent" and attributes["agent_role"] != "advisor"'
+
+  transform/normalize_omp:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - set(cache["kind"], attributes["event_kind"])
+          - set(cache["safe"], ParseJSON("{}"))
+          - set(cache["safe"]["agent"], "omp")
+          - set(cache["safe"]["client"], "cli")
+          - set(cache["safe"]["event_kind"], cache["kind"])
+          - set(cache["safe"]["schema_version"], "2")
+          - set(cache["safe"]["source_key"], attributes["source_key"])
+          - set(cache["safe"]["record_key"], attributes["record_key"])
+          - set(cache["safe"]["seq"], attributes["seq"])
+          - set(cache["safe"]["agent_role"], attributes["agent_role"])
+          - set(cache["safe"]["attribution"], "unknown")
+          - set(cache["safe"]["session_key"], attributes["session_key"]) where IsString(attributes["session_key"]) and IsMatch(attributes["session_key"], "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+          - set(cache["safe"]["attribution"], "observed") where cache["safe"]["session_key"] != nil
+          - set(cache["safe"]["provider"], "unknown")
+          - set(cache["safe"]["model"], "unknown")
+          - set(cache["safe"]["provider"], attributes["provider"]) where IsString(attributes["provider"]) and Len(attributes["provider"]) <= 128 and IsMatch(attributes["provider"], "^[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(\\[[A-Za-z0-9]{1,6}\\])?$") and not IsMatch(attributes["provider"], "(?i)(^|[._:+-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._:+-]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}")
+          - set(cache["safe"]["model"], attributes["model"]) where IsString(attributes["model"]) and Len(attributes["model"]) <= 128 and IsMatch(attributes["model"], "^[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(\\[[A-Za-z0-9]{1,6}\\])?$") and not IsMatch(attributes["model"], "(?i)(^|[._:+-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._:+-]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}")
+          - set(cache["safe"]["usage_state"], "unknown") where cache["kind"] == "token_usage"
+          - set(cache["safe"]["usage_state"], "invalid") where cache["kind"] == "token_usage" and (attributes["usage_state"] == "invalid" or attributes["usage_state"] == "observed")
+          - set(cache["valid_tokens"], true) where cache["kind"] == "token_usage" and attributes["usage_state"] == "observed" and IsInt(attributes["input_tokens"]) and attributes["input_tokens"] >= 0 and attributes["input_tokens"] <= 9007199254740991 and IsInt(attributes["cache_read_tokens"]) and attributes["cache_read_tokens"] >= 0 and attributes["cache_read_tokens"] <= 9007199254740991 and IsInt(attributes["cache_write_tokens"]) and attributes["cache_write_tokens"] >= 0 and attributes["cache_write_tokens"] <= 9007199254740991 and IsInt(attributes["output_tokens"]) and attributes["output_tokens"] >= 0 and attributes["output_tokens"] <= 9007199254740991 and IsInt(attributes["total_tokens"]) and attributes["total_tokens"] > 0 and attributes["total_tokens"] <= 9007199254740991 and attributes["total_tokens"] == attributes["input_tokens"] + attributes["cache_read_tokens"] + attributes["cache_write_tokens"] + attributes["output_tokens"]
+          - set(cache["safe"]["usage_state"], "observed") where cache["valid_tokens"] == true
+          - set(cache["safe"]["input_tokens"], attributes["input_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["cache_read_tokens"], attributes["cache_read_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["cache_write_tokens"], attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["output_tokens"], attributes["output_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["total_tokens"], attributes["total_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["uncached_input_tokens"], attributes["input_tokens"] + attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["logical_input_tokens"], attributes["input_tokens"] + attributes["cache_read_tokens"] + attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["tool_category"], "unknown") where cache["kind"] == "tool_activity"
+          - set(cache["safe"]["operation"], "unknown") where cache["kind"] == "tool_activity"
+          - set(cache["safe"]["detection_source"], "unknown") where cache["kind"] == "tool_activity"
+          - set(cache["safe"]["tool_category"], attributes["tool_category"]) where cache["kind"] == "tool_activity" and IsString(attributes["tool_category"]) and IsMatch(attributes["tool_category"], "^(file|edit|search|shell|web|subagent)$")
+          - set(cache["safe"]["operation"], attributes["operation"]) where cache["kind"] == "tool_activity" and IsString(attributes["operation"]) and IsMatch(attributes["operation"], "^(read|edit|write|grep|glob|execute|search|delegate|lsp)$")
+          - set(cache["safe"]["detection_source"], "tool_name") where cache["kind"] == "tool_activity" and cache["safe"]["operation"] != "unknown"
+          - set(cache["safe"]["outcome_state"], "unknown") where cache["kind"] == "tool_activity"
+          - set(cache["safe"]["outcome_state"], "observed") where cache["kind"] == "tool_activity" and IsBool(attributes["success"])
+          - set(cache["safe"]["success"], attributes["success"]) where cache["kind"] == "tool_activity" and IsBool(attributes["success"])
+          - set(cache["safe"]["record_digest"], SHA256(String(cache["safe"])))
+          - set(cache["safe"]["observed_at"], UnixMilli(Now()))
+          - set(trace_id, TraceID(0x00000000000000000000000000000000))
+          - set(span_id, SpanID(0x0000000000000000))
+          - set(body, cache["safe"])
+          - set(attributes, ParseJSON("{}"))
+          - set(attributes["agent"], "omp")
+          - set(attributes["client"], "cli")
+          - set(attributes["event_kind"], cache["kind"])
+          - set(attributes["schema_version"], "2")
+
   filter/drop_unsafe:
     error_mode: propagate
     logs:

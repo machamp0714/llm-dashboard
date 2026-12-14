@@ -216,12 +216,31 @@ assert_schema_privacy() {
   echo '  OK: 禁止key/valueなし'
 }
 
+assert_omp_privacy() {
+  local loki_url result_file keys scalar valid value_query
+  loki_url="$(loki_endpoint)"
+  result_file="$smoke_tmp_dir/privacy-omp.json"
+  keys='agent|client|event_kind|schema_version|source_key|record_key|record_digest|session_key|seq|agent_role|attribution|provider|model|usage_state|input_tokens|cache_read_tokens|cache_write_tokens|output_tokens|total_tokens|logical_input_tokens|uncached_input_tokens|tool_category|operation|detection_source|success|outcome_state|observed_at'
+  scalar='(?:true|false|[0-9]+|"[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(?:\[[A-Za-z0-9]{1,6}\])?")'
+  valid='^[[:space:]]*\{[[:space:]]*"('"$keys"')"[[:space:]]*:[[:space:]]*'"$scalar"'([[:space:]]*,[[:space:]]*"('"$keys"')"[[:space:]]*:[[:space:]]*'"$scalar"')*[[:space:]]*\}[[:space:]]*$'
+  query_loki "$loki_url" 'sum(count_over_time({agent="omp",schema_version="2"} !~ `'"$valid"'` [30d]))' "$result_file"
+  local key_count
+  key_count="$(jq -r '[.data.result[].value[1] | tonumber] | add // 0' "$result_file")"
+  value_query='sum(count_over_time({agent="omp",schema_version="2"} |~ `(?i):[[:space:]]*"[^"]*(?:sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(?:api[_-]?key|access[_-]?key|password|secret)[=:][^"]+|[^"[:space:]@]+@[^"[:space:]@]+[.][a-z]{2,})` [30d]))'
+  query_loki "$loki_url" "$value_query" "$result_file"
+  local value_count
+  value_count="$(jq -r '[.data.result[].value[1] | tonumber] | add // 0' "$result_file")"
+  printf '  omp schema v2 privacy違反: 形式=%s件、値=%s件\n' "$key_count" "$value_count"
+  (( key_count + value_count == 0 ))
+}
+
 run_smoke() {
   assert_compose_services
   assert_http_health
   print_metric_summary
   print_log_summary
   assert_schema_privacy
+  assert_omp_privacy
   echo 'smoke summary: health/API/privacy=OK、未受信は上記参照'
 }
 

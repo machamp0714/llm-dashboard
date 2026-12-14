@@ -67,6 +67,16 @@ Codex設定の公式source:
 - [Configuration Reference](https://learn.chatgpt.com/docs/config-file/config-reference)
 - [Advanced Configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry)
 
+## omp の観測元
+
+`make omp-send` は、モデルを呼ばない `omp stats --summary` で統計を同期してから、`~/.omp/stats.db` の応答・ツール完了の表を読み取り専用で取得する。
+同期が失敗した回は送信しない。既定の送信先は `127.0.0.1:4318` の Collector で、ポートを変えた場合は同じ `OTLP_HTTP_PORT` を `make omp-send` に渡す。
+
+送るのは発生時刻、登録済み観測元・記録・最上位セッションのキー、連番、役割、検証済みのモデルと提供元、使用量、操作の分類と成否に限る。
+セッションファイルは読まず、パス・タイトル・会話の本文・ツールの対象や入出力を送らない。
+送信元の登録キーと連番は `${XDG_STATE_HOME:-$HOME/.local/state}/llm-dashboard/omp.db` に保存する。
+同じ記録を識別するため、このファイルは同期や再起動の際に取り直さない。
+
 ## Privacy境界
 
 新schemaのLoki logへ保存するのは、比較とhealth確認に必要な閉じたsafe fieldだけである。主な保存対象は次のとおり。
@@ -88,7 +98,8 @@ Codex設定の公式source:
 - user、account、organization、tenantのID・名前・email
 - raw request/response bodyやerror detail
 
-`make smoke`のprivacy監査は`schema_version="1"`だけを対象にし、禁止key/valueの件数だけを表示する。保存内容そのものはterminalへ出さない。30日移行中の旧raw schemaは監査へ混ぜない。
+`make smoke` のプライバシー監査は、正規化済みの schema 1 と omp の schema 2 を対象にし、違反件数だけを表示する。
+保存内容や移行前の未正規化ログは表示しない。
 
 ## 動作確認
 

@@ -54,6 +54,9 @@ services:
       - 127.0.0.1:13100:3100
     healthcheck:
       test: [CMD, wget, -q, -O-, http://localhost:3100/ready]
+      interval: 1s
+      timeout: 2s
+      retries: 20
     networks:
       default:
         aliases:

@@ -4428,6 +4428,11 @@ assert_queue_recovery() {
 
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
+  python3 tests/omp-ingestion.py
+  exit 0
+fi
+python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
 
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then

@@ -39,6 +39,14 @@ exporters:
       initial_interval: 1s
       max_interval: 30s
       max_elapsed_time: 10m
+  otlphttp/loki_omp:
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+    sending_queue:
+      enabled: false
+    retry_on_failure:
+      enabled: false
 
 extensions:
   health_check:
@@ -71,6 +79,7 @@ service:
     logs:
       receivers: [otlp]
       processors:
+        - filter/drop_omp
         - filter/drop_sensitive_events
         - transform/normalize_logs
         - filter/drop_unsafe
@@ -81,9 +90,19 @@ service:
     logs/normalized_count:
       receivers: [otlp]
       processors:
+        - filter/drop_omp
         - filter/drop_sensitive_events
         - transform/normalize_logs
         - filter/drop_unsafe
         - transform/finalize_logs
         - batch
       exporters: [count/normalized_logs]
+    logs/omp:
+      receivers: [otlp]
+      processors:
+        - filter/only_omp
+        - filter/drop_invalid_omp
+        - transform/normalize_omp
+        - transform/finalize_logs
+        - groupbyattrs/normalized_labels
+      exporters: [otlphttp/loki_omp]
