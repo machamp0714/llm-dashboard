@@ -82,6 +82,21 @@ Codex設定の公式source:
 受理・拒否・重複・期限外は送信回ごとの件数で、トークン数ではない。
 Prometheus の最終受信は Collector がこの報告を受けた時刻を示す。同期に失敗した回は報告も送らない。
 
+### omp の定期送信
+
+macOS では、普段使う利用者アカウントで定期送信を設定する。
+管理者権限は不要。
+
+```bash
+make omp-schedule-install
+make omp-schedule-uninstall   # 定期送信を止めるとき
+```
+
+利用者の LaunchAgent が、登録時と以後15分ごとに `make omp-send` と同じ送信処理を実行する。
+15分は実行間隔であり、Mac のスリープや Collector の停止中に到着することまでは保証しない。
+ログは `~/Library/Logs/com.llm-dashboard.omp.log` に件数と成功・失敗の状態だけを残す。
+定期送信を外しても、再送の判定に使う台帳は残す。
+
 ## Privacy境界
 
 新schemaのLoki logへ保存するのは、比較とhealth確認に必要な閉じたsafe fieldだけである。主な保存対象は次のとおり。
