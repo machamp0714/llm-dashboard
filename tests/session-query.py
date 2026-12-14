@@ -1,8 +1,10 @@
 """Assert the provisioned panel queries against a real isolated Loki."""
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 DASHBOARDS = Path('grafana/provisioning/dashboards/agent-comparison')
@@ -59,6 +61,41 @@ def omp(session, key, count, role='main', provider='example', model='new'):
             'cache_read_tokens': 5, 'output_tokens': 4}
 
 
+def tool_tests(when):
+    a, b = when - 1, when + 10_000
+    dash = 'investigation-editing'
+    path = 'workspace/example.txt'
+    old = {'event_kind':'tool_activity', 'session_id':PARENT, 'model':'legacy', 'operation':'read',
+           'file_path':path, 'workspace':'fixture', 'workspace_basis':'project',
+           'reference_confidence':'exact', 'detection_source':'dedicated_tool'}
+    observed = dict(omp(PARENT, 21, 0), event_kind='tool_activity', operation='read',
+                    detection_source='tool_name', success=False)
+    unknown = dict(omp(PARENT, 22, 0), event_kind='tool_activity', operation='unknown')
+    missing_model = dict(omp(PARENT, 23, 0, model='unknown'), event_kind='tool_activity',
+                         operation='read', detection_source='tool_name')
+    separate = dict(omp(PARENT, 24, 0), source_key='00000000-0000-4000-8000-000000000002',
+                    event_kind='tool_activity', operation='edit', success=True)
+    events = [('codex', dict(old, event_id='read-1', success=True)), ('codex', dict(old, event_id='read-2')),
+              ('codex', dict(old, event_id='read-3', file_path='other/example.txt', success=False)),
+              ('omp', observed), ('omp', unknown), ('omp', missing_model), ('omp', separate)]
+    put(events, when)
+    tools = query(dash, 'ツール実行順序', a, b, agent='omp', session=PARENT, source=SOURCE)
+    assert [r['operation'] for r in sorted(tools, key=lambda r: r['order'])] == ['read','unknown','read']
+    assert {r['outcome'] for r in tools} == {'不明','失敗'}
+    assert sum(r['operation'] == 'read' for r in query(dash, 'ツール実行順序', a, b, agent='omp',
+              session=PARENT, source=SOURCE, model='new')) == 1
+    assert len(query(dash, 'ツール実行順序', a, b)) == 7
+    data, = query(dash, 'Reread Count / Ratio', a, b, agent='omp', session=PARENT, source=SOURCE)
+    assert data['value_omp'] == '取得非対応'
+    data, = query(dash, 'Reread Count / Ratio', a, b, agent='codex', session=PARENT, source='codex')
+    assert data['value_codex'] == '1件（下限）'
+    coverage, = query(dash, 'Reference Coverage Ratio', a, b, agent='codex', session=PARENT, source='codex')
+    count, = query(dash, 'Reference Events', a, b, agent='codex', session=PARENT, source='codex')
+    assert coverage['value_codex'] == '100.0%' and count['value_codex'] == '3'
+    data, = query(dash, 'ツール失敗率と成否不明', a, b, agent='codex', session=PARENT, source='codex')
+    assert data['value_codex'] == '50.0% / 成否不明 1件'
+    assert all(path not in json.dumps(r) and 'file_path' not in r for r in tools)
+
 def main():
     when = time.time_ns() - 4 * 24 * 60 * 60 * 10**9
     events = [('claude_code', legacy(f'cc-{i:02}', i + 10, f'c{i}')) for i in range(12)]
@@ -83,6 +120,11 @@ def main():
     child, = [r for r in rows if r.get('session_key') == COLLISION]
     assert (parent['main'], parent['subagent'], parent['advisor']) == (45,15,5)
     assert parent['session'] != child['session'] and len(parent['session']) > 8
+    link = urlsplit(parent['action_url'])
+    assert link.path == '/d/agent-comparison-investigation-editing'
+    values = parse_qs(link.query)
+    assert values['from'] == [str(a // 1_000_000)] and values['to'] == [str(b // 1_000_000)]
+    assert values['var-agent'] == ['omp'] and values['var-source'] == [SOURCE] and values['var-session'] == [PARENT]
     assert child['missing_reason'] == '競合' and child['uncached'] is None
     assert all(r.get('session_key') not in ('missing', COLLISION) for r in bars)
     selected, = query(dash, '期間内のセッション', a, b, agent='omp', provider='other', model='second')
@@ -99,8 +141,24 @@ def main():
     assert query(dash, '非キャッシュ入力の上位', a, b) == []
     available = query(dash, '期間内のセッション', a, b)
     assert any(row['session_key'] == 'available' and row['scope'] == '取得分' for row in available)
+    tool_tests(when + 2_000_000_000)
     print('OK: actual session panel queries distinguish sources, deduplicate, rank, keep partial observations and filter responses')
 
 
+def verify_legacy_reference_panels():
+    end = time.time_ns()
+    expected = {
+        'Reference Events': {'value_claude_code':'3','value_codex':'1'},
+        'Reference Coverage Ratio': {'value_claude_code':'100.0%','value_codex':'100.0%'},
+        'Reread Count / Ratio': {'value_claude_code':'1件（下限）'},
+    }
+    for panel, fields in expected.items():
+        result, = query('investigation-editing', panel, end - 5*60*10**9, end, workspace='behavior-bench')
+        assert all(result.get(key) == value for key,value in fields.items()), f'{panel} did not preserve legacy observations'
+
+
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--legacy-reference']:
+        verify_legacy_reference_panels()
+    else:
+        main()

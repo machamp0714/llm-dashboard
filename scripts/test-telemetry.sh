@@ -3410,7 +3410,17 @@ run_behavior_loki_query() {
   local query
 
   query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id" "$workspace")"
-  if ! curl -sS -G --data-urlencode "query=$query" \
+  if [[ "$query" == *llmd_scope* ]]; then
+    query="${query//\$\{session:percentencode\}/.*}"
+    query="${query//\$\{source:percentencode\}/.*}"
+    "${test_compose[@]}" exec -T session-query-test python3 -c '
+import sys
+from urllib.parse import urlencode
+from urllib.request import urlopen
+with urlopen("http://127.0.0.1:8080/loki/api/v1/query?" + urlencode({"query":sys.argv[1]}), timeout=8) as response:
+    print(response.read().decode())
+' "$query" >"$result_file"
+  elif ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
     echo "NG: behavior queryをLokiへ送信できません: $title/$ref_id" >&2
     return 1
@@ -3478,6 +3488,7 @@ assert_behavior_loki_query_parser() {
     | select(.datasource.uid == "loki")
     | .title as $title
     | .targets[]?
+    | select(.expr | startswith("{llm_dashboard_view=") | not)
     | [$title, .refId]
     | @tsv
   ' "$investigation_dashboard_path" >"$query_file"
@@ -3506,13 +3517,9 @@ assert_behavior_loki_query_parser() {
 assert_behavior_dashboard_runtime() {
   local first_edit_file="$tmp_dir/behavior-first-edit.json"
 
-  assert_behavior_agent_value reference-claude "$investigation_dashboard_path" "Reference Events" A claude_code 3
-  assert_behavior_agent_value reference-codex "$investigation_dashboard_path" "Reference Events" A codex 1
+  python3 tests/session-query.py --legacy-reference
   assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A claude_code 2
   assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A codex 1
-  assert_behavior_agent_value coverage-claude "$investigation_dashboard_path" "Reference Coverage Ratio" A claude_code 100
-  assert_behavior_agent_value coverage-codex "$investigation_dashboard_path" "Reference Coverage Ratio" A codex 100
-  assert_behavior_agent_value reread-claude "$investigation_dashboard_path" "Reread Count / Ratio" A claude_code 1
   assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
   assert_behavior_agent_value write-codex "$investigation_dashboard_path" "Write Events" A codex 2
 

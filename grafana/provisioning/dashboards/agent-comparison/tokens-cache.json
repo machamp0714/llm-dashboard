@@ -1587,10 +1587,14 @@
           "fieldConfig": {
             "defaults": { "noValue": "不明" },
             "overrides": [
-              { "matcher": { "id": "byName", "options": "読込率" }, "properties": [{ "id": "unit", "value": "percentunit" }] }
+              { "matcher": { "id": "byName", "options": "読込率" }, "properties": [{ "id": "unit", "value": "percentunit" }] },
+              { "matcher": { "id": "byName", "options": "action_url" }, "properties": [{ "id": "custom.hidden", "value": true }] },
+              { "matcher": { "id": "byName", "options": "セッション" }, "properties": [
+                { "id": "links", "value": [{ "title": "同じセッションの調査・編集行動", "url": "${__data.fields[\"action_url\"]}", "targetBlank": false }] }
+              ] }
             ]
           },
-          "options": { "showHeader": true, "enablePagination": true }
+          "options": { "showHeader": true, "footer": { "enablePagination": true } }
         }
       ]
     }

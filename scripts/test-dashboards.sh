@@ -675,7 +675,8 @@ required_investigation_titles = [
   "参照ファイル一覧",
   "検索pattern一覧",
   "最初の編集までの時間",
-  "ツール実行順序"
+  "ツール実行順序",
+  "ツール失敗率と成否不明"
 ].freeze
 investigation_data_panels = data_panels(investigation)
 investigation_panels_by_title = investigation_data_panels.to_h { |panel| [panel["title"], panel] }
@@ -686,7 +687,7 @@ assert_contract(
 )
 assert_contract(
   investigation_data_panels.length == required_investigation_titles.length,
-  "調査・編集data panelが12枚ではありません"
+  "調査・編集行動の必須パネル数が一致しません"
 )
 
 investigation_data_panels.each do |panel|
@@ -698,8 +699,7 @@ investigation_data_panels.each do |panel|
 end
 
 reference_titles = [
-  "Reference Events", "Unique Files Lower Bound", "Reference Coverage Ratio",
-  "Reread Count / Ratio", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
+  "Unique Files Lower Bound", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
 ].freeze
 reference_expressions = reference_titles.flat_map do |title|
   panel_expressions(investigation_panels_by_title.fetch(title))
@@ -721,20 +721,14 @@ assert_contract(
   "Unique Files Lower Boundがdistinct session/file_pathの下限ではありません"
 )
 
-coverage_query = panel_expressions(investigation_panels_by_title.fetch("Reference Coverage Ratio")).join("\n")
-assert_contract(
-  coverage_query.include?("file_path") && coverage_query.include?("target_paths") &&
-    coverage_query.include?("count by (agent)") && coverage_query.include?("/") && coverage_query.include?("event_id"),
-  "reference coverageがfile_path/target_pathsのevent coverageではありません"
-)
-
-reread_panel = investigation_panels_by_title.fetch("Reread Count / Ratio")
-reread_query = panel_expressions(reread_panel).join("\n")
-assert_contract(
-  reread_query.include?("session_id, file_path, event_id") && reread_query.include?("- 1") && reread_query.include?("/") &&
-    reread_panel["description"].to_s.include?("file_pathのみ"),
-  "rereadが同一session/fileの2件目以降または下限説明ではありません"
-)
+session_variables = investigation.dig("templating", "list").map { |variable| variable["name"] }
+assert_contract(%w[session source provider].all? { |name| session_variables.include?(name) }, "リンク先にセッション・観測元・提供元の変数がありません")
+%w[Reference\ Events Reference\ Coverage\ Ratio Reread\ Count\ /\ Ratio ツール実行順序 ツール失敗率と成否不明].each do |title|
+  assert_contract(panel_expressions(investigation_panels_by_title.fetch(title)).all? { |query|
+    query.include?('${session:percentencode}') && query.include?('${source:percentencode}')
+  }, "セッションと観測元で絞れない行動パネルがあります: #{title}")
+end
+assert_contract(session_row.fetch("panels").last.to_json.include?("action_url"), "セッションの表から行動に移るリンクがありません")
 
 reference_table = investigation_panels_by_title.fetch("参照ファイル一覧")
 reference_table_text = reference_table.to_json
@@ -769,11 +763,7 @@ assert_contract(
 
 timeline_panel = investigation_panels_by_title.fetch("ツール実行順序")
 timeline_text = timeline_panel.to_json
-assert_contract(
-  panel_expressions(timeline_panel).all? { |query| query.include?("event_timestamp > 0") },
-  "timelineがevent_timestamp=0をN/Aとしていません"
-)
-%w[event_timestamp tool_category operation duration_ms success].each do |field|
+%w[time operation detection outcome].each do |field|
   assert_contract(timeline_text.include?(field), "timelineにsafe field #{field}がありません")
 end
 %w[raw_args raw_output arguments command patch prompt tool_output].each do |field|
@@ -913,9 +903,12 @@ fix_round_1_failures = []
 end
 
 timeline_sort = Array(timeline_panel["transformations"]).find { |transformation| transformation["id"] == "sortBy" }
-timeline_is_datetime = timeline_panel.dig("fieldConfig", "defaults", "unit") == "dateTimeAsIso"
+timeline_is_datetime = timeline_panel.dig("fieldConfig", "overrides").any? do |override|
+  override.dig("matcher", "options") == "時刻" &&
+    override.fetch("properties").any? { |property| property["id"] == "unit" && property["value"] == "dateTimeAsIso" }
+end
 timeline_is_ascending = Array(timeline_sort&.dig("options", "sort")).any? do |sort|
-  sort["field"] == "Value" && sort["desc"] == false
+  sort["field"] == "order" && sort["desc"] != true
 end
 unless timeline_is_datetime && timeline_is_ascending
   fix_round_1_failures << "timelineにevent timestampの日時unitまたは昇順sortByがありません"
