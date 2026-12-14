@@ -483,9 +483,35 @@ processors:
 
   filter/drop_omp:
     error_mode: propagate
+    metrics:
+      metric:
+        - 'resource.attributes["service.name"] == "llm-dashboard.omp"'
     logs:
       log_record:
         - 'resource.attributes["service.name"] == "llm-dashboard.omp"'
+
+  filter/only_omp_delivery:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'resource.attributes["service.name"] != "llm-dashboard.omp"'
+        - 'name != "omp_delivery_records" and name != "omp_delivery_last_received_seconds"'
+        - 'type != METRIC_DATA_TYPE_GAUGE'
+      datapoint:
+        - 'metric.name == "omp_delivery_records" and (not IsString(attributes["outcome"]) or not IsMatch(attributes["outcome"], "^(accepted|rejected|duplicate|expired|dropped_fields)$") or value_int == nil or value_int < 0)'
+
+  transform/omp_delivery:
+    error_mode: propagate
+    metric_statements:
+      - context: datapoint
+        statements:
+          - keep_keys(attributes, ["outcome"]) where metric.name == "omp_delivery_records"
+          - set(attributes, ParseJSON("{}")) where metric.name == "omp_delivery_last_received_seconds"
+          - set(attributes["source"], "omp_local")
+          - set(value_int, UnixMilli(Now()) / 1000) where metric.name == "omp_delivery_last_received_seconds"
+      - context: resource
+        statements:
+          - set(attributes, ParseJSON("{}"))
 
   filter/only_omp:
     error_mode: propagate
@@ -546,7 +572,7 @@ processors:
           - set(cache["safe"]["outcome_state"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["outcome_state"], "observed") where cache["kind"] == "tool_activity" and IsBool(attributes["success"])
           - set(cache["safe"]["success"], attributes["success"]) where cache["kind"] == "tool_activity" and IsBool(attributes["success"])
-          - set(cache["safe"]["record_digest"], SHA256(String(cache["safe"])))
+          - set(cache["safe"]["record_digest"], SHA256(Concat([String(time_unix_nano), String(cache["safe"])], "|")))
           - set(cache["safe"]["observed_at"], UnixMilli(Now()))
           - set(trace_id, TraceID(0x00000000000000000000000000000000))
           - set(span_id, SpanID(0x0000000000000000))

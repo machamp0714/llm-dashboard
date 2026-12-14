@@ -42,9 +42,10 @@ def fixture(path, timestamp):
                    (TOP, 'tool', timestamp + 4, 'main', 'read', 'example', 'first', 1))
 
 
-def query(start):
+def query(start, end=None):
     params = urlencode({'query': '{agent="omp"}', 'start': start * 1_000_000,
-                        'end': time.time_ns(), 'limit': 30})
+                        'end': time.time_ns() if end is None else end * 1_000_000,
+                        'limit': 30})
     with urlopen(f'http://127.0.0.1:13100/loki/api/v1/query_range?{params}', timeout=2) as response:
         return json.load(response)['data']['result']
 
@@ -58,6 +59,13 @@ def main():
         work = Path(tmp)
         now = time.time_ns() // 1_000_000 - 1_000
         fixture(work / 'stats.db', now)
+        day = 24*60*60*1000
+        eight_days_ago = now - 8*day
+        with sqlite3.connect(work / 'stats.db') as db:
+            db.executemany('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
+                (TOP, 'eight days old', eight_days_ago, 'main', 'example', 'first', 2, 0, 0, 1, 3, None),
+                (TOP, 'expired', now - 31*day, 'main', 'example', 'first', 2, 0, 0, 1, 3, None),
+            ])
         environment = dict(os.environ, OMP_STATS_DB=str(work / 'stats.db'),
                            OMP_TELEMETRY_STATE=str(work / 'state.db'),
                            OTLP_HTTP_PORT='14318')
@@ -66,11 +74,19 @@ def main():
                                 capture_output=True, text=True)
         assert failed.returncode != 0 and 'sync_failed=1' in failed.stdout, 'sync failure must stop the sender'
         assert not events(query(now)), 'failed sync must not write observations'
-        for _ in range(2):
+        for attempt, counts in enumerate(('accepted=6', 'duplicate=6'), start=1):
             sent = subprocess.run(['make', '--silent', 'omp-send'],
                                   env=dict(environment, OMP_STATS_SYNC='true'),
                                   capture_output=True, text=True)
-            assert sent.returncode == 0 and 'dropped_fields=' in sent.stdout, 'sender did not report counts'
+            assert sent.returncode == 0 and counts in sent.stdout and 'expired=1' in sent.stdout, f'unexpected delivery counts on attempt {attempt}'
+        old = events(query(eight_days_ago - 1, eight_days_ago + 1))
+        assert len(old) == 1 and old[0]['logical_input_tokens'] == 2, 'late record must be stored at its occurrence'
+        assert not events(query(now - 32*day, now - 30*day)), 'expired observations must not be stored'
+        with urlopen('http://127.0.0.1:18890/metrics', timeout=2) as response:
+            metrics = response.read().decode()
+        for outcome, value in {'accepted': 0, 'duplicate': 6, 'rejected': 0, 'expired': 1}.items():
+            assert f'omp_delivery_records{{outcome="{outcome}",source="omp_local"}} {value}' in metrics, f'incorrect {outcome} receipt metric'
+        assert 'omp_delivery_last_received_seconds{source="omp_local"}' in metrics, 'no last report receipt time'
         streams = query(now)
         for _ in range(8):
             if len(events(streams)) >= 5:
@@ -92,7 +108,7 @@ def main():
             assert records[event['record_key']] == event, 'retry changed event identity or values'
         assert len(records) == 5, 'retry must not add logical events'
         parent = [e for e in records.values() if e.get('session_key') == PARENT]
-        assert sorted(e['seq'] for e in parent) == [1, 2, 3, 4], 'parent response and tool sequences must be contiguous'
+        assert sorted(e['seq'] for e in [*parent, *old]) == [2, 3, 4, 5, 6], 'sequence must also account for expired observations'
         roles = {e['agent_role']: e for e in parent if e['event_kind'] == 'token_usage'}
         assert {role: e['logical_input_tokens'] for role, e in roles.items()} == {'main':17,'subagent':9,'advisor':1}
         assert (roles['subagent']['provider'], roles['subagent']['model']) == ('unknown','unknown')
@@ -108,7 +124,20 @@ def main():
         record_key = roles['main']['record_key']
         conflicting = [e for e in events(query(now)) if e['record_key'] == record_key]
         assert len({e['record_digest'] for e in conflicting}) == 2, 'stored copies must expose one key with two distinct values'
-        print('OK: omp synchronization, 5 unique observations, conflict identity, parent roles, privacy and tool outcome')
+
+        for timestamp, native_id, outcome in [(now - 12*day, 'discovered late', 'accepted'),
+                                               (now + day, 'outside future grace', 'rejected')]:
+            with sqlite3.connect(work / 'stats.db') as db:
+                db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                           (TOP, native_id, timestamp, 'main', 'example', 'first', 2, 0, 0, 1, 3, None))
+            delivery = subprocess.run(['make', '--silent', 'omp-send'], env=dict(environment, OMP_STATS_SYNC='true'),
+                                      capture_output=True, text=True)
+            assert (delivery.returncode == 0) == (outcome == 'accepted'), f'{outcome} exit status not reported'
+            with urlopen('http://127.0.0.1:18890/metrics', timeout=2) as response:
+                assert f'omp_delivery_records{{outcome="{outcome}",source="omp_local"}} 1' in response.read().decode()
+            after = events(query(timestamp - 1, timestamp + 1))
+            assert len(after) == (1 if outcome == 'accepted' else 0), 'delivery health must match persistence'
+        print('OK: omp synchronization, unique observations, conflicts, privacy, backfill and delivery metrics')
 
 
 if __name__ == '__main__':

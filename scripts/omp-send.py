@@ -12,6 +12,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -26,6 +27,9 @@ TOOLS = {
     'lsp': ('search', 'lsp'), 'ast_edit': ('edit', 'edit'),
 }
 TOKEN_FIELDS = ('input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'total_tokens')
+RETENTION_MS = 30*24*60*60*1000
+DELIVERY_OUTCOMES = ('accepted', 'rejected', 'duplicate', 'expired', 'dropped_fields')
+SENDER_SERVICE = 'llm-dashboard.omp'
 COMMON = {'source_key', 'record_key', 'session_key', 'seq', 'agent_role', 'attribution', 'provider', 'model'}
 EVENT_FIELDS = {
     'token_usage': COMMON | set(TOKEN_FIELDS) | {'logical_input_tokens', 'uncached_input_tokens', 'usage_state'},
@@ -77,6 +81,8 @@ def initialize(state):
         CREATE TABLE IF NOT EXISTS registration(source_key TEXT, salt BLOB);
         CREATE TABLE IF NOT EXISTS sequence(record_key TEXT PRIMARY KEY, scope TEXT NOT NULL,
                                             seq INTEGER NOT NULL, UNIQUE(scope, seq));
+        CREATE TABLE IF NOT EXISTS delivered(record_key TEXT NOT NULL, digest BLOB NOT NULL,
+                                            occurred INTEGER NOT NULL, PRIMARY KEY(record_key, digest));
     ''')
     state.execute('BEGIN IMMEDIATE')
     registration = state.execute('SELECT source_key, salt FROM registration').fetchone()
@@ -143,17 +149,47 @@ def envelope(kind, timestamp, attributes, counts):
                            *(attribute(key, value) for key, value in attributes.items() if key in safe)]}
 
 
-def send(connection, records):
-    payload = {'resourceLogs': [{'resource': {'attributes': [attribute('service.name', 'llm-dashboard.omp')]},
-                                 'scopeLogs': [{'logRecords': records}]}]}
-    connection.request('POST', '/v1/logs', json.dumps(payload), {'Content-Type': 'application/json'})
+def send(connection, signal, records):
+    scope = {'logs': 'scopeLogs', 'metrics': 'scopeMetrics'}[signal]
+    items = {'logs': 'logRecords', 'metrics': 'metrics'}[signal]
+    payload = {f'resource{signal.capitalize()}': [{
+        'resource': {'attributes': [attribute('service.name', SENDER_SERVICE)]},
+        scope: [{items: records}],
+    }]}
+    connection.request('POST', f'/v1/{signal}', json.dumps(payload), {'Content-Type': 'application/json'})
     response = connection.getresponse()
     body = response.read()
-    return response.status == 200 and not int(json.loads(body).get('partialSuccess', {}).get('rejectedLogRecords', 0))
+    rejected = 'rejectedLogRecords' if signal == 'logs' else 'rejectedDataPoints'
+    return response.status == 200 and not int(json.loads(body).get('partialSuccess', {}).get(rejected, 0))
+
+
+def flush(connection, state, pending, counts):
+    state.commit()  # record keys and sequence must survive receiving a batch
+    count = len(pending)
+    if send(connection, 'logs', [body for _, body in pending]):
+        state.executemany('INSERT OR IGNORE INTO delivered VALUES (?, ?, ?)', (key for key, _ in pending))
+        state.commit()
+        counts['accepted'] += count
+    else:
+        counts['rejected'] += count
+    pending.clear()
+
+
+def report(connection, counts):
+    now = time.time_ns()
+    points = [{'attributes': [attribute('outcome', outcome)], 'timeUnixNano': str(now),
+               'asInt': str(counts[outcome])} for outcome in DELIVERY_OUTCOMES]
+    return send(connection, 'metrics', [
+        {'name': 'omp_delivery_records', 'gauge': {'dataPoints': points}},
+        {'name': 'omp_delivery_last_received_seconds', 'gauge': {
+            'dataPoints': [{'timeUnixNano': str(now), 'asInt': '0'}],
+        }},
+    ])
 
 
 def main():
-    counts = collections.Counter(sync_failed=0, accepted=0, rejected=0, dropped_fields=0, failed=0)
+    counts = collections.Counter(dict.fromkeys(DELIVERY_OUTCOMES, 0))
+    counts.update(sync_failed=0, failed=0)
     try:
         sync = shlex.split(os.environ.get('OMP_STATS_SYNC', 'omp stats --summary'))
         if subprocess.run(sync, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -172,28 +208,33 @@ def main():
                 source_key, salt = initialize(state)
                 state.commit()
                 parents = main_sessions(stats)
+                cutoff = time.time_ns() // 1_000_000 - RETENTION_MS
                 state.execute('BEGIN IMMEDIATE')
+                state.execute('DELETE FROM delivered WHERE occurred < ?', (cutoff,))
                 pending = []
                 for row in stats.execute(OBSERVATIONS):
                     observed = record(row, parents, state, source_key, salt)
                     if observed is None:
                         counts['rejected'] += 1
                         continue
-                    pending.append(envelope(*observed, counts))
+                    kind, timestamp, attributes = observed
+                    if timestamp < cutoff:
+                        counts['expired'] += 1
+                        continue
+                    digest = hashlib.sha256(json.dumps([kind, timestamp, attributes], sort_keys=True).encode()).digest()
+                    key = (attributes['record_key'], digest, timestamp)
+                    if state.execute('SELECT 1 FROM delivered WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
+                        counts['duplicate'] += 1
+                        continue
+                    pending.append((key, envelope(*observed, counts)))
                     if len(pending) == 256:
-                        state.commit()
-                        if not send(connection, pending):
-                            counts['rejected'] += len(pending)
-                            return 1
-                        counts['accepted'] += len(pending)
-                        pending.clear()
+                        flush(connection, state, pending, counts)
                         state.execute('BEGIN IMMEDIATE')
                 if pending:
-                    state.commit()
-                    if not send(connection, pending):
-                        counts['rejected'] += len(pending)
-                        return 1
-                    counts['accepted'] += len(pending)
+                    flush(connection, state, pending, counts)
+            if not report(connection, counts):
+                counts['failed'] += 1
+                return 1
         finally:
             connection.close()
         return int(counts['rejected'] != 0)
