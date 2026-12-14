@@ -3149,6 +3149,7 @@ run_session_health_prometheus_query() {
   }
   query="${query//\$__range/$range}"
   query="${query//\$__interval/1m}"
+  query="${query//\$\{__from\}/$(( ($(date +%s) - 3600) * 1000 ))}"
 
   if ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13090/api/v1/query >"$result_file" \
@@ -3253,6 +3254,7 @@ run_session_health_runtime_test() {
   wait_for_session_health_component_targets
   wait_for_session_health_counter_samples
   assert_session_health_prometheus_runtime
+  python3 tests/omp-ingestion.py --health-only
   assert_session_health_legacy_loki_parser
   assert_session_comparison_runtime_values
   assert_session_selection_query_stats
@@ -4430,6 +4432,11 @@ assert_queue_recovery() {
 wait_for_otlp_endpoint
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   python3 tests/omp-ingestion.py
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --health
   exit 0
 fi
 python3 tests/omp-ingestion.py

@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -53,6 +54,33 @@ def query(start, end=None):
 def events(streams):
     return [json.loads(line) for stream in streams for _, line, *_ in stream['values']]
 
+
+def verify_health():
+    dashboard = json.loads(Path('grafana/provisioning/dashboards/agent-comparison/telemetry-health.json').read_text())
+    panels = {p['title']: p for p in dashboard['panels']}
+    targets = {t['legendFormat']: t['expr'] for t in panels['Accepted / refused records']['targets']}
+    expected = {'omp 受理': 0, 'omp 拒否': 1, 'omp 重複': 7, 'omp 期限外': 1}
+    now = time.time()
+
+    def query_value(expr, start):
+        expr = expr.replace('$__range', '5m').replace('${__from}', str(int(start * 1000)))
+        params = urlencode({'query': expr})
+        with urlopen(f'http://127.0.0.1:13090/api/v1/query?{params}', timeout=2) as response:
+            data = json.load(response)
+        assert data['status'] == 'success'
+        return [float(row['value'][1]) for row in data['data']['result']]
+
+    last = panels['omp / 最終受信']['targets'][0]['expr']
+    deadline = time.monotonic() + 17  # one scrape of the production Prometheus configuration
+    while time.monotonic() < deadline and query_value(targets['omp 拒否'], now - 300) != [1]:
+        time.sleep(0.4)
+    for name, value in expected.items():
+        assert query_value(targets[name], now - 300) == [value], f'{name} must show the reported count'
+        assert query_value(targets[name], now + 10) == [-1], f'{name} must not treat unobserved as zero'
+    received, = query_value(last, now - 300)
+    assert (now - 300) * 1000 < received <= time.time() * 1000
+    assert query_value(last, now + 10) == [-1]
+    print('OK: actual Health PromQL distinguishes observed zero, rejection, duplicate, expiry and no receipt')
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
@@ -141,4 +169,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if '--health-only' not in sys.argv:
+        main()
+    if '--health' in sys.argv or '--health-only' in sys.argv:
+        verify_health()

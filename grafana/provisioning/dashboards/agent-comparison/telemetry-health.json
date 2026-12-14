@@ -228,7 +228,7 @@
       "title": "Last seen by agent / client",
       "gridPos": {
         "h": 7,
-        "w": 12,
+        "w": 7,
         "x": 0,
         "y": 6
       },
@@ -300,6 +300,38 @@
       }
     },
     {
+      "id": 15,
+      "type": "stat",
+      "title": "omp / 最終受信",
+      "gridPos": { "h": 7, "w": 5, "x": 7, "y": 6 },
+      "description": "N/A: 選択期間に未受信。omp の送信元による受信報告を Collector が受けた時刻です。利用がなかった回も報告を受ければ更新されます。セッションやモデルでは絞れません。",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "omp",
+          "expr": "((last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) * 1000) or on() vector(-1)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "noValue": "N/A",
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "未受信" } } }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
       "id": 4,
       "type": "bargauge",
       "title": "Accepted / refused records",
@@ -309,7 +341,7 @@
         "x": 12,
         "y": 6
       },
-      "description": "N/A: receiver counter未観測。0: 選択期間のincreaseが0で受信/拒否なし。累積currentではなくdashboard選択期間の差分です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
+      "description": "N/A: 未観測。Collector 全体と Claude Code・Codex の正規化済みの受信は選択期間の差分です。旧方式では観測元別の拒否・重複・期限外は計測していません。omp は選択期間内の最後の報告を示します。受理・拒否・重複・期限外がすべて観測済みで0なら「利用なし」です。いずれもセッションやモデルでは絞れず、トークン数ではありません。Collector 内部の件数は version 0.116.1 の :8888/metrics で確認しています。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -319,23 +351,69 @@
           "refId": "A",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "Accepted",
+          "legendFormat": "Collector 全体 受理",
           "expr": "sum(increase(otelcol_receiver_accepted_log_records{receiver=\"otlp\"}[$__range]))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "Refused",
+          "legendFormat": "Collector 全体 拒否",
           "expr": "sum(increase(otelcol_receiver_refused_log_records{receiver=\"otlp\"}[$__range]))"
+        },
+        {
+          "refId": "C", "queryType": "instant", "instant": true,
+          "legendFormat": "Claude Code 正規化済み",
+          "expr": "sum(increase(agent_telemetry_events_total{agent=\"claude_code\"}[$__range])) or on() vector(-1)"
+        },
+        {
+          "refId": "D", "queryType": "instant", "instant": true,
+          "legendFormat": "Codex 正規化済み",
+          "expr": "sum(increase(agent_telemetry_events_total{agent=\"codex\"}[$__range])) or on() vector(-1)"
+        },
+        {
+          "refId": "E", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 受理",
+          "expr": "last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+        },
+        {
+          "refId": "F", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 拒否",
+          "expr": "last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+        },
+        {
+          "refId": "G", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 重複",
+          "expr": "last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"duplicate\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+        },
+        {
+          "refId": "H", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 期限外",
+          "expr": "last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+        },
+        {
+          "refId": "I", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 状態",
+          "expr": "((sum by (source) (last_over_time(omp_delivery_records{source=\"omp_local\",outcome=~\"accepted|rejected|duplicate|expired\"}[$__range])) > bool 0) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000)) or on() vector(-1)"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "N/A"
+          "noValue": "N/A",
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "未受信" } } }
+          ]
         },
         "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "omp 状態" },
+            "properties": [
+              { "id": "mappings", "value": [
+                { "type": "value", "options": { "-1": { "text": "未受信" }, "0": { "text": "利用なし" }, "1": { "text": "報告あり" } } }
+              ] }
+            ]
+          },
           {
             "matcher": {
               "id": "byRegexp",

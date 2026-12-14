@@ -1140,6 +1140,7 @@ assert_contract(
 required_health_titles = [
   "Last seen by agent / client",
   "Accepted / refused records",
+  "omp / 最終受信",
   "Dropped records",
   "Partial normalization",
   "Unknown event / client",
@@ -1240,6 +1241,16 @@ assert_contract(
   "component healthがdown/Up/N/Aを区別していません"
 )
 
+omp_last_seen = health_panels_by_title.fetch("omp / 最終受信")
+assert_contract(
+  panel_expressions(omp_last_seen).join.include?("omp_delivery_last_received_seconds") &&
+    omp_last_seen.dig("gridPos", "y") == health_panels_by_title.fetch("Last seen by agent / client").dig("gridPos", "y"),
+  "omp の最終受信が既存の観測元と並んでいません"
+)
+delivery = panel_expressions(health_panels_by_title.fetch("Accepted / refused records")).join("\n")
+%w[accepted rejected duplicate expired].each do |outcome|
+  assert_contract(delivery.include?(%(omp_delivery_records{source="omp_local",outcome="#{outcome}"})), "omp の #{outcome} がありません")
+end
 last_seen_query = panel_expressions(health_panels_by_title.fetch("Last seen by agent / client")).join("\n")
 assert_contract(
   last_seen_query.include?("__timestamp__") && last_seen_query.include?("agent, client"),
