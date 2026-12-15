@@ -147,6 +147,10 @@
         "query": "", "current": { "text": "", "value": "" }
       },
       {
+        "name": "session_scope", "type": "textbox", "hide": 2,
+        "query": "", "current": { "text": "", "value": "" }
+      },
+      {
         "name": "originator",
         "label": "Originator",
         "type": "query",
@@ -1548,7 +1552,7 @@
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
             "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
-            "expr": "{llm_dashboard_view=\"session_counts\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""
+            "expr": "{llm_dashboard_view=\"session_counts\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
           }],
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
@@ -1567,7 +1571,7 @@
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
             "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
-            "expr": "{llm_dashboard_view=\"session_bars\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""
+            "expr": "{llm_dashboard_view=\"session_bars\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
           }],
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
@@ -1595,7 +1599,7 @@
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
             "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
-            "expr": "{llm_dashboard_view=\"session_table\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""
+            "expr": "{llm_dashboard_view=\"session_table\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
           }],
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
@@ -1654,7 +1658,7 @@
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
             "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
-            "expr": "{llm_dashboard_view=\"session_models\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""
+            "expr": "{llm_dashboard_view=\"session_models\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
           }],
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },

@@ -54,8 +54,8 @@ def query(dashboard, title, start, end, *, target=0, **filters):
             yield from panels(panel)
     panel, = [p for p in panels(root) if p['title'] == title]
     expr = panel['targets'][target]['expr']
-    for name in ('agent','client','workspace','provider','model','originator','session_source','source','session'):
-        expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name == 'session' else '.*'))
+    for name in ('agent','client','workspace','provider','model','originator','session_source','source','session','session_scope'):
+        expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name in ('session', 'session_scope') else '.*'))
     if '${llmd_snapshot:raw}' in expr:
         key, = query_data('/snapshot/loki/api/v1/labels', start=start, end=end)
         expr = expr.replace('${llmd_snapshot:raw}', key)
@@ -521,9 +521,13 @@ def ranking_boundaries():
         assert params['var-source'] == [row['source']] and params['var-session'] == [session]
     both = next(row for row in rows if row['session_key'] == 'missing')
     assert '入力欠損' in both['missing_reason'] and '同一性未確認' in both['missing_reason']
-    counts, = query(dash, '対象と集計の状態', a, b, source=first_source, agent='omp', session=session)
+    detail_url = parse_qs(urlsplit(rows[0]['model_url']).query)
+    from_detail = {name[4:]: quote(values[0], safe='') for name, values in detail_url.items() if name.startswith('var-')}
+    counts, = query(dash, '対象と集計の状態', a, b, **from_detail)
     assert counts['table_summary'] == '表：対象1' and counts['session_filter'] == 'セッションで絞り込み中'
-    print('OK: counts partition the table, complete values precede partial values, and source/session labels preserve the full link')
+    counts_after_clear, = query(dash, '対象と集計の状態', a, b, **dict(from_detail, session=''))
+    assert counts_after_clear == total, (counts_after_clear, total)
+    print('OK: table and bars partition the results, model detail selects the full pair, clearing the session restores the whole list')
 
 
 def large_audit():

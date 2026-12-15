@@ -17,7 +17,8 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 LEGACY_AGENTS = ('claude_code', 'codex')
 AGENTS = (*LEGACY_AGENTS, 'omp')
-FIELDS = ('agent', 'client', 'workspace', 'provider', 'model', 'originator', 'session_source', 'source', 'session')
+FIELDS = ('agent', 'client', 'workspace', 'provider', 'model', 'originator', 'session_source', 'source',
+          'session', 'session_scope')
 READ_PATH = re.compile(r'/loki/api/v1/(?:query(?:_range)?|labels|label/[A-Za-z_][A-Za-z_0-9]*/values|series|index/stats|status/buildinfo)')
 OPTION_PATH = re.compile(r'/loki/api/v1/label/(model|provider|source)/values')
 OPTION_SELECTOR = re.compile(r'\{llm_dashboard_options="(token_usage|tool_activity|autonomy)", (.+)\}')
@@ -137,11 +138,11 @@ def options(directive):
         if not match or match[1] not in FIELDS or match[1] in filters:
             raise ValueError('不正な絞り込み条件')
         decoded = unquote(match[2], errors='strict')
-        # The session textbox is one opaque key, not a multi-choice variable.
-        if match[1] == 'session':
-            if len(decoded) > 256:
+        # A session and its linked scope are opaque, not multi-choice values.
+        if match[1] in ('session', 'session_scope'):
+            if len(decoded) > (384 if match[1] == 'session_scope' else 256):
                 raise ValueError('絞り込み条件の上限')
-            filters['session'] = (decoded,) if decoded else ()
+            filters[match[1]] = (decoded,) if decoded else ()
             continue
         # Grafana joins multiple choices with commas and may enclose them in braces.
         if decoded.startswith('{') and decoded.endswith('}'):
@@ -183,6 +184,19 @@ def selection_pipeline(fields, formats):
 def indexed(agent, kinds, clients=()):
     version = '2' if agent == 'omp' else '1'
     return f'{{agent="{agent}",schema_version="{version}",{matcher("event_kind", kinds)}{index_client(clients)}}}'
+
+
+def session_scope_filters(filters):
+    scope = filters['session_scope']
+    if not (filters['session'] and scope):
+        return filters
+    parts = scope[0].split('/', 2)
+    if len(parts) != 3 or (parts[2],) != filters['session']:
+        return filters
+    agent, source, _ = parts
+    if (filters['agent'] and agent not in filters['agent']) or (filters['source'] and source not in filters['source']):
+        return dict(filters, agent=('',))
+    return dict(filters, agent=(agent,), source=(source,))
 
 
 def selected_agents(filters):
@@ -708,11 +722,18 @@ def session_labels(keys):
     return labels
 
 
-def session_link_values(start, end, filters, agent, source, session):
-    return [('from', start // 1_000_000), ('to', end // 1_000_000),
-            ('var-agent', agent), ('var-source', source), ('var-session', session),
-            *((f'var-{name}', value) for name in ('client', 'workspace', 'provider', 'model', 'originator', 'session_source')
-              for value in filters[name])]
+def session_link_values(start, end, filters, agent, source, session, *, detail=False):
+    values = [('from', start // 1_000_000), ('to', end // 1_000_000), ('var-session', session)]
+    kept = ('client', 'workspace', 'provider', 'model', 'originator', 'session_source')
+    if detail:
+        # Returning from the detail keeps the session condition. Clearing that
+        # condition must also release the source picked by the link.
+        values.extend((('viewPanel', 'panel-21'), ('var-session_scope', f'{agent}/{source}/{session}')))
+        kept += ('agent', 'source')
+    else:
+        values.extend((('var-agent', agent), ('var-source', source)))
+    values.extend((f'var-{name}', value) for name in kept for value in filters[name])
+    return values
 
 
 def agreement(values, disagree=None):
@@ -907,9 +928,10 @@ def tokens_rows(results, filters, errors, start, end):
         summary.update(span_columns(span[agent, source, session] if span is not None else None,
                                     incomplete=bool(errors or span is None)))
         params = session_link_values(start, end, filters, agent, source, session)
+        detail = session_link_values(start, end, filters, agent, source, session, detail=True)
         summaries.append((dict(**base, **summary, model_breakdown='内訳',
                                action_url='/d/agent-comparison-investigation-editing?' + urlencode(params),
-                               model_url='/d/agent-comparison-tokens-cache?' + urlencode([*params, ('viewPanel', 'panel-21')])),
+                               model_url='/d/agent-comparison-tokens-cache?' + urlencode(detail)),
                           rankable))
         if filters['session'] and len(groups) == 1:
             by_pair = collections.defaultdict(list)
@@ -1099,8 +1121,9 @@ def dataset(start, end, selections, kind):
     window_start, cutoff = query_window(start, end, now)
     errors = ['保持期間外を含む'] if start < cutoff else []
     window_end = min(end, now)
-    results = (observations(window_start, window_end, filters, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), now)
-               if window_start < window_end else {agent: Observation() for agent in selected_agents(filters)})
+    effective = session_scope_filters(filters) if kind == 'token_usage' else filters
+    results = (observations(window_start, window_end, effective, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), now)
+               if window_start < window_end else {agent: Observation() for agent in selected_agents(effective)})
     return project(results, filters, errors, start, end, kind)
 
 
