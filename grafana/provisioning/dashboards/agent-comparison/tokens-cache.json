@@ -210,7 +210,7 @@
         "query": {
           "type": 0,
           "refId": "SessionSnapshot",
-          "stream": "{agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\"}"
+          "stream": "{agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\"}"
         },
         "options": []
       }
@@ -1562,6 +1562,12 @@
               "renameByName": { "bar_summary": "棒の対象", "table_summary": "表の対象", "session_filter": "セッション条件", "unattributed": "セッションキーの無い応答", "state": "状態" }
             } }
           ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "棒の対象" }, "properties": [{ "id": "custom.minWidth", "value": 500 }] }
+            ]
+          },
           "options": { "showHeader": true }
         },
         {
