@@ -67,12 +67,13 @@ processors:
           - set(attributes["agent"], cache["agent"]) where cache["agent"] != nil
           - set(attributes["client"], cache["client"]) where cache["client"] != nil
           - set(attributes["event_kind"], cache["event_kind"]) where cache["event_kind"] != nil
+          - set(start_time_unix_nano, time_unix_nano - 1) where metric.name == "agent.telemetry.reception"
 
   filter/drop_invalid_count_metrics:
     error_mode: propagate
     metrics:
       datapoint:
-        - 'attributes["agent"] == nil or attributes["client"] == nil or attributes["event_kind"] == nil'
+        - 'attributes["agent"] == nil or (metric.name != "agent.telemetry.reception" and (attributes["client"] == nil or attributes["event_kind"] == nil))'
 
   filter/drop_sensitive_events:
     error_mode: propagate
@@ -580,18 +581,19 @@ processors:
       - context: resource
         statements: *clear_omp_resource
 
-  transform/omp_receiver_epoch:
+  transform/receiver_epoch:
     error_mode: propagate
     metric_statements:
       - context: metric
         statements:
           # Keep a reset witness even if the first count after a restart exceeds the last count before it.
           - copy_metric(name="omp.receiver.events.start.seconds") where name == "omp.receiver.events"
-          - set(description, "ompの受信カウンターの起点") where name == "omp.receiver.events.start.seconds"
-          - convert_sum_to_gauge() where name == "omp.receiver.events.start.seconds"
+          - copy_metric(name="agent.telemetry.reception.start.seconds") where name == "agent.telemetry.reception"
+          - set(description, "受信カウンターの起点") where IsMatch(name, "\\.start\\.seconds$")
+          - convert_sum_to_gauge() where IsMatch(name, "\\.start\\.seconds$")
       - context: datapoint
         statements:
-          - set(value_double, Double(start_time_unix_nano) / 1000000000.0) where metric.name == "omp.receiver.events.start.seconds"
+          - set(value_double, Double(start_time_unix_nano) / 1000000000.0) where IsMatch(metric.name, "\\.start\\.seconds$")
 
   transform/normalize_omp:
     error_mode: propagate

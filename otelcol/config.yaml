@@ -12,6 +12,8 @@ processors:
   deltatocumulative/omp_receipts:
     # All series use bounded slot, outcome and reason labels.
     max_stale: 2160h
+  deltatocumulative/legacy_reception:
+    max_stale: 2160h
 
 connectors:
   count/normalized_logs:
@@ -22,6 +24,12 @@ connectors:
           - key: agent
           - key: client
           - key: event_kind
+  count/legacy_reception:
+    logs:
+      agent.telemetry.reception:
+        description: 旧観測元別の正規化済み受信件数
+        attributes:
+          - key: agent
   count/omp_receipts:
     logs:
       omp.receiver.events:
@@ -100,7 +108,7 @@ service:
       exporters: [prometheus/omp_delivery]
     metrics/omp_receipts:
       receivers: [count/omp_receipts]
-      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts, transform/omp_receiver_epoch]
+      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts, transform/receiver_epoch]
       exporters: [prometheus/omp_delivery]
     metrics/count:
       receivers: [count/normalized_logs]
@@ -108,6 +116,11 @@ service:
         - transform/rebuild_count_metrics
         - filter/drop_invalid_count_metrics
         - batch
+      exporters: [prometheus]
+    metrics/legacy_reception:
+      receivers: [count/legacy_reception]
+      processors: [transform/rebuild_count_metrics, filter/drop_invalid_count_metrics,
+                   deltatocumulative/legacy_reception, transform/receiver_epoch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]
@@ -129,7 +142,7 @@ service:
         - filter/drop_unsafe
         - transform/finalize_logs
         - batch
-      exporters: [count/normalized_logs]
+      exporters: [count/normalized_logs, count/legacy_reception]
     logs/omp:
       receivers: [otlp]
       processors:

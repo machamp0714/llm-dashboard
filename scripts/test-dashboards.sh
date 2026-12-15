@@ -1164,9 +1164,9 @@ assert_contract(
   "Telemetry Healthの情報階層が不正です: #{health_row_titles.join(' -> ')}"
 )
 required_health_titles = [
-  "Last seen by agent / client",
+  "最終ログ観測（エージェント・クライアント別）",
   "Accepted / refused records",
-  "omp / 最終受信と最終報告",
+  "観測元ごとの受信状態",
   "Dropped records",
   "Partial normalization",
   "Unknown event / client",
@@ -1267,12 +1267,16 @@ assert_contract(
   "component healthがdown/Up/N/Aを区別していません"
 )
 
-omp_last_seen = health_panels_by_title.fetch("omp / 最終受信と最終報告")
+omp_last_seen = health_panels_by_title.fetch("観測元ごとの受信状態")
 omp_last_seen_columns = omp_last_seen.fetch("transformations").find { |t| t["id"] == "organize" }.dig("options", "renameByName")
 assert_contract(
   omp_last_seen_columns["last_reception"] == "最終受信（Prometheus が増加を観測した時刻）" &&
     omp_last_seen_columns["last_report"] == "最終報告" &&
-    omp_last_seen.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-1", "text") == "判定不能" },
+    omp_last_seen_columns["last_log"] == "最終ログ観測" &&
+    omp_last_seen_columns.values_at("rejected", "expired") == ["拒否", "期限外"] &&
+    omp_last_seen.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-1", "text") == "判定不能" } &&
+    omp_last_seen.fetch("description").include?("判定不能（監視の欠落あり）") &&
+    omp_last_seen.fetch("description").include?("未計測"),
   "omp の最終受信、最終報告と判定不能を区別していません"
 )
 delivery = health_panels_by_title.fetch("Accepted / refused records")
@@ -1282,13 +1286,14 @@ delivery_expressions = panel_expressions(delivery).join("\n")
 end
 assert_contract(
   delivery_expressions.include?('omp_receiver_records_total{outcome="invalid"}') &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "Collector 拒否（全観測元の合計）" } &&
     delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 再送の到着（参考）" && t["expr"].include?('omp_receiver_records_total{outcome="retransmitted"}') } &&
     delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 受信口の実際の重複" } &&
     delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の物理重複" } &&
     delivery.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-2", "text") == "未計測" },
   "omp の受信時の不正と、計測できない保存先での重複を区別していません"
 )
-last_seen_query = panel_expressions(health_panels_by_title.fetch("Last seen by agent / client")).join("\n")
+last_seen_query = panel_expressions(health_panels_by_title.fetch("最終ログ観測（エージェント・クライアント別）")).join("\n")
 assert_contract(
   last_seen_query.include?("__timestamp__") && last_seen_query.include?("agent, client"),
   "last seenがagent/client別のLoki entry timestampではありません"
@@ -1336,7 +1341,7 @@ agent_legend_panels = health_data_panels.select do |panel|
   Array(panel["targets"]).any? { |target| target["legendFormat"].to_s.include?("{{agent}}") }
 end
 expected_agent_legend_titles = [
-  "Last seen by agent / client",
+  "最終ログ観測（エージェント・クライアント別）",
   "Partial normalization",
   "Unknown event / client",
   "Token derivation errors"

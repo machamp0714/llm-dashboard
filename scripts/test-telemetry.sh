@@ -4459,6 +4459,11 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then
   python3 tests/omp-ingestion.py --health
   exit 0
 fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-reception-time" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --receipt-time-only
+  exit 0
+fi
 python3 tests/session-query.py
 python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope

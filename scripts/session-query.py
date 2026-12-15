@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
-AGENTS = ('claude_code', 'codex', 'omp')
+LEGACY_AGENTS = ('claude_code', 'codex')
+AGENTS = (*LEGACY_AGENTS, 'omp')
 FIELDS = ('agent', 'client', 'workspace', 'provider', 'model', 'originator', 'session_source', 'source', 'session')
 READ_PATH = re.compile(r'/loki/api/v1/(?:query(?:_range)?|labels|label/[A-Za-z_][A-Za-z_0-9]*/values|series|index/stats|status/buildinfo)')
 OPTION_PATH = re.compile(r'/loki/api/v1/label/(model|provider|source)/values')
@@ -25,8 +26,9 @@ DIRECTIVE = re.compile(r'([a-z_]+)="([A-Za-z0-9._%*+,!()\'~-]*)"')
 LEGACY_SCOPE = re.compile(r' \| llmd_scope="([^"]*)" \| llmd_source="([^"]*)"( \| llmd_unscoped="true")?')
 LOKI_HOST = os.environ.get('LOKI_HOST', 'loki')
 OMP_RECEPTION_VIEW = '{llm_dashboard_view="omp_reception"}'
-OMP_RECEPTION_METRICS = ('up', 'omp_receiver_events_total', 'omp_receiver_events_start_seconds',
-                         'omp_delivery_last_report_seconds')
+HEALTH_METRICS = ('up', 'omp_receiver_events_total', 'omp_receiver_events_start_seconds',
+                  'omp_delivery_last_report_seconds', 'omp_delivery_last_report_status',
+                  'agent_telemetry_reception_total', 'agent_telemetry_reception_start_seconds')
 OMP_SCRAPE_GAP_MS = 30_000
 OMP_SOURCES = ('omp_local', *(f'omp_local_{n}' for n in range(2, 9)))
 ROW_LIMIT = min(5000, int(os.environ.get('SESSION_QUERY_ROW_LIMIT', '5000')))
@@ -979,14 +981,7 @@ def shared_data(start, end, filters, kind, *, snapshot=None):
     return future.result()
 
 
-def omp_health_samples(start_ms, end_ms):
-    # A range selector in an instant query returns the stored samples, not
-    # evaluation-grid points or lookback values from query_range.
-    duration = end_ms - start_ms + 1
-    selector = f'{{job="omp-delivery",__name__=~"{"|".join(OMP_RECEPTION_METRICS)}"}}[{duration}ms]'
-    path = '/api/v1/query?' + urlencode({
-        'query': selector, 'time': f'{end_ms // 1000}.{end_ms % 1000:03d}', 'timeout': f'{QUERY_TIMEOUT}s',
-    })
+def prometheus_data(path):
     connection = http.client.HTTPConnection('prometheus', 9090, timeout=QUERY_TIMEOUT)
     try:
         connection.request('GET', path)
@@ -996,72 +991,147 @@ def omp_health_samples(start_ms, end_ms):
             body = response.read(MAX_BODY + 1)
             if len(body) > MAX_BODY:
                 raise ValueError('Prometheus query exceeds the response limit')
-        data = json.loads(body)['data']
-        if data['resultType'] != 'matrix':
-            raise ValueError('Prometheus did not return native samples')
-        samples = {}
-        for series in data['result']:
-            name = series['metric']['__name__']
-            source = series['metric'].get('source')
-            if name == 'up' or source in OMP_SOURCES:
-                samples[name, source] = {round(timestamp * 1000): value for timestamp, value in series['values']}
-        return samples
+        return json.loads(body)['data']
     finally:
         connection.close()
 
 
-def omp_counter_observations(scrapes, totals, epochs):
-    """Yield real scrape times and verified deltas (None breaks continuity)."""
-    previous = None
+def health_samples(start_ms, end_ms):
+    # An instant range selector returns native samples, not query_range evaluation points.
+    duration = end_ms - start_ms + 1
+    selector = f'{{job=~"omp-delivery|otel-collector",__name__=~"{"|".join(HEALTH_METRICS)}"}}[{duration}ms]'
+    data = prometheus_data('/api/v1/query?' + urlencode({
+        'query': selector, 'time': f'{end_ms // 1000}.{end_ms % 1000:03d}', 'timeout': f'{QUERY_TIMEOUT}s',
+    }))
+    if data['resultType'] != 'matrix':
+        raise ValueError('Prometheus did not return native samples')
+    samples = {}
+    for series in data['result']:
+        labels = series['metric']
+        name = labels['__name__']
+        source = labels.get('source') or labels.get('agent') or labels['job']
+        if source in OMP_SOURCES or source in LEGACY_AGENTS or source in ('omp-delivery', 'otel-collector'):
+            samples[name, source] = {round(timestamp * 1000): value for timestamp, value in series['values']}
+    return samples
+
+
+def known_omp_sources(end_ms):
+    # Retain registered sources even when there are no samples in the selected period.
+    minute = 60_000
+    result = prometheus_data('/api/v1/series?' + urlencode({
+        'match[]': 'omp_delivery_records_total{job="omp-delivery",outcome="accepted"}',
+        'start': max(0, end_ms - 90 * 24 * 60 * minute) / 1000, 'end': end_ms / 1000,
+    }))
+    return {series.get('source') for series in result}
+
+
+def continuous_scrapes(scrapes, start, end):
+    last = None
     for when, up in scrapes.items():
+        if up != '1':
+            continue
+        if when > start and (last is None or when - last > OMP_SCRAPE_GAP_MS):
+            return False
+        last = when
+    return last is not None and end - last <= OMP_SCRAPE_GAP_MS
+
+
+def reception_counter(samples, source, job, total_name, epoch_name, start, end):
+    """Return observed increases, latest witnessed increase, and full continuity."""
+    totals = samples.get((total_name, source), {})
+    epochs = samples.get((epoch_name, source), {})
+    previous = None
+    complete = False
+    observed = 0
+    last = -1
+    for when, up in samples.get(('up', job), {}).items():
         total, epoch = totals.get(when), epochs.get(when)
-        delta = None
-        if up == '1' and total is not None and epoch not in (None, '0'):
-            count = int(total)
-            if previous is not None:
-                last_when, last_count, last_epoch = previous
-                if when - last_when <= OMP_SCRAPE_GAP_MS and count >= last_count and epoch == last_epoch:
-                    delta = count - last_count
-            previous = (when, count, epoch)
-        else:
-            previous = None
-        yield when, delta
+        if up != '1' or total is None or epoch in (None, '0'):
+            continue
+        count = int(total)
+        if when <= start:
+            complete = True
+        if when >= start and previous is not None:
+            last_when, last_count, last_epoch = previous
+            if when - last_when <= OMP_SCRAPE_GAP_MS and count >= last_count and epoch == last_epoch:
+                if delta := count - last_count:
+                    observed += delta
+                    last = when
+            else:
+                complete = False
+                last = -1
+        previous = when, count, epoch
+    if previous is None or end - previous[0] > OMP_SCRAPE_GAP_MS:
+        last = -1
+        complete = False
+    return (observed if complete or observed else None), last, complete
+
+
+def legacy_log_times(start, end):
+    duration = end - start + 1
+    query = ('max by (agent) (max_over_time({schema_version="1",agent=~"claude_code|codex"}'
+             ' | label_format stamp=`{{ __timestamp__ | unixEpochNanos }}` | unwrap stamp'
+             f' [{duration}ms])) / 1000000')
+    path = '/loki/api/v1/query?' + urlencode({
+        'query': query, 'time': str(end * 1_000_000), 'timeout': f'{QUERY_TIMEOUT}s',
+    })
+    with upstream(path, QUERY_TIMEOUT) as response:
+        if response.status != 200:
+            raise ValueError('Loki last observation unavailable')
+        data = json.load(response)['data']
+    return {item['metric']['agent']: round(float(item['value'][1])) for item in data['result']}
 
 
 def omp_reception_rows(start_ns, end_ns):
     start = (start_ns + 999_999) // 1_000_000
     end = end_ns // 1_000_000
-    unknown = [{'source': 'omp', 'last_reception': -1, 'last_report': -1}]
-    if not SLOTS.acquire(blocking=False):
-        return unknown
-    try:
-        samples = omp_health_samples(start - OMP_SCRAPE_GAP_MS, end)
-    except (OSError, http.client.HTTPException, KeyError, ValueError):
-        return unknown
-    finally:
-        SLOTS.release()
-    scrapes = samples.get(('up', None), {})
-    known = {source for _, source in samples if source is not None}
+    samples, log_times, known = {}, None, set()
+    if SLOTS.acquire(blocking=False):
+        try:
+            def read_or(default, read, *args):
+                try:
+                    return read(*args)
+                except (OSError, http.client.HTTPException, KeyError, ValueError):
+                    return default
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                counters = pool.submit(read_or, samples, health_samples, start - OMP_SCRAPE_GAP_MS, end)
+                logs = pool.submit(read_or, log_times, legacy_log_times, start, end)
+                sources = pool.submit(read_or, known, known_omp_sources, end)
+                samples, log_times, known = counters.result(), logs.result(), sources.result()
+        finally:
+            SLOTS.release()
+    gap = '判定不能（監視の欠落あり）'
     rows = []
+    for agent in LEGACY_AGENTS:
+        count, _, complete = reception_counter(samples, agent, 'otel-collector',
+                                               'agent_telemetry_reception_total',
+                                               'agent_telemetry_reception_start_seconds', start, end)
+        state = ('受信あり' if count else '到着なし（利用なしとは区別できない）') if complete else gap
+        rows.append({'source': agent, 'received': count, 'scope': '観測分' if count and not complete else None,
+                     'state': state, 'last_log': -1 if log_times is None else log_times.get(agent, -3),
+                     'rejected': '未計測', 'expired': '未計測'})
+    known.update(source for _, source in samples)
+    reports_covered = continuous_scrapes(samples.get(('up', 'omp-delivery'), {}), start, end)
     for source in OMP_SOURCES:
-        if source not in known:
+        if source not in known and source != 'omp_local':
             continue
-        last = -1
-        totals = samples.get(('omp_receiver_events_total', source), {})
-        epochs = samples.get(('omp_receiver_events_start_seconds', source), {})
-        report = samples.get(('omp_delivery_last_report_seconds', source), {})
-        for when, delta in omp_counter_observations(scrapes, totals, epochs):
-            if when >= start:
-                if delta is None:
-                    last = -1
-                elif delta > 0:
-                    last = when
-        if not scrapes or end - next(reversed(scrapes)) > OMP_SCRAPE_GAP_MS:
-            last = -1
-        last_report = next((round(float(value) * 1000) for value in reversed(report.values())
-                            if start <= round(float(value) * 1000) <= end), -2)
-        rows.append({'source': source, 'last_reception': last, 'last_report': last_report})
-    return rows or unknown
+        count, last, complete = reception_counter(samples, source, 'omp-delivery', 'omp_receiver_events_total',
+                                                   'omp_receiver_events_start_seconds', start, end)
+        reports = samples.get(('omp_delivery_last_report_seconds', source), {})
+        statuses = samples.get(('omp_delivery_last_report_status', source), {})
+        state = ('受信あり' if count else '未受信') if complete else gap
+        last_report = -2 if reports_covered else -1
+        for when, value in reversed(reports.items()):
+            report_time = round(float(value) * 1000)
+            if start <= report_time <= end:
+                last_report = report_time
+                state = {'0': '利用なし', '1': '報告あり', '2': '期限外', '3': '送ったが拒否された',
+                         '4': '送信前に不正を除外'}.get(statuses.get(when), state)
+                break
+        scope = None if complete else '観測分' if count else gap if state != gap else None
+        rows.append({'source': source, 'received': count, 'scope': scope,
+                     'state': state, 'last_reception': last, 'last_report': last_report})
+    return rows
 
 
 def streams(rows, start, end):

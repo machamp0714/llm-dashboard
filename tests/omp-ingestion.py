@@ -70,7 +70,7 @@ def health_dashboard():
 
 
 def reception_rows(start_ms, end_ms):
-    panel, = (p for p in health_dashboard()['panels'] if p['title'] == 'omp / 最終受信と最終報告')
+    panel, = (p for p in health_dashboard()['panels'] if p['title'] == '観測元ごとの受信状態')
     expr = panel['targets'][0]['expr']
     suffix = '/loki/api/v1/query_range?' + urlencode({
         'query': expr, 'start': start_ms * 1_000_000, 'end': end_ms * 1_000_000,
@@ -86,6 +86,31 @@ def reception_rows(start_ms, end_ms):
 def verify_reception_time():
     slot = 'omp_local_5'
     when = time.time_ns() // 1_000_000 - 1_000
+
+    def send_legacy(stamp, event_id):
+        payload = json.loads(Path('tests/fixtures/claude-logs.json').read_text())
+        scope = payload['resourceLogs'][0]['scopeLogs'][0]
+        log = scope['logRecords'][0]
+        log['timeUnixNano'] = str(stamp * 1_000_000)
+        next(attr for attr in log['attributes'] if attr['key'] == 'event.id')['value']['stringValue'] = event_id
+        scope['logRecords'] = [log]
+        with urlopen(Request(f'{OTLP}/v1/logs', json.dumps(payload).encode(),
+                             {'Content-Type': 'application/json'}), timeout=4) as response:
+            assert response.status == 200
+
+    def legacy_scrape(after, previous=None):
+        params = urlencode({'query': 'agent_telemetry_reception_total{agent="claude_code"}[2m]'})
+        deadline = time.monotonic() + 22  # one five-second log batch and one 15-second scrape
+        while time.monotonic() < deadline:
+            with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
+                series = json.load(response)['data']['result']
+            if series:
+                stamp, value = series[0]['values'][-1]
+                stamp, value = round(stamp * 1000), int(value)
+                if stamp >= after and (previous is None or value > previous):
+                    return stamp, value
+            time.sleep(0.3)
+        raise AssertionError('the legacy receiver counter did not reach the isolated Prometheus scrape')
 
     def wait_for_scrape(counter, report_after=0):
         selector = (f'{{job="omp-delivery",source="{slot}",'
@@ -116,6 +141,13 @@ def verify_reception_time():
                                     capture_output=True, text=True, timeout=4, check=True)
             assert f'accepted={accepted}' in result.stdout.split(), 'unexpected receipt fixture delivery'
 
+        with urlopen('http://127.0.0.1:18889/metrics', timeout=2) as response:
+            prefix = 'agent_telemetry_reception_total{agent="claude_code"} '
+            previous_legacy_total = next((int(line.removeprefix(prefix)) for line in response.read().decode().splitlines()
+                                          if line.startswith(prefix)), None)
+        initial_legacy_stamp = time.time_ns() // 1_000_000
+        send_legacy(initial_legacy_stamp, 'health-legacy-first')
+        legacy_first, legacy_before = legacy_scrape(initial_legacy_stamp, previous_legacy_total)
         run(5)
         first, first_report = wait_for_scrape(5)
         observed = reception_rows(when, first + 1)[slot]
@@ -125,6 +157,8 @@ def verify_reception_time():
         with sqlite3.connect(stats) as db:
             db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                        (TOP, 'later event', when + 5, 'main', 'example', 'first', 2, 0, 0, 1, 3, None))
+        second_legacy_stamp = time.time_ns() // 1_000_000
+        send_legacy(second_legacy_stamp, 'health-legacy-second')
         run(1)
         second, second_report = wait_for_scrape(6, first_report / 1000)
         assert 14_500 <= second - first <= 15_500, 'the isolated stack must scrape every 15 seconds'
@@ -136,8 +170,14 @@ def verify_reception_time():
         observed = reception_rows(when, third + 1)[slot]
         assert third > second and observed['last_report'] == third_report > second_report
         assert observed['last_reception'] == second, 'a later report-only scrape cannot change the reception time'
-        assert reception_rows(when, third + 31_000)[slot]['last_reception'] == -1, \
-            'a monitoring gap at the end makes the latest reception indeterminate'
+        quiet = reception_rows(third + 1, third + 5)[slot]
+        assert quiet['state'] == '未受信' and quiet['received'] == 0, 'a verified quiet range is unreceived, not idle'
+        legacy_second, _ = legacy_scrape(second_legacy_stamp, legacy_before)
+        legacy = reception_rows(legacy_first + 1, legacy_second + 1)['claude_code']
+        assert legacy['received'] == 1 and legacy['last_log'] == second_legacy_stamp
+        missing = reception_rows(when, third + 31_000)[slot]
+        assert missing['last_reception'] == -1, 'a monitoring gap makes the latest reception indeterminate'
+        assert missing['received'] == 1 and missing['scope'] == '観測分'
     print('OK: actual Health query returns the 15-second native increment scrape, not a bucket or report time')
 
 
@@ -233,24 +273,48 @@ def verify_health():
                              {'Content-Type': 'application/json'}), timeout=4) as response:
             assert response.status == 200
 
+        report_time = str(time.time_ns())
+        reports = {'resourceMetrics': [{
+            'resource': {'attributes': [attr('service.name', {'stringValue': 'llm-dashboard.omp'}),
+                                        attr('llmd.omp.slot', {'stringValue': source})]},
+            'scopeMetrics': [{'metrics': [
+                {'name': name, 'gauge': {'dataPoints': [{'timeUnixNano': report_time, 'asInt': value}]}}
+                for name, value in (('omp_delivery_last_report_seconds', '0'), ('omp_delivery_last_report_status', status))
+            ]}],
+        } for source, status in (('omp_local_3', '2'), ('omp_local_4', '3'))]}
+        with urlopen(Request(f'{OTLP}/v1/metrics', json.dumps(reports).encode(),
+                             {'Content-Type': 'application/json'}), timeout=4) as response:
+            assert response.status == 200
+
     deadline = time.monotonic() + 17  # one scrape of the production Prometheus configuration
     while time.monotonic() < deadline:
         end = time.time()
         if query_value(targets['M'], start, end).get(active) == 1:
             received = reception_rows(round(start * 1000), round(end * 1000))
-            if received.get(active, {}).get('last_report', 0) >= before_idle:
+            if (received.get(active, {}).get('last_report', 0) >= before_idle
+                    and received.get('omp_local_3', {}).get('state') == '期限外'
+                    and received.get('omp_local_4', {}).get('state') == '送ったが拒否された'):
                 break
         time.sleep(0.3)
     else:
         raise AssertionError('the idle report and the receiver retransmissions must both reach Prometheus')
 
-    assert received[inactive]['last_report'] == -2, 'a known slot without a report in the window must remain visible'
-    for target, value in {'E': 2, 'F': 2, 'G': 1, 'H': 1, 'I': 0, 'J': 0, 'K': -2, 'M': 1, 'N': -2, 'O': 3}.items():
+    assert received[inactive]['last_report'] < 0, 'a known slot without a report in the window must remain visible'
+    assert received[active]['state'] == '利用なし', 'only the successful idle report establishes no usage'
+    assert received['omp_local_3']['state'] == '期限外'
+    assert received['omp_local_4']['state'] == '送ったが拒否された'
+    assert received[inactive]['state'] == '判定不能（監視の欠落あり）', 'a report outside the window does not establish zero arrivals'
+    assert all(received[source]['rejected'] == received[source]['expired'] == '未計測'
+               for source in ('claude_code', 'codex')), 'legacy source rejection and expiry are not measured'
+    assert all('利用なし' not in received[source]['state'] for source in ('claude_code', 'codex'))
+    uncovered = reception_rows(round(end * 1000) + 31_000, round(end * 1000) + 32_000)
+    assert uncovered['claude_code']['state'] == uncovered['codex']['state'] == uncovered[inactive]['state'] == '判定不能（監視の欠落あり）'
+    assert uncovered[inactive]['last_report'] == -1, 'the missing scrapes cannot establish that no report arrived'
+    for target, value in {'E': 2, 'F': 2, 'G': 1, 'H': 1, 'J': 0, 'K': -2, 'M': 1, 'N': -2, 'O': 3}.items():
         assert query_value(targets[target], start, end).get(active) == value, f'Health target {target} has the wrong value'
     assert query_value(targets['L'], start, end, reason='kind').get(active) == 1, 'Health must retain the reason for a rejected retry'
     invalid = 'last_over_time(omp_delivery_records_total{outcome="invalid_identity"}[$__range])'
     assert query_value(invalid, start, end).get(active) == 1, 'the sender must report the excluded SQLite identity'
-    assert query_value(targets['I'], start, end).get(inactive) == -1, 'idle and unreceived are not the same state'
     assert inactive not in query_value(targets['M'], start, end), 'an unreceived slot has no observed zero'
     assert inactive not in query_value(targets['M'], start - 60, end), 'a report alone does not observe retries'
     print('OK: actual Health queries distinguish marked arrivals, rejects, unmeasured duplicates and idle reports')
