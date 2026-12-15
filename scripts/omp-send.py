@@ -41,7 +41,7 @@ EVENT_FIELDS = {
 }
 ROLES = {'main', 'subagent', 'advisor'}
 STAT_FIELDS = {'session_file', 'timestamp', 'agent_type', 'provider', 'model'}
-MILLISECOND_LIMIT = 18_446_744_073_709
+MILLISECOND_LIMIT = (2**63 - 1) // 1_000_000
 
 OBSERVATIONS = '''
     SELECT 'token_usage' AS kind, session_file, entry_id AS native_id, timestamp, agent_type,
@@ -66,12 +66,26 @@ def model_name(name):
     return name if isinstance(name, str) and len(name) <= 128 and MODEL.fullmatch(name) and not SECRET.search(name) else 'unknown'
 
 
+def decode_stat_text(raw):
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        # Keep malformed TEXT distinguishable from a valid identifier.
+        return raw
+
+
+def identity_text(value):
+    return isinstance(value, str) and bool(value) and '\0' not in value
+
+
 def main_sessions(stats):
     parents = {}
     for (filename,) in stats.execute('''
         SELECT session_file FROM messages WHERE agent_type = 'main'
         UNION SELECT session_file FROM tool_calls WHERE agent_type = 'main'
     '''):
+        if not identity_text(filename):
+            continue
         path = Path(filename)
         if path.suffix == '.jsonl' and (match := SESSION.fullmatch(path.stem)):
             parents[path.parent / path.stem] = match[1]
@@ -79,10 +93,9 @@ def main_sessions(stats):
     return parents
 
 
-def session_key(filename, role, parents):
-    path = Path(filename)
+def session_key(path, role, parents):
     if role == 'main':
-        return parents.get(path.with_suffix(''))
+        return parents.get(path.with_suffix('')) if path.suffix == '.jsonl' else None
     for directory in path.parents:
         if parent := parents.get(directory):
             return parent
@@ -99,7 +112,10 @@ def initialize(state, slot):
         CREATE TABLE IF NOT EXISTS delivered(record_key TEXT NOT NULL, digest BLOB NOT NULL,
                                             occurred INTEGER NOT NULL, PRIMARY KEY(record_key, digest));
         CREATE TABLE IF NOT EXISTS expired_records(record_key TEXT PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS attempted_records(record_key TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS written_records(record_key TEXT NOT NULL, digest BLOB NOT NULL,
+                                                  PRIMARY KEY(record_key, digest));
+        -- The old key-only attempts do not prove that any content was written.
+        DROP TABLE IF EXISTS attempted_records;
         CREATE TABLE IF NOT EXISTS delivery_totals(slot TEXT NOT NULL, outcome TEXT NOT NULL,
                                                    count INTEGER NOT NULL, PRIMARY KEY(slot, outcome));
         CREATE TABLE IF NOT EXISTS sync_watermark(started INTEGER NOT NULL);
@@ -136,7 +152,7 @@ def valid_tokens(value):
 
 def record(row, parents, state, source_key, salt, counts):
     kind, filename, native_id, timestamp, role, provider, model, *rest = row
-    if not isinstance(filename, str) or not filename or not isinstance(native_id, str) or not native_id:
+    if not identity_text(filename) or not identity_text(native_id) or not (path := Path(filename)).name:
         counts['invalid_identity'] += 1
         return None
     if role not in ROLES:
@@ -146,7 +162,7 @@ def record(row, parents, state, source_key, salt, counts):
         counts['invalid_timestamp'] += 1
         return None
     record_key = hmac.digest(salt, json.dumps([kind, filename, native_id]).encode(), hashlib.sha256).hex()
-    parent = session_key(filename, role, parents)
+    parent = session_key(path, role, parents)
     provisional_scope = hmac.digest(salt, filename.encode(), hashlib.sha256).hex()
     parent, seq = sequence_position(state, record_key, parent, provisional_scope)
     attributes = {'source_key': source_key, 'record_key': record_key,
@@ -197,7 +213,7 @@ def envelope(kind, timestamp, attributes, counts):
                            *(attribute(key, value) for key, value in attributes.items() if key in safe)]}
 
 
-def send(connection, slot, signal, records):
+def send(connection, slot, signal, records, *, on_written=None):
     scope = {'logs': 'scopeLogs', 'metrics': 'scopeMetrics'}[signal]
     items = {'logs': 'logRecords', 'metrics': 'metrics'}[signal]
     payload = {f'resource{signal.capitalize()}': [{
@@ -205,6 +221,8 @@ def send(connection, slot, signal, records):
         scope: [{items: records}],
     }]}
     connection.request('POST', f'/v1/{signal}', json.dumps(payload), {'Content-Type': 'application/json'})
+    if on_written is not None:
+        on_written()
     with connection.getresponse() as response:
         if response.status == 400:
             # The synchronous Collector maps a permanent data refusal to Bad Request.
@@ -243,24 +261,25 @@ def deliver(connection, slot, state, pending, counts, previous_sync, start, end)
     records = []
     for i in range(start, end):
         key, wire = pending[i]
-        record_key = key[0]
-        first = state.execute('INSERT OR IGNORE INTO attempted_records VALUES (?)', (record_key,)).rowcount
-        # An existing acknowledgement also proves a pre-upgrade attempt.
-        if not first or acknowledged(state, record_key):
+        if state.execute('SELECT 1 FROM written_records WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
             retransmitted += 1
-            # The Collector counts arrival of retried keys, and strips this
-            # delivery marker before writing the observation to Loki.
             wire = dict(wire, attributes=[*wire['attributes'], attribute('delivery_retry', True)])
         records.append(wire)
-    save_counts(state, slot, counts, {'retransmitted': retransmitted})
 
-    if send(connection, slot, 'logs', records):
+    def save_written():
+        # A complete local HTTP write is not evidence of remote acceptance.
+        state.executemany('INSERT OR IGNORE INTO written_records VALUES (?, ?)',
+                          (pending[i][0][:2] for i in range(start, end)))
+        save_counts(state, slot, counts, {'retransmitted': retransmitted})
+
+    if send(connection, slot, 'logs', records, on_written=save_written):
         late = 0
         for i in range(start, end):
             key, _ = pending[i]
             if previous_sync is not None and key[2] < previous_sync and not acknowledged(state, key[0]):
                 late += 1
             state.execute('INSERT INTO delivered VALUES (?, ?, ?)', key)
+            state.execute('DELETE FROM written_records WHERE record_key = ? AND digest = ?', key[:2])
         save_counts(state, slot, counts, {'accepted': end - start, 'late': late})
     elif end - start == 1:
         save_counts(state, slot, counts, {'rejected': 1})
@@ -291,7 +310,7 @@ def report(connection, slot, state, counts):
         {'name': 'omp_delivery_records', 'sum': {
             'aggregationTemporality': 2, 'isMonotonic': True, 'dataPoints': points,
         }},
-        {'name': 'omp_delivery_last_received_seconds', 'gauge': {
+        {'name': 'omp_delivery_last_report_seconds', 'gauge': {
             'dataPoints': [{'timeUnixNano': now, 'asInt': '0'}],
         }},
         {'name': 'omp_delivery_last_report_status', 'gauge': {
@@ -323,6 +342,7 @@ def main():
         try:
             with (contextlib.closing(sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True)) as stats,
                   contextlib.closing(sqlite3.connect(state_path)) as state, state):
+                stats.text_factory = decode_stat_text
                 stats.execute('BEGIN')
                 source_key, salt = initialize(state, slot)
                 parents = main_sessions(stats)

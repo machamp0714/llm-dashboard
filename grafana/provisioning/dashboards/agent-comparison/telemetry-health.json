@@ -301,35 +301,33 @@
     },
     {
       "id": 15,
-      "type": "stat",
-      "title": "omp / 最終受信",
-      "gridPos": { "h": 7, "w": 5, "x": 7, "y": 6 },
-      "description": "選択期間内に Collector が配送報告を最後に受けた時刻です。利用がなかった回も更新されます。Prometheus の保持内で報告を観測したスロットは、期間内に報告がなくても表示します。メトリクスの取得を確認できない場合は「取得不可」です。N/A: 表示できる値がありません。",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "type": "table",
+      "title": "omp / 最終受信と最終報告",
+      "gridPos": { "h": 7, "w": 9, "x": 7, "y": 6 },
+      "description": "最終受信は、受信口の検査を通った実イベントの累積が増えたことを Prometheus が観測した時刻です（スクレイプ間隔は15秒）。個々のイベントの受付時刻や Loki の保存時刻ではありません。増加を確認できない場合や、その後の監視の欠落やカウンターのリセットで最新の受信を確かめられない場合は「判定不能」と表示します。最終報告は Collector が配送報告を受けた時刻です。報告だけでは最終受信は進みません。N/A: 表示できる値がありません。",
+      "datasource": { "type": "loki", "uid": "loki-session" },
       "targets": [
-        {
-          "refId": "A",
-          "queryType": "instant",
-          "instant": true,
-          "legendFormat": "{{source}}",
-          "expr": "((last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) * 1000) or on(source) (max by (source) (present_over_time(omp_delivery_last_received_seconds[90d])) * on() group_left() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))) or on() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))"
-        }
+        { "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 8, "expr": "{llm_dashboard_view=\"omp_reception\"}" }
+      ],
+      "transformations": [
+        { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+        { "id": "organize", "options": {
+          "indexByName": { "source": 0, "last_reception": 1, "last_report": 2 },
+          "renameByName": { "source": "観測元", "last_reception": "最終受信（Prometheus が増加を観測した時刻）", "last_report": "最終報告" }
+        } }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "dateTimeAsIso",
           "noValue": "N/A",
           "mappings": [
-            { "type": "value", "options": { "-1": { "text": "未受信" }, "-3": { "text": "取得不可" } } }
+            { "type": "value", "options": { "-1": { "text": "判定不能" }, "-2": { "text": "期間内の報告なし" } } }
           ]
         },
-        "overrides": []
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": "^最終" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }
+        ]
       },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
-      }
+      "options": { "showHeader": true }
     },
     {
       "id": 4,
@@ -337,11 +335,11 @@
       "title": "Accepted / refused records",
       "gridPos": {
         "h": 7,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 16,
         "y": 6
       },
-      "description": "Collector 全体と旧方式の正規化済み受信は選択期間の差分です。旧方式の観測元別の拒否、重複、期限外は未計測です。omp の受理確認、拒否確認、再送試行、期限外、遅延は送信側の累積で、「状態」は期間内の最終報告の各回の結果です。受信口で有効な再送を「重複（再送）」として数え、不正で除外した件数は理由別に数えます。受信口の累積は Collector の再起動か90日間の無更新でリセットされます。保存先の物理的な重複は未計測です。Collector の内部メトリクスは version 0.116.1 の :8888/metrics で確認できます。N/A: 表示できる値がありません。どの件数もトークン数ではありません。",
+      "description": "Collector 全体と旧方式の正規化済み受信は選択期間の差分です。旧方式の観測元別の拒否、重複、期限外は未計測です。omp の受理確認、拒否確認、再送試行、期限外、遅延は送信側の累積で、「状態」は期間内の最終報告の結果です。受信口では有効な実イベントと、不正で除外した件数を理由別に数えます。受信口は過去の到着内容と照合しないため、実際に同じ内容が複数回届いた件数は未計測です。代わりに、送信元の印が付いた有効な到着を「再送の到着（参考）」として示します。Loki に物理的に何回保存されたかは配送の計数から分からないため、その重複も未計測です。再送の到着は保存の成否や使用量の重複排除を表しません。受信口の累積は Collector の再起動か90日間の無更新でリセットされます。Collector の内部メトリクスは version 0.116.1 の :8888/metrics で確認できます。N/A: 表示できる値がありません。どの件数もトークン数ではありません。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -374,39 +372,39 @@
         {
           "refId": "E", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 受理確認",
-          "expr": "last_over_time(omp_delivery_records_total{outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "F", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 拒否確認",
-          "expr": "last_over_time(omp_delivery_records_total{outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "G", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 再送試行",
-          "expr": "last_over_time(omp_delivery_records_total{outcome=\"retransmitted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"retransmitted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "H", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 期限外",
-          "expr": "last_over_time(omp_delivery_records_total{outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "I", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 状態",
-          "expr": "(last_over_time(omp_delivery_last_report_status[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)) or on(source) (max by (source) (present_over_time(omp_delivery_last_received_seconds[90d])) * on() group_left() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))) or on() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))"
+          "expr": "(last_over_time(omp_delivery_last_report_status[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)) or on(source) (max by (source) (present_over_time(omp_delivery_last_report_seconds[90d])) * on() group_left() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))) or on() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))"
         },
         {
           "refId": "J", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 遅延",
-          "expr": "last_over_time(omp_delivery_records_total{outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "K",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "{{source}} 保存先の重複",
-          "expr": "(-2 + 0 * last_over_time(omp_delivery_last_received_seconds[$__range])) or on() vector(-2)"
+          "legendFormat": "{{source}} 保存先の物理重複",
+          "expr": "(-2 + 0 * (last_over_time(omp_receiver_events_total[$__range]) or on(source) last_over_time(omp_delivery_last_report_seconds[$__range]))) or on() vector(-2)"
         },
         {
           "refId": "L",
@@ -419,8 +417,22 @@
           "refId": "M",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "{{source}} 重複（再送）",
-          "expr": "(omp_receiver_records_total{outcome=\"retransmitted\"} and last_over_time(omp_receiver_records_total{outcome=\"retransmitted\"}[$__range])) or on(source) (0 * (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) and on() (up{job=\"omp-delivery\"} == 1))"
+          "legendFormat": "{{source}} 再送の到着（参考）",
+          "expr": "last_over_time(omp_receiver_records_total{outcome=\"retransmitted\"}[$__range])"
+        },
+        {
+          "refId": "N",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 受信口の実際の重複",
+          "expr": "(-2 + 0 * (last_over_time(omp_receiver_events_total[$__range]) or on(source) last_over_time(omp_delivery_last_report_seconds[$__range]))) or on() vector(-2)"
+        },
+        {
+          "refId": "O",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 受信口の有効な実イベント",
+          "expr": "last_over_time(omp_receiver_events_total[$__range])"
         }
       ],
       "fieldConfig": {

@@ -496,7 +496,7 @@ processors:
       metric:
         - 'resource.attributes["service.name"] != "llm-dashboard.omp"'
         - 'not IsString(resource.attributes["llmd.omp.slot"]) or not IsMatch(resource.attributes["llmd.omp.slot"], "^omp_local(_[2-8])?$")'
-        - 'name != "omp_delivery_records" and name != "omp_delivery_last_received_seconds" and name != "omp_delivery_last_report_status"'
+        - 'name != "omp_delivery_records" and name != "omp_delivery_last_report_seconds" and name != "omp_delivery_last_report_status"'
         - 'name == "omp_delivery_records" and (type != METRIC_DATA_TYPE_SUM or aggregation_temporality != AGGREGATION_TEMPORALITY_CUMULATIVE or is_monotonic != true)'
         - 'name != "omp_delivery_records" and type != METRIC_DATA_TYPE_GAUGE'
       datapoint:
@@ -511,7 +511,7 @@ processors:
           - keep_keys(attributes, ["outcome"]) where metric.name == "omp_delivery_records"
           - set(attributes, ParseJSON("{}")) where metric.name != "omp_delivery_records"
           - set(attributes["source"], resource.attributes["llmd.omp.slot"])
-          - set(value_double, Double(UnixMilli(Now())) / 1000.0) where metric.name == "omp_delivery_last_received_seconds"
+          - set(value_double, Double(UnixMilli(Now())) / 1000.0) where metric.name == "omp_delivery_last_report_seconds"
       - context: metric
         statements:
           - set(description, "")
@@ -552,20 +552,14 @@ processors:
       log_record:
         - 'attributes["reason"] != nil'
 
-  filter/only_omp_receipts:
-    error_mode: propagate
-    logs:
-      log_record:
-        - 'attributes["reason"] == nil and attributes["delivery_retry"] != true'
-
   transform/record_omp_receipt:
     error_mode: propagate
     log_statements:
       - context: log
         statements:
-          - keep_keys(attributes, ["reason"])
+          - keep_keys(attributes, ["reason", "delivery_retry"])
           - set(attributes["outcome"], "invalid") where attributes["reason"] != nil
-          - set(attributes["outcome"], "retransmitted") where attributes["reason"] == nil
+          - set(attributes["outcome"], "retransmitted") where attributes["reason"] == nil and attributes["delivery_retry"] == true
           - set(attributes["reason"], "none") where attributes["reason"] == nil
           - set(attributes["source"], "unassigned")
           - set(attributes["source"], resource.attributes["llmd.omp.slot"]) where attributes["reason"] != "source_slot"
@@ -577,10 +571,27 @@ processors:
   transform/omp_receipt_metrics:
     error_mode: propagate
     metric_statements:
+      - context: datapoint
+        statements:
+          # The count connector stamps the end but leaves the start unset.
+          - set(start_time_unix_nano, time_unix_nano - 1) where metric.name == "omp.receiver.events"
       - context: scope
         statements: *clear_omp_scope
       - context: resource
         statements: *clear_omp_resource
+
+  transform/omp_receiver_epoch:
+    error_mode: propagate
+    metric_statements:
+      - context: metric
+        statements:
+          # Keep a reset witness even if the first count after a restart exceeds the last count before it.
+          - copy_metric(name="omp.receiver.events.start.seconds") where name == "omp.receiver.events"
+          - set(description, "ompの受信カウンターの起点") where name == "omp.receiver.events.start.seconds"
+          - convert_sum_to_gauge() where name == "omp.receiver.events.start.seconds"
+      - context: datapoint
+        statements:
+          - set(value_double, Double(start_time_unix_nano) / 1000000000.0) where metric.name == "omp.receiver.events.start.seconds"
 
   transform/normalize_omp:
     error_mode: propagate

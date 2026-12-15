@@ -3255,6 +3255,7 @@ run_session_health_runtime_test() {
   wait_for_session_health_counter_samples
   assert_session_health_prometheus_runtime
   python3 tests/omp-ingestion.py --health-only
+  python3 tests/omp-ingestion.py --receipt-time-only
   assert_session_health_legacy_loki_parser
   assert_session_comparison_runtime_values
   assert_session_selection_query_stats
@@ -4446,7 +4447,11 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   exit 0
 fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-receipt" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --acknowledgements-only
   python3 tests/omp-receipt.py
+  python3 tests/omp-ingestion.py --health-only
+  python3 tests/omp-ingestion.py --receipt-time-only
   exit 0
 fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then

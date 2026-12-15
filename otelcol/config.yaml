@@ -24,8 +24,16 @@ connectors:
           - key: event_kind
   count/omp_receipts:
     logs:
+      omp.receiver.events:
+        description: ompの受信口の検査を通った実イベント数
+        conditions:
+          - 'attributes["reason"] == "none"'
+        attributes:
+          - key: source
       omp.receiver.records:
-        description: 既存OTLP受付口で観測したompの再送と不正の件数
+        description: ompの再送の印が付いた有効な到着と不正の件数
+        conditions:
+          - 'attributes["outcome"] != nil'
         attributes:
           - key: source
           - key: reason
@@ -92,7 +100,7 @@ service:
       exporters: [prometheus/omp_delivery]
     metrics/omp_receipts:
       receivers: [count/omp_receipts]
-      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts]
+      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts, transform/omp_receiver_epoch]
       exporters: [prometheus/omp_delivery]
     metrics/count:
       receivers: [count/normalized_logs]
@@ -137,6 +145,5 @@ service:
       processors:
         - filter/only_omp
         - transform/inspect_omp
-        - filter/only_omp_receipts
         - transform/record_omp_receipt
       exporters: [count/omp_receipts]

@@ -1166,7 +1166,7 @@ assert_contract(
 required_health_titles = [
   "Last seen by agent / client",
   "Accepted / refused records",
-  "omp / 最終受信",
+  "omp / 最終受信と最終報告",
   "Dropped records",
   "Partial normalization",
   "Unknown event / client",
@@ -1267,11 +1267,13 @@ assert_contract(
   "component healthがdown/Up/N/Aを区別していません"
 )
 
-omp_last_seen = health_panels_by_title.fetch("omp / 最終受信")
+omp_last_seen = health_panels_by_title.fetch("omp / 最終受信と最終報告")
+omp_last_seen_columns = omp_last_seen.fetch("transformations").find { |t| t["id"] == "organize" }.dig("options", "renameByName")
 assert_contract(
-  panel_expressions(omp_last_seen).join.include?("omp_delivery_last_received_seconds") &&
-    omp_last_seen.dig("gridPos", "y") == health_panels_by_title.fetch("Last seen by agent / client").dig("gridPos", "y"),
-  "omp の最終受信が既存の観測元と並んでいません"
+  omp_last_seen_columns["last_reception"] == "最終受信（Prometheus が増加を観測した時刻）" &&
+    omp_last_seen_columns["last_report"] == "最終報告" &&
+    omp_last_seen.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-1", "text") == "判定不能" },
+  "omp の最終受信、最終報告と判定不能を区別していません"
 )
 delivery = health_panels_by_title.fetch("Accepted / refused records")
 delivery_expressions = panel_expressions(delivery).join("\n")
@@ -1280,8 +1282,9 @@ delivery_expressions = panel_expressions(delivery).join("\n")
 end
 assert_contract(
   delivery_expressions.include?('omp_receiver_records_total{outcome="invalid"}') &&
-    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 重複（再送）" && t["expr"].include?('omp_receiver_records_total{outcome="retransmitted"}') } &&
-    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の重複" } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 再送の到着（参考）" && t["expr"].include?('omp_receiver_records_total{outcome="retransmitted"}') } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 受信口の実際の重複" } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の物理重複" } &&
     delivery.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-2", "text") == "未計測" },
   "omp の受信時の不正と、計測できない保存先での重複を区別していません"
 )

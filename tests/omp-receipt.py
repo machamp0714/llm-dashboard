@@ -79,6 +79,10 @@ def count(samples, slot, outcome, reason='none'):
 
 
 def verify_receiver():
+    def accepted(samples, slot):
+        name = f'omp_receiver_events_total{{source="{slot}"}} '
+        return next((float(sample.removeprefix(name)) for sample in samples if sample.startswith(name)), 0)
+
     now = time.time_ns() - 1_000_000_000
     slot = 'omp_local_2'
     before = receiver_counts()
@@ -93,6 +97,8 @@ def verify_receiver():
         assert count(samples, slot, 'invalid', reason) - count(before, slot, 'invalid', reason) == 1, f'wrong receiver count for {reason}'
         assert count(samples, 'omp_local', 'invalid', reason) - count(before, 'omp_local', 'invalid', reason) == (reason == 'key')
     assert count(samples, slot, 'retransmitted') - count(before, slot, 'retransmitted') == 1, 'an invalid retry is not a valid receipt'
+    assert accepted(samples, slot) - accepted(before, slot) == 2, 'both valid arrivals count as events'
+    assert accepted(samples, 'omp_local') == accepted(before, 'omp_local'), 'a validation failure is not an event'
     send_logs(slot, [otlp_log(now, '6' * 64, retry=True),
                      otlp_log(now, '6' * 64, retry=True),
                      otlp_log(now + 2, '7' * 64, event_kind='unregistered_kind')])
@@ -101,6 +107,7 @@ def verify_receiver():
         'a second request must add both valid retransmissions to the first'
     assert count(samples, slot, 'invalid', 'kind') - count(before, slot, 'invalid', 'kind') == 2, \
         'reasoned rejects must accumulate across requests'
+    assert accepted(samples, slot) - accepted(before, slot) == 4, 'marked arrivals must not count twice as real events'
     assert not any(SOURCE in sample or 'unregistered_kind' in sample for sample in samples), 'receipt metrics must not expose raw values'
     query = urlencode({'query': '{agent="omp",schema_version="2"}', 'start': now, 'end': now + 4})
     with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:

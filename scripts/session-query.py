@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loki read proxy with bounded queries for the built-in Grafana session panels."""
+"""Read proxy with bounded queries for the built-in Grafana session and Health panels."""
 import collections
 import concurrent.futures
 import contextlib
@@ -24,6 +24,11 @@ VIEW = re.compile(r'\{llm_dashboard_view="([a-z_]+)"\}\s*\|\s*label_format\s+(.+
 DIRECTIVE = re.compile(r'([a-z_]+)="([A-Za-z0-9._%*+,!()\'~-]*)"')
 LEGACY_SCOPE = re.compile(r' \| llmd_scope="([^"]*)" \| llmd_source="([^"]*)"( \| llmd_unscoped="true")?')
 LOKI_HOST = os.environ.get('LOKI_HOST', 'loki')
+OMP_RECEPTION_VIEW = '{llm_dashboard_view="omp_reception"}'
+OMP_RECEPTION_METRICS = ('up', 'omp_receiver_events_total', 'omp_receiver_events_start_seconds',
+                         'omp_delivery_last_report_seconds')
+OMP_SCRAPE_GAP_MS = 30_000
+OMP_SOURCES = ('omp_local', *(f'omp_local_{n}' for n in range(2, 9)))
 ROW_LIMIT = min(5000, int(os.environ.get('SESSION_QUERY_ROW_LIMIT', '5000')))
 MAX_RANGE = 30 * 24 * 60 * 60 * 10**9
 QUERY_TIMEOUT = 7
@@ -974,6 +979,91 @@ def shared_data(start, end, filters, kind, *, snapshot=None):
     return future.result()
 
 
+def omp_health_samples(start_ms, end_ms):
+    # A range selector in an instant query returns the stored samples, not
+    # evaluation-grid points or lookback values from query_range.
+    duration = end_ms - start_ms + 1
+    selector = f'{{job="omp-delivery",__name__=~"{"|".join(OMP_RECEPTION_METRICS)}"}}[{duration}ms]'
+    path = '/api/v1/query?' + urlencode({
+        'query': selector, 'time': f'{end_ms // 1000}.{end_ms % 1000:03d}', 'timeout': f'{QUERY_TIMEOUT}s',
+    })
+    connection = http.client.HTTPConnection('prometheus', 9090, timeout=QUERY_TIMEOUT)
+    try:
+        connection.request('GET', path)
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise ValueError('Prometheus query failed')
+            body = response.read(MAX_BODY + 1)
+            if len(body) > MAX_BODY:
+                raise ValueError('Prometheus query exceeds the response limit')
+        data = json.loads(body)['data']
+        if data['resultType'] != 'matrix':
+            raise ValueError('Prometheus did not return native samples')
+        samples = {}
+        for series in data['result']:
+            name = series['metric']['__name__']
+            source = series['metric'].get('source')
+            if name == 'up' or source in OMP_SOURCES:
+                samples[name, source] = {round(timestamp * 1000): value for timestamp, value in series['values']}
+        return samples
+    finally:
+        connection.close()
+
+
+def omp_counter_observations(scrapes, totals, epochs):
+    """Yield real scrape times and verified deltas (None breaks continuity)."""
+    previous = None
+    for when, up in scrapes.items():
+        total, epoch = totals.get(when), epochs.get(when)
+        delta = None
+        if up == '1' and total is not None and epoch not in (None, '0'):
+            count = int(total)
+            if previous is not None:
+                last_when, last_count, last_epoch = previous
+                if when - last_when <= OMP_SCRAPE_GAP_MS and count >= last_count and epoch == last_epoch:
+                    delta = count - last_count
+            previous = (when, count, epoch)
+        else:
+            previous = None
+        yield when, delta
+
+
+def omp_reception_rows(start_ns, end_ns):
+    start = (start_ns + 999_999) // 1_000_000
+    end = end_ns // 1_000_000
+    unknown = [{'source': 'omp', 'last_reception': -1, 'last_report': -1}]
+    if not SLOTS.acquire(blocking=False):
+        return unknown
+    try:
+        samples = omp_health_samples(start - OMP_SCRAPE_GAP_MS, end)
+    except (OSError, http.client.HTTPException, KeyError, ValueError):
+        return unknown
+    finally:
+        SLOTS.release()
+    scrapes = samples.get(('up', None), {})
+    known = {source for _, source in samples if source is not None}
+    rows = []
+    for source in OMP_SOURCES:
+        if source not in known:
+            continue
+        last = -1
+        totals = samples.get(('omp_receiver_events_total', source), {})
+        epochs = samples.get(('omp_receiver_events_start_seconds', source), {})
+        report = samples.get(('omp_delivery_last_report_seconds', source), {})
+        for when, delta in omp_counter_observations(scrapes, totals, epochs):
+            if when >= start:
+                if delta is None:
+                    last = -1
+                elif delta > 0:
+                    last = when
+        if not scrapes or end - next(reversed(scrapes)) > OMP_SCRAPE_GAP_MS:
+            last = -1
+        last_report = next((round(float(value) * 1000) for value in reversed(report.values())
+                            if start <= round(float(value) * 1000) <= end), -2)
+        rows.append({'source': source, 'last_reception': last, 'last_report': last_report})
+    return rows or unknown
+
+
 def streams(rows, start, end):
     return {'status':'success', 'data':{'resultType':'streams', 'result':[
         {'stream':{'llm_dashboard_view':'session'}, 'values':[
@@ -1053,7 +1143,13 @@ class Handler(BaseHTTPRequestHandler):
                     return
             if url.path == '/loki/api/v1/query_range':
                 raw = parse_qs(url.query)
-                if match := VIEW.fullmatch(raw.get('query', [''])[0]):
+                expr = raw.get('query', [''])[0]
+                if expr == OMP_RECEPTION_VIEW:
+                    start, end = query_bounds(raw)
+                    body = json.dumps(streams(omp_reception_rows(start, end), start, end)).encode()
+                    self.send_json(200, body)
+                    return
+                if match := VIEW.fullmatch(expr):
                     view, directive = match.groups()
                     key = None
                     if directive.startswith('snapshot='):
