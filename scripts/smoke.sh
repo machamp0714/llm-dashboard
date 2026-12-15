@@ -221,54 +221,13 @@ assert_schema_privacy() {
   echo '  OK: 禁止key/valueなし'
 }
 
-assert_omp_privacy() {
-  local loki_url keys scalar valid value_query key_query
-  local end offset slot kind query key_count value_count job
-  local -a pids
-  loki_url="$(loki_endpoint)"
-  end="$(date +%s)"
-  local observed="$smoke_tmp_dir/privacy-omp-observed.json"
-  query_loki "$loki_url" 'sum(count_over_time({agent="omp",schema_version="2"} [30d]))' "$observed" "$end"
-  if jq -e 'all(.data.result[]; (.value[1] | tonumber) == 0)' "$observed" >/dev/null; then
-    echo '  omp schema v2 privacy違反: 形式=0件、値=0件（未受信）'
-    return 0
-  fi
-  keys='agent|client|event_kind|schema_version|source_key|record_key|record_digest|session_key|seq|agent_role|attribution|provider|model|usage_state|input_tokens|cache_read_tokens|cache_write_tokens|output_tokens|total_tokens|logical_input_tokens|uncached_input_tokens|tool_category|operation|detection_source|success|outcome_state|observed_at'
-  scalar='(?:true|false|[0-9]+|"[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(?:\[[A-Za-z0-9]{1,6}\])?")'
-  valid='^[[:space:]]*\{[[:space:]]*"('"$keys"')"[[:space:]]*:[[:space:]]*'"$scalar"'([[:space:]]*,[[:space:]]*"('"$keys"')"[[:space:]]*:[[:space:]]*'"$scalar"')*[[:space:]]*\}[[:space:]]*$'
-  key_query='sum(count_over_time({agent="omp",schema_version="2"} !~ `'"$valid"'` [3d]))'
-  value_query='sum(count_over_time({agent="omp",schema_version="2"} |~ `(?i):[[:space:]]*"[^"]*(?:sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(?:api[_-]?key|access[_-]?key|password|secret)[=:][^"]+|[^"[:space:]@]+@[^"[:space:]@]+[.][a-z]{2,})` [3d]))'
-  # The ten adjacent windows cover the same 30 days without one long query.
-  # Query independent windows with bounded concurrency and sum only counts.
-  for ((offset = 0; offset < 10; offset += 2)); do
-    pids=()
-    for slot in "$offset" "$((offset+1))"; do
-      for kind in key value; do
-        if [[ "$kind" == key ]]; then query="$key_query"; else query="$value_query"; fi
-        query_loki "$loki_url" "$query" "$smoke_tmp_dir/privacy-omp-$kind-$slot.json" \
-          "$((end - slot * 3 * 86400))" &
-        pids+=("$!")
-      done
-    done
-    local failed=0
-    for job in "${pids[@]}"; do
-      wait "$job" || failed=1
-    done
-    (( failed == 0 )) || return 1
-  done
-  key_count="$(jq -sr '[.[].data.result[].value[1] | tonumber] | add // 0' "$smoke_tmp_dir"/privacy-omp-key-*.json)"
-  value_count="$(jq -sr '[.[].data.result[].value[1] | tonumber] | add // 0' "$smoke_tmp_dir"/privacy-omp-value-*.json)"
-  printf '  omp schema v2 privacy違反: 形式=%s件、値=%s件\n' "$key_count" "$value_count"
-  (( key_count + value_count == 0 ))
-}
-
 run_smoke() {
   assert_compose_services
   assert_http_health
   print_metric_summary
   print_log_summary
   assert_schema_privacy
-  assert_omp_privacy
+  bash "$(dirname "${BASH_SOURCE[0]}")/omp-privacy.sh" "$(loki_endpoint)"
   echo 'smoke summary: health/API/privacy=OK、未受信は上記参照'
 }
 

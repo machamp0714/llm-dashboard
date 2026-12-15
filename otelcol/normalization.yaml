@@ -495,10 +495,11 @@ processors:
     metrics:
       metric:
         - 'resource.attributes["service.name"] != "llm-dashboard.omp"'
+        - 'not IsString(resource.attributes["llmd.omp.slot"]) or not IsMatch(resource.attributes["llmd.omp.slot"], "^omp_local(_[2-8])?$")'
         - 'name != "omp_delivery_records" and name != "omp_delivery_last_received_seconds"'
         - 'type != METRIC_DATA_TYPE_GAUGE'
       datapoint:
-        - 'metric.name == "omp_delivery_records" and (not IsString(attributes["outcome"]) or not IsMatch(attributes["outcome"], "^(accepted|rejected|duplicate|late|expired|dropped_fields|invalid_identity|invalid_role|invalid_timestamp)$") or value_int == nil or value_int < 0)'
+        - 'metric.name == "omp_delivery_records" and (not IsString(attributes["outcome"]) or not IsMatch(attributes["outcome"], "^(accepted|rejected|retransmitted|late|expired|dropped_fields|invalid_identity|invalid_role|invalid_timestamp)$") or value_int == nil or value_int < 0)'
 
   transform/omp_delivery:
     error_mode: propagate
@@ -507,10 +508,21 @@ processors:
         statements:
           - keep_keys(attributes, ["outcome"]) where metric.name == "omp_delivery_records"
           - set(attributes, ParseJSON("{}")) where metric.name == "omp_delivery_last_received_seconds"
-          - set(attributes["source"], "omp_local")
+          - set(attributes["source"], resource.attributes["llmd.omp.slot"])
           - set(value_int, UnixMilli(Now()) / 1000) where metric.name == "omp_delivery_last_received_seconds"
-      - context: resource
+      - context: metric
         statements:
+          - set(description, "")
+          - set(unit, "")
+      - context: scope
+        statements: &clear_omp_scope
+          - set(name, "")
+          - set(version, "")
+          - set(schema_url, "")
+          - set(attributes, ParseJSON("{}"))
+      - context: resource
+        statements: &clear_omp_resource
+          - set(schema_url, "")
           - set(attributes, ParseJSON("{}"))
 
   filter/only_omp:
@@ -519,16 +531,54 @@ processors:
       log_record:
         - 'resource.attributes["service.name"] != "llm-dashboard.omp"'
 
+  transform/inspect_omp:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - delete_key(attributes, "reason")
+          - set(attributes["reason"], "role") where attributes["agent_role"] != "main" and attributes["agent_role"] != "subagent" and attributes["agent_role"] != "advisor"
+          - set(attributes["reason"], "sequence") where not IsInt(attributes["seq"]) or attributes["seq"] < 1
+          - set(attributes["reason"], "timestamp") where time_unix_nano <= 0
+          - set(attributes["reason"], "kind") where attributes["event_kind"] != "token_usage" and attributes["event_kind"] != "tool_activity"
+          - set(attributes["reason"], "key") where not IsString(attributes["source_key"]) or not IsMatch(attributes["source_key"], "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$") or not IsString(attributes["record_key"]) or not IsMatch(attributes["record_key"], "^[0-9a-f]{64}$") or (attributes["session_key"] != nil and (not IsString(attributes["session_key"]) or not IsMatch(attributes["session_key"], "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")))
+          - set(attributes["reason"], "source_slot") where not IsString(resource.attributes["llmd.omp.slot"]) or not IsMatch(resource.attributes["llmd.omp.slot"], "^omp_local(_[2-8])?$")
+
   filter/drop_invalid_omp:
     error_mode: propagate
     logs:
       log_record:
-        - 'not IsString(attributes["source_key"]) or not IsMatch(attributes["source_key"], "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")'
-        - 'not IsString(attributes["record_key"]) or not IsMatch(attributes["record_key"], "^[0-9a-f]{64}$")'
-        - 'attributes["event_kind"] != "token_usage" and attributes["event_kind"] != "tool_activity"'
-        - 'not IsInt(attributes["seq"]) or attributes["seq"] < 1'
-        - 'time_unix_nano == 0'
-        - 'attributes["agent_role"] != "main" and attributes["agent_role"] != "subagent" and attributes["agent_role"] != "advisor"'
+        - 'attributes["reason"] != nil'
+
+  filter/only_omp_receipts:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'attributes["reason"] == nil and attributes["delivery_retry"] != true'
+
+  transform/record_omp_receipt:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        statements:
+          - keep_keys(attributes, ["reason"])
+          - set(attributes["outcome"], "invalid") where attributes["reason"] != nil
+          - set(attributes["outcome"], "retransmitted") where attributes["reason"] == nil
+          - set(attributes["reason"], "none") where attributes["reason"] == nil
+          - set(attributes["source"], "unassigned")
+          - set(attributes["source"], resource.attributes["llmd.omp.slot"]) where attributes["reason"] != "source_slot"
+      - context: scope
+        statements: *clear_omp_scope
+      - context: resource
+        statements: *clear_omp_resource
+
+  transform/omp_receipt_metrics:
+    error_mode: propagate
+    metric_statements:
+      - context: scope
+        statements: *clear_omp_scope
+      - context: resource
+        statements: *clear_omp_resource
 
   transform/normalize_omp:
     error_mode: propagate
@@ -557,7 +607,7 @@ processors:
           - set(cache["valid_tokens"], true) where cache["kind"] == "token_usage" and attributes["usage_state"] == "observed" and IsInt(attributes["input_tokens"]) and attributes["input_tokens"] >= 0 and attributes["input_tokens"] <= 9007199254740991 and IsInt(attributes["cache_read_tokens"]) and attributes["cache_read_tokens"] >= 0 and attributes["cache_read_tokens"] <= 9007199254740991 and IsInt(attributes["cache_write_tokens"]) and attributes["cache_write_tokens"] >= 0 and attributes["cache_write_tokens"] <= 9007199254740991 and IsInt(attributes["output_tokens"]) and attributes["output_tokens"] >= 0 and attributes["output_tokens"] <= 9007199254740991 and IsInt(attributes["total_tokens"]) and attributes["total_tokens"] > 0 and attributes["total_tokens"] <= 9007199254740991 and attributes["total_tokens"] == attributes["input_tokens"] + attributes["cache_read_tokens"] + attributes["cache_write_tokens"] + attributes["output_tokens"]
           - set(cache["safe"]["usage_state"], "observed") where cache["valid_tokens"] == true
           - set(cache["safe"]["input_tokens"], attributes["input_tokens"]) where cache["valid_tokens"] == true
-          - set(cache["safe"]["cache_read_tokens"], attributes["cache_read_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["cache_read_tokens"], attributes["cache_read_tokens"]) where cache["kind"] == "token_usage" and IsInt(attributes["cache_read_tokens"]) and attributes["cache_read_tokens"] >= 0 and attributes["cache_read_tokens"] <= 9007199254740991 and (cache["valid_tokens"] == true or attributes["usage_state"] == "invalid")
           - set(cache["safe"]["cache_write_tokens"], attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
           - set(cache["safe"]["output_tokens"], attributes["output_tokens"]) where cache["kind"] == "token_usage" and IsInt(attributes["output_tokens"]) and attributes["output_tokens"] >= 0 and attributes["output_tokens"] <= 9007199254740991 and (cache["valid_tokens"] == true or attributes["usage_state"] == "invalid")
           - set(cache["safe"]["total_tokens"], attributes["total_tokens"]) where cache["valid_tokens"] == true
@@ -566,7 +616,7 @@ processors:
           - set(cache["safe"]["tool_category"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["operation"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["detection_source"], "unknown") where cache["kind"] == "tool_activity"
-          - set(cache["safe"]["tool_category"], attributes["tool_category"]) where cache["kind"] == "tool_activity" and IsString(attributes["tool_category"]) and IsMatch(attributes["tool_category"], "^(file|edit|search|shell|web|subagent)$")
+          - set(cache["safe"]["tool_category"], attributes["tool_category"]) where cache["kind"] == "tool_activity" and IsString(attributes["tool_category"]) and IsMatch(attributes["tool_category"], "^(file|edit|search|shell|web|subagent|skill|mcp)$")
           - set(cache["safe"]["operation"], attributes["operation"]) where cache["kind"] == "tool_activity" and IsString(attributes["operation"]) and IsMatch(attributes["operation"], "^(read|write|execute|search)$")
           - set(cache["safe"]["detection_source"], "tool_name") where cache["kind"] == "tool_activity" and cache["safe"]["operation"] != "unknown"
           - set(cache["safe"]["outcome_state"], "unknown") where cache["kind"] == "tool_activity"

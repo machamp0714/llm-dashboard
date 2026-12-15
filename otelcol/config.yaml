@@ -19,6 +19,14 @@ connectors:
           - key: agent
           - key: client
           - key: event_kind
+  count/omp_receipts:
+    logs:
+      omp.receiver.records:
+        description: 既存OTLP受付口で観測したompの再送と不正の件数
+        attributes:
+          - key: source
+          - key: reason
+          - key: outcome
 
 exporters:
   prometheus:
@@ -79,6 +87,10 @@ service:
         - filter/only_omp_delivery
         - transform/omp_delivery
       exporters: [prometheus/omp_delivery]
+    metrics/omp_receipts:
+      receivers: [count/omp_receipts]
+      processors: [transform/omp_receipt_metrics]
+      exporters: [prometheus/omp_delivery]
     metrics/count:
       receivers: [count/normalized_logs]
       processors:
@@ -111,8 +123,17 @@ service:
       receivers: [otlp]
       processors:
         - filter/only_omp
+        - transform/inspect_omp
         - filter/drop_invalid_omp
         - transform/normalize_omp
         - transform/finalize_logs
         - groupbyattrs/normalized_labels
       exporters: [otlphttp/loki_omp]
+    logs/omp_receipts:
+      receivers: [otlp]
+      processors:
+        - filter/only_omp
+        - transform/inspect_omp
+        - filter/only_omp_receipts
+        - transform/record_omp_receipt
+      exporters: [count/omp_receipts]

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Send safe observations from the omp statistics DB, never its session files."""
 import collections
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -25,12 +26,15 @@ TOOLS = {
     'write': ('edit', 'write'), 'bash': ('shell', 'execute'),
     'web_search': ('web', 'search'), 'task': ('subagent', 'execute'),
     'lsp': ('search', 'search'), 'ast_edit': ('edit', 'write'),
+    'skill': ('skill', 'execute'), 'mcp': ('mcp', 'execute'),
 }
 TOKEN_FIELDS = ('input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'total_tokens')
+MAX_SAFE_INTEGER = 2**53 - 1
 RETENTION_MS = 30*24*60*60*1000
-DELIVERY_OUTCOMES = ('accepted', 'rejected', 'duplicate', 'late', 'expired', 'dropped_fields',
+DELIVERY_OUTCOMES = ('accepted', 'rejected', 'retransmitted', 'late', 'expired', 'dropped_fields',
                      'invalid_identity', 'invalid_role', 'invalid_timestamp')
 SENDER_SERVICE = 'llm-dashboard.omp'
+SLOTS = {'omp_local', *(f'omp_local_{n}' for n in range(2, 9))}
 COMMON = {'source_key', 'record_key', 'session_key', 'seq', 'agent_role', 'attribution', 'provider', 'model'}
 EVENT_FIELDS = {
     'token_usage': COMMON | set(TOKEN_FIELDS) | {'logical_input_tokens', 'uncached_input_tokens', 'usage_state'},
@@ -87,6 +91,8 @@ def session_key(filename, role, parents):
 
 
 def initialize(state):
+    # Serialize runs using this private ledger, including across commits before HTTP.
+    state.execute('PRAGMA locking_mode = EXCLUSIVE')
     state.executescript('''
         CREATE TABLE IF NOT EXISTS registration(source_key TEXT, salt BLOB);
         CREATE TABLE IF NOT EXISTS sequence(record_key TEXT PRIMARY KEY, scope TEXT NOT NULL,
@@ -94,6 +100,8 @@ def initialize(state):
         CREATE TABLE IF NOT EXISTS delivered(record_key TEXT NOT NULL, digest BLOB NOT NULL,
                                             occurred INTEGER NOT NULL, PRIMARY KEY(record_key, digest));
         CREATE TABLE IF NOT EXISTS expired_records(record_key TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS attempted_records(record_key TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS unreported(outcome TEXT PRIMARY KEY, count INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS sync_watermark(started INTEGER NOT NULL);
     ''')
     state.execute('BEGIN IMMEDIATE')
@@ -118,6 +126,10 @@ def sequence_position(state, record_key, parent, provisional_scope):
     return parent, seq
 
 
+def valid_tokens(value):
+    return type(value) is int and 0 <= value <= MAX_SAFE_INTEGER
+
+
 def record(row, parents, state, source_key, salt, counts):
     kind, filename, native_id, timestamp, role, provider, model, *rest = row
     if not isinstance(filename, str) or not filename or not isinstance(native_id, str) or not native_id:
@@ -126,7 +138,7 @@ def record(row, parents, state, source_key, salt, counts):
     if role not in ROLES:
         counts['invalid_role'] += 1
         return None
-    if type(timestamp) is not int or not 0 < timestamp < MILLISECOND_LIMIT:
+    if type(timestamp) is not int or not 0 < timestamp <= MILLISECOND_LIMIT:
         counts['invalid_timestamp'] += 1
         return None
     record_key = hmac.digest(salt, json.dumps([kind, filename, native_id]).encode(), hashlib.sha256).hex()
@@ -140,19 +152,24 @@ def record(row, parents, state, source_key, salt, counts):
     if parent:
         attributes['session_key'] = parent
     if kind == 'token_usage':
-        input_, read, write, output, total = rest[:5]
-        attributes['usage_state'] = 'unknown'
-        if all(type(number) is int and 0 <= number <= 2**53 - 1 for number in rest[:5]):
-            if total > 0 and total == input_ + read + write + output:
-                attributes.update(zip(TOKEN_FIELDS, rest[:5]))
-                attributes.update(usage_state='observed', logical_input_tokens=input_+read+write,
-                                  uncached_input_tokens=input_+write)
-            elif any(rest[:5]):
-                attributes['usage_state'] = 'invalid'
-        if attributes['usage_state'] != 'observed' and any(rest[:5]) and type(output) is int and 0 <= output <= 2**53 - 1:
-            attributes.update(output_tokens=output, usage_state='invalid')
+        tokens = rest[:5]
+        input_, read, write, output, total = tokens
+        if all(type(value) is int and value == 0 for value in tokens):
+            attributes['usage_state'] = 'unknown'
+        elif all(map(valid_tokens, tokens)) and total == input_ + read + write + output:
+            attributes.update(zip(TOKEN_FIELDS, tokens))
+            attributes.update(usage_state='observed', logical_input_tokens=input_+read+write,
+                              uncached_input_tokens=input_+write)
+        else:
+            attributes['usage_state'] = 'invalid'
+            if valid_tokens(read):
+                attributes['cache_read_tokens'] = read
+            if valid_tokens(output):
+                attributes['output_tokens'] = output
     else:
         name, error = rest[5:7]
+        if isinstance(name, str) and name.startswith('mcp__'):
+            name = 'mcp'
         category, operation = TOOLS.get(name, ('unknown', 'unknown'))
         attributes.update(tool_category=category, operation=operation,
                           detection_source='tool_name' if operation != 'unknown' else 'unknown',
@@ -176,11 +193,11 @@ def envelope(kind, timestamp, attributes, counts):
                            *(attribute(key, value) for key, value in attributes.items() if key in safe)]}
 
 
-def send(connection, signal, records):
+def send(connection, slot, signal, records):
     scope = {'logs': 'scopeLogs', 'metrics': 'scopeMetrics'}[signal]
     items = {'logs': 'logRecords', 'metrics': 'metrics'}[signal]
     payload = {f'resource{signal.capitalize()}': [{
-        'resource': {'attributes': [attribute('service.name', SENDER_SERVICE)]},
+        'resource': {'attributes': [attribute('service.name', SENDER_SERVICE), attribute('llmd.omp.slot', slot)]},
         scope: [{items: records}],
     }]}
     connection.request('POST', f'/v1/{signal}', json.dumps(payload), {'Content-Type': 'application/json'})
@@ -197,56 +214,84 @@ def send(connection, signal, records):
             count = partial.get(rejected, 0)
             if isinstance(count, str):
                 count = int(count)
-            if type(count) is not int or count < 0:
+            if type(count) is not int or count < 0 or (signal == 'logs' and count > len(records)):
                 raise ValueError
         except (AttributeError, TypeError, ValueError):
             raise http.client.HTTPException('Invalid OTLP acknowledgement') from None
         return count == 0
 
 
-def deliver(connection, state, pending, counts, previous_sync, start, end):
-    if send(connection, 'logs', [pending[i][1] for i in range(start, end)]):
+def save_counts(state, counts, changes):
+    state.executemany('''
+        INSERT INTO unreported VALUES (?, ?)
+        ON CONFLICT(outcome) DO UPDATE SET count = count + excluded.count
+    ''', ((outcome, count) for outcome, count in changes.items() if count))
+    state.commit()
+    counts.update(changes)
+
+
+def acknowledged(state, record_key):
+    return state.execute('SELECT 1 FROM delivered WHERE record_key = ? LIMIT 1', (record_key,)).fetchone() is not None
+
+
+def deliver(connection, slot, state, pending, counts, previous_sync, start, end):
+    retransmitted = 0
+    records = []
+    for i in range(start, end):
+        key, wire = pending[i]
+        record_key = key[0]
+        first = state.execute('INSERT OR IGNORE INTO attempted_records VALUES (?)', (record_key,)).rowcount
+        # An existing acknowledgement also proves a pre-upgrade attempt.
+        if not first or acknowledged(state, record_key):
+            retransmitted += 1
+            # The Collector counts arrival of retried keys, and strips this
+            # delivery marker before writing the observation to Loki.
+            wire = dict(wire, attributes=[*wire['attributes'], attribute('delivery_retry', True)])
+        records.append(wire)
+    save_counts(state, counts, {'retransmitted': retransmitted})
+
+    if send(connection, slot, 'logs', records):
+        late = 0
         for i in range(start, end):
             key, _ = pending[i]
-            if state.execute('INSERT OR IGNORE INTO delivered VALUES (?, ?, ?)', key).rowcount:
-                counts['accepted'] += 1
-                if previous_sync is not None and key[2] < previous_sync:
-                    counts['late'] += 1
-            else:
-                counts['duplicate'] += 1
-        state.commit()
+            if previous_sync is not None and key[2] < previous_sync and not acknowledged(state, key[0]):
+                late += 1
+            state.execute('INSERT INTO delivered VALUES (?, ?, ?)', key)
+        save_counts(state, counts, {'accepted': end - start, 'late': late})
     elif end - start == 1:
-        counts['rejected'] += 1
+        save_counts(state, counts, {'rejected': 1})
     else:
-        # Loki can store part of a refused batch. Only a fresh acknowledgement
-        # identifies which records to ledger; replays retain their record keys.
+        # A refused batch may have been partially stored. Only new, unambiguous
+        # acknowledgements count. Splitting itself makes new sender attempts.
         middle = (start + end) // 2
-        deliver(connection, state, pending, counts, previous_sync, start, middle)
-        deliver(connection, state, pending, counts, previous_sync, middle, end)
+        deliver(connection, slot, state, pending, counts, previous_sync, start, middle)
+        deliver(connection, slot, state, pending, counts, previous_sync, middle, end)
 
 
-def flush(connection, state, pending, counts, previous_sync):
-    state.commit()  # record keys and sequence must survive receiving a batch
-    deliver(connection, state, pending, counts, previous_sync, 0, len(pending))
-    pending.clear()
-
-
-def report(connection, counts):
+def report(connection, slot, state):
+    counts = dict(state.execute('SELECT outcome, count FROM unreported'))
     now = time.time_ns()
     points = [{'attributes': [attribute('outcome', outcome)], 'timeUnixNano': str(now),
-               'asInt': str(counts[outcome])} for outcome in DELIVERY_OUTCOMES]
-    return send(connection, 'metrics', [
+               'asInt': str(counts.get(outcome, 0))} for outcome in DELIVERY_OUTCOMES]
+    if not send(connection, slot, 'metrics', [
         {'name': 'omp_delivery_records', 'gauge': {'dataPoints': points}},
         {'name': 'omp_delivery_last_received_seconds', 'gauge': {
             'dataPoints': [{'timeUnixNano': str(now), 'asInt': '0'}],
         }},
-    ])
+    ]):
+        return False
+    state.execute('DELETE FROM unreported')
+    return True
 
 
 def main():
     counts = collections.Counter(dict.fromkeys(DELIVERY_OUTCOMES, 0))
     counts.update(sync_failed=0, failed=0)
     try:
+        slot = os.environ.get('OMP_TELEMETRY_SLOT', 'omp_local')
+        if slot not in SLOTS:
+            counts['failed'] += 1
+            return 1
         started = time.time_ns() // 1_000_000
         sync = shlex.split(os.environ.get('OMP_STATS_SYNC', 'omp stats --summary'))
         if subprocess.run(sync, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -260,48 +305,53 @@ def main():
         state_path.parent.mkdir(parents=True, exist_ok=True)
         connection = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('OTLP_HTTP_PORT', 4318)), timeout=8)
         try:
-            with sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True) as stats, sqlite3.connect(state_path) as state:
+            with (contextlib.closing(sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True)) as stats,
+                  contextlib.closing(sqlite3.connect(state_path)) as state, state):
                 stats.execute('BEGIN')
                 source_key, salt = initialize(state)
-                state.commit()
                 parents = main_sessions(stats)
-                cutoff = time.time_ns() // 1_000_000 - RETENTION_MS
+                now = time.time_ns() // 1_000_000
+                cutoff = now - RETENTION_MS
                 sql = OBSERVATIONS.format(messages=omission_count(stats, 'messages', set(TOKEN_FIELDS) | {'entry_id'}),
                                           tools=omission_count(stats, 'tool_calls', {'tool_call_id', 'tool_name', 'is_error'}))
-                state.execute('BEGIN IMMEDIATE')
                 previous_sync, = state.execute('SELECT max(started) FROM sync_watermark').fetchone()
                 pending = []
+                scanned = collections.Counter()
                 for row in stats.execute(sql):
-                    observed = record(row, parents, state, source_key, salt, counts)
+                    observed = record(row, parents, state, source_key, salt, scanned)
                     if observed is None:
                         continue
                     kind, timestamp, attributes = observed
+                    if timestamp > now:
+                        # A future write could move Loki's out-of-order window forward.
+                        continue
                     record_key = attributes['record_key']
                     if timestamp < cutoff:
-                        # An already accepted record does not become unsent
-                        # just because its current attributes differ.
-                        if not state.execute('SELECT 1 FROM delivered WHERE record_key = ? '
-                                             'UNION ALL SELECT 1 FROM expired_records WHERE record_key = ? LIMIT 1',
-                                             (record_key, record_key)).fetchone():
-                            state.execute('INSERT INTO expired_records VALUES (?)', (record_key,))
-                            counts['expired'] += 1
+                        if not acknowledged(state, record_key):
+                            scanned['expired'] += state.execute(
+                                'INSERT OR IGNORE INTO expired_records VALUES (?)', (record_key,)
+                            ).rowcount
                         continue
                     digest = hashlib.sha256(json.dumps([kind, timestamp, attributes], sort_keys=True).encode()).digest()
                     key = (record_key, digest, timestamp)
                     if state.execute('SELECT 1 FROM delivered WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
                         continue
-                    counts['dropped_fields'] += row[-1]
-                    pending.append((key, envelope(*observed, counts)))
+                    scanned['dropped_fields'] += row[-1]
+                    pending.append((key, envelope(*observed, scanned)))
                     if len(pending) == 256:
-                        flush(connection, state, pending, counts, previous_sync)
-                        state.execute('BEGIN IMMEDIATE')
+                        save_counts(state, counts, scanned)
+                        scanned.clear()
+                        deliver(connection, slot, state, pending, counts, previous_sync, 0, len(pending))
+                        pending.clear()
+                save_counts(state, counts, scanned)
                 if pending:
-                    flush(connection, state, pending, counts, previous_sync)
-                state.execute('DELETE FROM sync_watermark WHERE started <= ?', (started,))
-                state.execute('INSERT INTO sync_watermark VALUES (?)', (started,))
-            if not report(connection, counts):
-                counts['failed'] += 1
-                return 1
+                    deliver(connection, slot, state, pending, counts, previous_sync, 0, len(pending))
+                state.execute('DELETE FROM sync_watermark')
+                state.execute('INSERT INTO sync_watermark VALUES (?)', (max(started, previous_sync or 0),))
+                state.commit()
+                if not report(connection, slot, state):
+                    counts['failed'] += 1
+                    return 1
         finally:
             connection.close()
         return int(any(counts[outcome] for outcome in ('rejected', 'invalid_identity', 'invalid_role', 'invalid_timestamp')))

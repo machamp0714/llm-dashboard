@@ -10,7 +10,7 @@ from pathlib import Path
 
 LABEL = 'com.llm-dashboard.omp'
 INTERVAL_SECONDS = 15 * 60
-CONFIG_KEYS = ('OMP_STATS_DB', 'OMP_TELEMETRY_STATE', 'OTLP_HTTP_PORT', 'XDG_STATE_HOME')
+CONFIG_KEYS = ('OMP_STATS_DB', 'OMP_TELEMETRY_STATE', 'OMP_TELEMETRY_SLOT', 'OTLP_HTTP_PORT', 'XDG_STATE_HOME')
 
 
 def control(*args):
@@ -22,6 +22,8 @@ def install(plist, domain, target):
     root = Path(__file__).resolve().parent.parent
     log_dir = Path.home() / 'Library' / 'Logs'
     env = {key: os.environ[key] for key in CONFIG_KEYS if key in os.environ}
+    # The resolved omp executable may use /usr/bin/env to find its interpreter.
+    env['PATH'] = os.pathsep.join(os.get_exec_path())
     if 'OMP_STATS_SYNC' in os.environ:
         sync = shlex.split(os.environ['OMP_STATS_SYNC'])
     else:

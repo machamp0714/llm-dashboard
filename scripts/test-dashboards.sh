@@ -235,7 +235,7 @@ comparison_dashboards.each do |path, dashboard|
 
   agent_query = dashboard_query(variables_by_name.fetch("agent"))
   client_query = dashboard_query(variables_by_name.fetch("client"))
-  session_view = [tokens_cache_path, investigation_editing_path].include?(path)
+  session_view = [tokens_cache_path, investigation_editing_path, autonomy_reliability_path].include?(path)
   session_schema = session_view ? /schema_version(?:="1"|=~"1\|2")/ : /schema_version="1"/
   assert_contract(
     agent_query.match?(/label_values\(\{[^}]*#{session_schema}[^}]*\},\s*agent\)/),
@@ -250,7 +250,13 @@ comparison_dashboards.each do |path, dashboard|
     variable = variables_by_name.fetch(field)
     query = dashboard_query(variable)
     if datasource_uid(variable["datasource"]) == "loki-session"
-      assert_contract(query == %(label_values({llm_dashboard_options="session"}, #{field})), "#{field} variable がセッションの候補を参照していません: #{path}")
+      kind = case path
+             when tokens_cache_path then "token_usage"
+             when autonomy_reliability_path then "autonomy"
+             else "tool_activity"
+             end
+      expected = %(label_values({llm_dashboard_options="#{kind}", agent="${agent:percentencode}", client="${client:percentencode}", workspace="${workspace:percentencode}"}, #{field}))
+      assert_contract(query == expected, "#{field} variable がagent/client/workspaceに応じた候補を参照していません: #{path}")
       next
     end
     assert_contract(query.start_with?("query_result("), "#{field} variable がquery resultではありません: #{path}")
@@ -290,7 +296,8 @@ comparison_dashboards.each do |path, dashboard|
     selectors = query_without_templates.scan(/\{([^{}]*)\}/).flatten
     assert_contract(!selectors.empty?, "Loki query にstream selectorがありません: #{path}: #{query}")
     selectors.each do |selector|
-      next if selector.match?(/\Allm_dashboard_(?:view="[a-z_]+"|options="session")\z/)
+      next if selector.match?(/\Allm_dashboard_view="[a-z_]+"\z/)
+      next if selector.match?(/\Allm_dashboard_options="(?:token_usage|tool_activity|autonomy)", agent="", client="", workspace=""\z/)
       schema_ok = selector.match?(session_schema) || (session_view && selector.include?('schema_version="2"'))
       assert_contract(schema_ok, "Loki query が承認されたスキーマを起点にしていません: #{path}: #{query}")
       labels = selector.scan(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:!?=~?)/).flatten
@@ -452,8 +459,14 @@ assert_contract(
 )
 
 session_row = tokens_cache.fetch("panels").find { |panel| panel["title"] == "セッションの入力を見直す" }
-assert_contract(session_row["collapsed"] && session_row.fetch("panels").map { |panel| panel["type"] } == %w[table barchart table], "セッション行が標準の折りたたみ棒・表ではありません")
+assert_contract(session_row["collapsed"] && session_row.fetch("panels").map { |panel| panel["type"] } == %w[table barchart table table], "セッション行が標準の折りたたみ棒・表ではありません")
 session_bar = session_row.fetch("panels")[1]
+session_table = session_row.fetch("panels").find { |panel| panel["title"] == "期間内のセッション" }
+model_table = session_row.fetch("panels").find { |panel| panel["title"] == "提供元・モデル別の応答" }
+assert_contract(
+  model_table && panel_expressions(model_table).any? { |query| query.include?('llm_dashboard_view="session_models"') && query.include?('${session:percentencode}') },
+  "個別セッションのモデル別内訳がありません"
+)
 assert_contract(session_bar.dig("options", "orientation") == "horizontal" && session_bar.dig("options", "stacking") == "normal", "入力の内訳は横向きの通常の積み上げ棒で表示します")
 assert_contract(tokens_cache.dig("time", "from") == "now-1h" && overview.fetch("links").any? { |link| link["url"].include?("from=now-6h") }, "既定の1時間と専用の6時間リンクが必要です")
 
@@ -706,7 +719,7 @@ reference_titles = [
   "Unique Files Lower Bound", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
 ].freeze
 reference_expressions = reference_titles.flat_map do |title|
-  panel_expressions(investigation_panels_by_title.fetch(title))
+  panel_expressions(investigation_panels_by_title.fetch(title)).reject { |query| query.include?('llm_dashboard_view="tool_unique_support"') }
 end
 assert_contract(
   reference_expressions.all? { |query| query.include?('operation=~"read|search"') && query.include?("event_id") },
@@ -732,7 +745,7 @@ assert_contract(%w[session source provider].all? { |name| session_variables.incl
     query.include?('${session:percentencode}') && query.include?('${source:percentencode}')
   }, "セッションと観測元で絞れない行動パネルがあります: #{title}")
 end
-assert_contract(session_row.fetch("panels").last.to_json.include?("action_url"), "セッションの表から行動に移るリンクがありません")
+assert_contract(session_table.to_json.include?("action_url"), "セッションの表から行動に移るリンクがありません")
 
 reference_table = investigation_panels_by_title.fetch("参照ファイル一覧")
 reference_table_text = reference_table.to_json
@@ -1254,10 +1267,18 @@ assert_contract(
     omp_last_seen.dig("gridPos", "y") == health_panels_by_title.fetch("Last seen by agent / client").dig("gridPos", "y"),
   "omp の最終受信が既存の観測元と並んでいません"
 )
-delivery = panel_expressions(health_panels_by_title.fetch("Accepted / refused records")).join("\n")
-%w[accepted rejected duplicate expired].each do |outcome|
-  assert_contract(delivery.include?(%(omp_delivery_records{source="omp_local",outcome="#{outcome}"})), "omp の #{outcome} がありません")
+delivery = health_panels_by_title.fetch("Accepted / refused records")
+delivery_expressions = panel_expressions(delivery).join("\n")
+%w[accepted rejected retransmitted expired].each do |outcome|
+  assert_contract(delivery_expressions.include?(%(omp_delivery_records{outcome="#{outcome}"})), "omp の #{outcome} がありません")
 end
+assert_contract(
+  delivery_expressions.include?('omp_receiver_records_total{outcome="invalid"}') &&
+    delivery_expressions.include?('omp_receiver_records_total{outcome="retransmitted"}') &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の重複" } &&
+    delivery.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-2", "text") == "未計測" },
+  "omp の受信時の不正と、計測できない保存先での重複を区別していません"
+)
 last_seen_query = panel_expressions(health_panels_by_title.fetch("Last seen by agent / client")).join("\n")
 assert_contract(
   last_seen_query.include?("__timestamp__") && last_seen_query.include?("agent, client"),

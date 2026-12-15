@@ -1,7 +1,9 @@
 // Run with playwright-cli run-code against Grafana 11.4 on the isolated tests/compose.yml network.
 // Open that Grafana's /api/health first; seed only the isolated Loki published by tests/compose.yml.
 async page => {
-  const grafana = page.url().match(/^(http:\/\/127\.0\.0\.1:\d+)\/api\/health$/)?.[1];
+  const endpoint = page.url().match(/^(http:\/\/127\.0\.0\.1:\d+)\/api\/health(?:\?lokiPort=(\d{1,5}))?$/);
+  const grafana = endpoint?.[1];
+  const loki = `http://127.0.0.1:${endpoint?.[2] || 13100}`;
   const day = 86_400_000;
   const to = Date.now() - 60_000;
   const from = to - 3 * day;
@@ -21,13 +23,22 @@ async page => {
   const values = [token(from + day / 2, 1, 1, 1000), token(to - day / 2, 2, 1, 1000),
     token(to - 1.5 * day, 3, 2, 1500), token(to - day / 2 + 1, 4, 3, 2500, null)];
   for (let n = 10; n < 20; n++) values.push(token(to - (n < 15 ? 2.5 : 0.5) * day + n, n, n, n));
+  values.push(observation(to - day / 2 + 2, 25, 1, { provider: 'other+local', usage_state: 'observed',
+    logical_input_tokens: 35, cache_read_tokens: 5, output_tokens: 1 }));
   const tools = [observation(from + day / 2, 21, 1, { operation: 'read', success: true }),
     observation(to - day / 2, 22, 1, { operation: 'read', success: false }),
-    observation(to - 1.5 * day, 23, 2, { operation: 'write', success: true })];
+    observation(to - 1.5 * day, 23, 2, { operation: 'write', success: true }),
+    observation(to - 1.5 * day + 1, 24, 2, { operation: 'write', success: true, model: 'tool-only' })];
+  const wideModels = Array.from({length: 34}, (_, i) => `choice+${i}[1m]`);
+  const wideFrom = to - 60_000;
+  const wide = wideModels.map((name, i) => observation(wideFrom + 1 + i, i + 50, 50, {
+    model: name, usage_state: 'observed', logical_input_tokens: 9, cache_read_tokens: 2, output_tokens: 4,
+  }));
   assert(grafana, 'Open the isolated Grafana /api/health before running the probe');
-  const seeded = await page.request.post('http://127.0.0.1:13100/loki/api/v1/push', {
-    timeout: 4000, data: { streams: [['token_usage', values], ['tool_activity', tools]].map(([event_kind, lines]) => ({
-      stream: { agent: 'omp', client: 'cli', schema_version: '2', event_kind },
+  const seeded = await page.request.post(`${loki}/loki/api/v1/push`, {
+    timeout: 4000, data: { streams: [['token_usage', values, 'cli'], ['tool_activity', tools, 'cli'],
+      ['token_usage', wide, 'alternate']].map(([event_kind, lines, client]) => ({
+      stream: { agent: 'omp', client, schema_version: '2', event_kind },
       values: lines.sort(([a], [b]) => a.localeCompare(b)),
     })) },
   });
@@ -47,14 +58,16 @@ async page => {
     }
   });
   const panel = (path, id) => `${grafana}${path}&viewPanel=panel-${id}`;
-  async function view(url, name) {
+  async function view(url, name, start = from, end = to) {
+    const prior = ranges.get(name)?.length || 0;
     const [answer] = await Promise.all([
       page.waitForResponse(r => bodyFor(r.request())?.queries?.some(q =>
         q.expr?.includes(`{llm_dashboard_view="${name}"}`)), { timeout: 5000 }),
       page.goto(url, { waitUntil: 'domcontentloaded', timeout: 5000 }),
     ]);
-    assert(JSON.stringify(ranges.get(name)) === JSON.stringify([[from, to]]),
-      `${name}: expected one request for the exact 3-day range; got ${JSON.stringify(ranges.get(name))}`);
+    const current = ranges.get(name)?.slice(prior);
+    assert(JSON.stringify(current) === JSON.stringify([[start, end]]),
+      `${name}: expected one exact-range request; got ${JSON.stringify(current)}`);
     assert(answer.ok(), `${name}: Grafana query returned HTTP ${answer.status()}`);
     return Object.values((await answer.json()).results).flatMap(result => (result.frames || []).flatMap(frame => {
       const line = frame.schema.fields.findIndex(field => field.name === 'Line');
@@ -62,7 +75,7 @@ async page => {
     }));
   }
 
-  const pick = `?from=${from}&to=${to}&var-agent=omp&var-model=${encodeURIComponent(model)}&var-provider=${encodeURIComponent(provider)}&var-source=${encodeURIComponent(source)}`;
+  const pick = `?from=${from}&to=${to}&var-agent=omp&var-client=cli&var-model=${encodeURIComponent(model)}&var-provider=${encodeURIComponent(provider)}&var-source=${encodeURIComponent(source)}`;
   const tokens = `/d/agent-comparison-tokens-cache${pick}`;
   const counts = await view(panel(tokens, 18), 'session_counts');
   assert(counts.length === 1 && counts[0].total_count === 13 && counts[0].ranked_count === 12 && counts[0].missing_count === 1,
@@ -75,6 +88,12 @@ async page => {
     const picker = page.getByRole('combobox').nth(index);
     await picker.click();
     await page.getByRole('option', {name: value, exact: true}).waitFor({timeout: 3000});
+    if (index === 3) {
+      assert(await page.getByRole('option', {name: wideModels[0], exact: true}).count() === 0,
+        'Token models must respect the selected client');
+      assert(await page.getByRole('option', {name: 'tool-only', exact: true}).count() === 0,
+        'The token dashboard must not offer tool-only models');
+    }
     await picker.press('Escape');
   }
   const leader = table.filter(row => row.session_key === session(1));
@@ -82,7 +101,20 @@ async page => {
     'The table must include one row with both days of input for the split session');
   await page.getByRole('row').filter({hasText: session(1).slice(0, 8)})
     .getByText('なし', {exact: true}).waitFor({timeout: 3000});
-  const href = await page.locator(`a[href*="var-session=${session(1)}"]`).first().getAttribute('href', { timeout: 4000 });
+  const selectedRow = page.getByRole('row').filter({hasText: session(1).slice(0, 8)});
+  const href = await selectedRow.locator('a[href*="investigation-editing"]').getAttribute('href', {timeout: 4000});
+  const modelHref = await selectedRow.locator('a[href*="viewPanel=panel-21"]').getAttribute('href', {timeout: 4000});
+  assert(modelHref.includes(`var-session=${session(1)}`), 'The breakdown link must retain the complete session');
+  const breakdownPath = await page.evaluate(href => {
+    const url = new URL(href, location.origin);
+    url.searchParams.delete('var-provider');
+    return url.pathname + url.search;
+  }, modelHref);
+  const breakdown = await view(`${grafana}${breakdownPath}`, 'session_models');
+  assert(breakdown.length === 2 && breakdown.every(row => row.session_key === session(1) && row.model === model)
+    && breakdown.find(row => row.provider === provider)?.uncached === 2000
+    && breakdown.find(row => row.provider === 'other+local')?.uncached === 30,
+    'The native breakdown must distinguish providers of the same model within the selected session');
   const linked = await page.evaluate(url => {
     const { pathname, search, searchParams } = new URL(url, location.origin);
     return { path: pathname + search, bounds: ['from', 'to'].map(key => Number(searchParams.get(key))),
@@ -95,10 +127,34 @@ async page => {
   const sequence = await view(panel(linked.path, 17), 'tool_sequence');
   assert(sequence.map(row => row.outcome).sort().join(',') === '失敗,成功',
     'The linked session sequence must include only the selected session on both days');
-  for (const [id, name] of [[3, 'tool_reference'], [5, 'tool_coverage'], [6, 'tool_reread'], [18, 'tool_failure']]) {
+  const toolPicker = page.getByRole('combobox').nth(3);
+  await toolPicker.click();
+  await page.getByRole('option', {name: 'tool-only', exact: true}).waitFor({timeout: 3000});
+  await toolPicker.press('Escape');
+  for (const [id, name] of [[3, 'tool_reference'], [4, 'tool_unique_support'], [5, 'tool_coverage'], [6, 'tool_reread'], [18, 'tool_failure']]) {
     assert((await view(panel(linked.path, id), name)).length === 1, `${name}: expected one whole-period result`);
+    if (id === 4) await page.getByText('取得非対応', {exact: true}).waitFor({timeout: 3000});
   }
   assert([...ranges.values()].every(requests => requests.length === 1), 'Grafana sent duplicate virtual requests');
+  const wideQuery = `/d/agent-comparison-tokens-cache?from=${wideFrom}&to=${to}&var-agent=omp&var-client=alternate`
+    + wideModels.map(value => `&var-model=${encodeURIComponent(value)}`).join('');
+  const wideRows = await view(panel(wideQuery, 20), 'session_table', wideFrom, to);
+  const linkedChoices = await page.evaluate(href => new URL(href, location.origin).searchParams.getAll('var-model'),
+    wideRows[0]?.action_url);
+  assert(linkedChoices.sort().join(',') === [...wideModels].sort().join(','),
+    '34 URL selections must survive Grafana interpolation and return on the data link as repeated values');
+  const live = tokens.replace(`from=${from}&to=${to}`, 'from=now-30d&to=now');
+  const beforeLive = ranges.get('session_counts').length;
+  const [liveAnswer] = await Promise.all([
+    page.waitForResponse(r => bodyFor(r.request())?.queries?.some(q =>
+      q.expr?.includes('{llm_dashboard_view="session_counts"}')), {timeout: 5000}),
+    page.goto(panel(live, 18), {waitUntil: 'domcontentloaded', timeout: 5000}),
+  ]);
+  const liveRanges = ranges.get('session_counts').slice(beforeLive);
+  assert(liveRanges.length === 1 && liveRanges[0][1] - liveRanges[0][0] === 30 * day,
+    'The live 30-day period must stay an exact, whole-period range');
+  assert(liveAnswer.ok() && JSON.stringify(await liveAnswer.json()).includes('期間内の観測分'),
+    'The live 30-day period must not be reported as outside retention');
 
   // An unchanged ordinary Loki logs panel must still use three 24-hour requests.
   const normal = [];
@@ -115,5 +171,5 @@ async page => {
   normal.sort(([a], [b]) => a - b);
   assert(normal.every(([start, end], index) => start === from + index * day && end === from + (index + 1) * day),
     'Normal Loki requests must still cover three adjacent daily ranges');
-  return 'OK: 8 virtual views used the exact 3-day range once; counts, ranking, session link and linked sequence are whole-period; normal logs still split';
+  return 'OK: whole-period counts, ranking, model breakdown and linked sequence; scoped pickers and repeated URL values; normal logs still split';
 }

@@ -25,10 +25,10 @@ schema_config:
         prefix: index_
         period: 24h
 
-# Backfills can arrive after live logs on the same stream. Loki's unordered
-# write window is half of max_chunk_age; old samples are still bounded below.
+# Half of max_chunk_age covers the 30-day acceptance window even when the
+# latest record is at the future edge of creation_grace_period.
 ingester:
-  max_chunk_age: 1440h
+  max_chunk_age: 1440h20m
 
 # Include newly arrived historical data before the ingester flushes its chunks.
 querier:
@@ -38,6 +38,7 @@ limits_config:
   retention_period: 720h
   reject_old_samples: true
   reject_old_samples_max_age: 720h
+  creation_grace_period: 10m
   allow_structured_metadata: true
   discover_service_name: []
   discover_log_levels: false

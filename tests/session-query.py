@@ -1,43 +1,51 @@
 """Assert the provisioned panel queries against a real isolated Loki."""
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 DASHBOARDS = Path('grafana/provisioning/dashboards/agent-comparison')
 PARENT = '11111111-1111-4111-8111-111111111111'
 COLLISION = '11111111-2222-4111-8111-111111111111'
 SOURCE = '00000000-0000-4000-8000-000000000001'
+LOKI_URL = os.getenv('SESSION_TEST_LOKI_URL', 'http://127.0.0.1:13100')
+QUERY_URL = os.getenv('SESSION_TEST_QUERY_URL')
+OTLP_URL = os.getenv('SESSION_TEST_OTLP_URL', 'http://127.0.0.1:14318')
 
 
 def put(events, when, legacy_tool_category=None):
     streams = {}
     for index, (agent, body) in enumerate(events):
-        key = (agent, body.get('event_kind', 'token_usage'))
+        key = (agent, body.get('event_kind', 'token_usage'), body.get('client', 'cli'))
         streams.setdefault(key, []).append([str(when + index), json.dumps(body)])
-    payload = {'streams': [{'stream': {'agent': agent, 'client': 'cli', 'schema_version': '2' if agent == 'omp' else '1',
+    payload = {'streams': [{'stream': {'agent': agent, 'client': client, 'schema_version': '2' if agent == 'omp' else '1',
                                        'event_kind': kind,
                                        **({'tool_category': legacy_tool_category} if legacy_tool_category
                                           and kind == 'tool_activity' and agent != 'omp' else {})}, 'values': values}
-                           for (agent, kind), values in streams.items()]}
-    with urlopen(Request('http://127.0.0.1:13100/loki/api/v1/push', data=json.dumps(payload).encode(),
+                           for (agent, kind, client), values in streams.items()]}
+    with urlopen(Request(f'{LOKI_URL}/loki/api/v1/push', data=json.dumps(payload).encode(),
                          headers={'Content-Type': 'application/json'}), timeout=4) as response:
         assert response.status == 204
 
 
-def query(dashboard, title, start, end, **filters):
+def query(dashboard, title, start, end, *, target=0, **filters):
     root = json.loads((DASHBOARDS / f'{dashboard}.json').read_text())
     def panels(document):
         for panel in document.get('panels', []):
             yield panel
             yield from panels(panel)
     panel, = [p for p in panels(root) if p['title'] == title]
-    expr = panel['targets'][0]['expr']
+    expr = panel['targets'][target]['expr']
     for name in ('agent','client','workspace','provider','model','originator','session_source','source','session'):
         expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name == 'session' else '.*'))
+    if QUERY_URL:
+        qs = urlencode(dict(query=expr, start=start, end=end, limit=5000))
+        with urlopen(f'{QUERY_URL}/loki/api/v1/query_range?{qs}', timeout=10) as response:
+            return [json.loads(line) for stream in json.load(response)['data']['result'] for _, line in stream['values']]
     command = ('import json,sys,urllib.parse,urllib.request; '
                'u="http://127.0.0.1:8080/loki/api/v1/query_range?"+urllib.parse.urlencode('
                'dict(query=sys.argv[1],start=sys.argv[2],end=sys.argv[3],limit=5000)); '
@@ -49,7 +57,7 @@ def query(dashboard, title, start, end, **filters):
 
 
 def legacy(session, count, key):
-    body = {'session_id': session, 'usage_scope': 'model_response', 'model': 'legacy',
+    body = {'session_id': session, 'usage_scope': 'model_response', 'model': 'legacy', 'normalization_status': 'complete',
             'event_id': key, 'logical_input_tokens': count + 2, 'output_tokens': 4}
     if session != 'missing':
         body['cached_input_tokens'] = 2
@@ -150,8 +158,98 @@ def verified_query_findings(when):
     assert status['value_codex'] == '条件の不一致'
     coverage, = query(tools, 'Reference Coverage Ratio', a, b, agent='codex', session=coverage_session)
     assert coverage['value_codex'] == '50.0%', 'only safely identified reads count; search is not a read'
+    direct_coverage, = query(tools, 'Reference Coverage Ratio', a, b, agent='codex')
+    direct_reread, = query(tools, 'Reread Count / Ratio', a, b, agent='codex')
+    assert direct_coverage['value_codex'] == '33.3%' and direct_reread['value_codex'] == '不明'
     rates, = query('autonomy-reliability', 'ツール失敗率', a, b, agent='codex')
     assert rates['value_codex'] == '0.0% / 成否不明 0件'
+
+def query_boundaries(when):
+    tokens, tools = 'tokens-cache', 'investigation-editing'
+    session = '00000000-0000-4000-8000-000000000030'
+    other = '00000000-0000-4000-8000-000000000031'
+    foreign = '00000000-0000-4000-8000-000000000032'
+    selected = omp(session, 100, 700, model='picked[1m]')
+    noise = [('omp', omp(session, n, 1, model='unselected')) for n in range(101, 130)]
+    put(noise + [('omp', selected), ('omp', dict(selected, source_key=foreign, model='unselected')),
+                  ('omp', dict(selected, session_key=other, record_key=f'{130:064x}', model='unselected'))], when)
+    a, b = when - 1, when + 200
+    row, = query(tokens, '期間内のセッション', a, b, agent='omp', source=SOURCE, model='picked%5B1m%5D')
+    assert (row['session_key'], row['uncached'], row['responses'], row['complete']) == (session, 700, 1, True)
+    options = [f'not-used-{i}' for i in range(33)] + ['picked[1m]']
+    row, = query(tokens, '期間内のセッション', a, b, agent='omp', source=SOURCE,
+                 model=quote('{' + ','.join(options) + '}', safe=''))
+    assert parse_qs(urlsplit(row['action_url']).query)['var-model'] == options
+    counts, = query(tokens, '対象と集計の状態', a, b, agent='omp', model='does-not-match')
+    assert counts['state'] == '条件の不一致' and counts['total_count'] == 0
+    for filters in ({'model': 'absent'}, {'provider': 'absent'}, {'source': foreign}, {'workspace': 'absent'},
+                    {'session': 'absent'}, {'client': 'absent'}):
+        status, = query(tools, 'Reference Events', a, b, agent='omp', **filters)
+        assert status['value_omp'] == '未受信', 'token activity alone is not evidence that tools arrived'
+
+    put([('omp', dict(selected, model='other', session_key=other, record_digest='a'*64)),
+         ('omp', dict(omp(session, 132, 0, model='other'), client='other-cli', event_kind='tool_activity',
+                      seq=100, operation='read', success=True))], when + 300)
+    row, = query(tokens, '期間内のセッション', a, when + 500, agent='omp', client='cli', model='picked%5B1m%5D')
+    assert row['session_key'] == session and row['responses'] == 1 and row['uncached'] is None
+    assert row['missing_reason'] == '競合'
+    for filters in ({'model': 'absent'}, {'provider': 'absent'}, {'source': foreign}, {'workspace': 'absent'},
+                    {'session': 'absent'}, {'client': 'absent'}):
+        status, = query(tools, 'Reference Events', a, when + 500, agent='omp', **filters)
+        assert status['value_omp'] == '条件の不一致'
+
+    t = when + 1_000
+    legacy_tool = {'event_kind': 'tool_activity', 'operation': 'search', 'success': True, 'session_id': 'observed-tool'}
+    lifecycle = dict(omp(session, 150, 0, model='tool-only'), event_kind='tool_activity', operation='read',
+                     outcome_state='unknown')
+    roles = omp(session, 151, 12)
+    invalid = dict(omp(foreign, 152, 10), usage_state='invalid', logical_input_tokens=None)
+    put([('omp', roles), ('omp', dict(roles, agent_role='advisor', record_digest='b'*64)), ('omp', invalid),
+         ('omp', omp(other, 153, 4, provider='unknown')), ('codex', legacy('legacy-known', 1, 'native')),
+         ('codex', dict(legacy('legacy-inferred', 30, 'inferred'), normalization_status='partial')),
+         ('codex', dict(legacy_tool, event_id='search')),
+         ('claude_code', dict(legacy_tool, event_id='launch', operation='execute', success=None,
+                              source_event='claude_code.skill_activated'))], t)
+    put([('omp', lifecycle)], t + 10)
+    put([('omp', dict(lifecycle, success=False, outcome_state='observed', record_digest='d'*64))], t + 10)
+    row, = query(tokens, '期間内のセッション', t, t + 20, agent='omp', session=session)
+    assert row['uncached'] == 12 and not row['complete'] and '競合' in row['missing_reason']
+    assert all(row.get(role) is None for role in ('main', 'subagent', 'advisor'))
+    invalid_row, = query(tokens, '期間内のセッション', t, t + 20, agent='omp', session=foreign)
+    assert (invalid_row['logical'], invalid_row['cached'], invalid_row['uncached'], invalid_row['output']) == (None, 5, None, 4)
+    inferred, = [r for r in query(tokens, '期間内のセッション', t, t+20, agent='codex')
+                 if r['session_key'] == 'legacy-inferred']
+    assert not inferred['complete'] and inferred['uncached'] == 30
+    assert all(r['session_key'] != 'legacy-inferred' for r in query(tokens, '非キャッシュ入力の上位', t, t+20))
+    only_unknown, = query(tokens, '期間内のセッション', t, t + 20, provider='unknown')
+    assert only_unknown['agent'] == 'omp'
+    rates, = query('autonomy-reliability', 'ツール失敗率', t, t + 20)
+    assert rates['value_omp'] == '100.0% / 成否不明 0件' and rates['value_codex'] == '0.0% / 成否不明 0件'
+    assert not query(tools, 'ツール実行順序', t, t + 20, agent='claude_code')
+    unsupported, = query(tools, 'Unique Files Lower Bound', t, t + 20, agent='omp', target=1)
+    assert unsupported['value_omp'] == '取得非対応'
+    put([('omp', dict(lifecycle, success=False, outcome_state='observed', record_digest='d'*64))], t + 30)
+    rates, = query('autonomy-reliability', 'ツール失敗率', t, t + 40)
+    assert rates['value_omp'] == '取得分・不明' and rates['value_codex'] == '0.0% / 成否不明 0件'
+    period = 30 * 86_400 * 10**9
+    end = (time.time_ns() // 1_000_000) * 1_000_000
+    current, = query(tokens, '対象と集計の状態', end - period, end, provider='unknown', session=other)
+    historical, = query(tokens, '対象と集計の状態', end - period - 60*10**9, end - 60*10**9,
+                        provider='unknown', session=other)
+    assert current['total_count'] == 1 and '保持期間外' not in current['state'], current
+    assert historical['total_count'] is None and '保持期間外' in historical['state'], historical
+    put([('codex', dict(legacy_tool, event_id=f'limit-{i}')) for i in range(25)] +
+        [('omp', dict(lifecycle, success=False, outcome_state='observed'))], t + 100)
+    rates, = query('autonomy-reliability', 'ツール失敗率', t + 100, t + 200)
+    assert rates['value_omp'] == '100.0% / 成否不明 0件' and rates['value_codex'] == '取得分・不明'
+    candidates = [omp(other, key, 1, model='bounded') for key in range(200, 220)]
+    put([('omp', event) for event in candidates] + [
+        ('omp', dict(event, model='another-model', record_digest='e'*64)) for event in candidates[:6]
+    ], t + 300)
+    budget, = query(tokens, '対象と集計の状態', t + 300, t + 400, agent='omp', model='bounded')
+    assert budget['total_count'] is None and '衝突の照合' in budget['state']
+    assert len(query(tokens, '期間内のセッション', t + 300, t + 400, agent='omp', model='bounded')) == 1
+
 
 def main():
     when = time.time_ns() - 4 * 24 * 60 * 60 * 10**9
@@ -188,20 +286,25 @@ def main():
     assert (selected['session_key'], selected['responses'], selected['uncached'], selected['scope']) == (PARENT, 1, 15, '選択モデルの応答分')
     multiple, = query(dash, '期間内のセッション', a, b, agent='%7Bomp%7D', provider='%7Bother%2Cunknown%7D')
     assert (multiple['session_key'], multiple['responses'], multiple['uncached']) == (PARENT, 2, 20)
+    breakdown = query(dash, '提供元・モデル別の応答', a, b, agent='omp', source=SOURCE, session=PARENT)
+    assert {(r['session_key'], r['provider'], r['model'], r['uncached']) for r in breakdown} == {
+        (PARENT, 'example', 'new', 45), (PARENT, 'other', 'second', 15), (PARENT, 'unknown', 'unknown', 5),
+    }
     none, = query(dash, '対象と集計の状態', a-1_000_000_000, a-100_000_000)
-    assert none['total_count'] == 0 and none['state'] == '対象0件'
+    assert none['total_count'] == 0 and none['state'] == '未受信' and none['table_summary'] == '表：対象0件'
     later = when + 1_000_000_000
     put([('claude_code', legacy(f'limited-{i}', i, f'limited-{i}')) for i in range(25)]
         + [('codex', legacy('available', 100, 'available'))], later)
     a, b = later - 1, later + 10_000
     partial, = query(dash, '対象と集計の状態', a, b)
-    assert partial['total_count'] is None and partial['ranked_count'] is None and partial['missing_count'] is None
+    assert all(partial[field] is None for field in ('total_count', 'ranked_count', 'missing_count', 'unattributed'))
     assert 'ログ行数上限' in partial['state']
     assert query(dash, '非キャッシュ入力の上位', a, b) == []
     available = query(dash, '期間内のセッション', a, b)
     assert any(row['session_key'] == 'available' and row['scope'] == '取得分' for row in available)
     tool_tests(when + 2_000_000_000)
     verified_query_findings(when + 3_000_000_000)
+    query_boundaries(when + 4_000_000_000)
     print('OK: actual session panel queries distinguish sources, deduplicate, rank, keep partial observations and filter responses')
 
 
@@ -210,15 +313,64 @@ def verify_legacy_reference_panels():
     expected = {
         'Reference Events': {'value_claude_code':'3','value_codex':'1'},
         'Reference Coverage Ratio': {'value_claude_code':'100.0%','value_codex':'100.0%'},
-        'Reread Count / Ratio': {'value_claude_code':'1件（下限）'},
+        'Reread Count / Ratio': {'value_claude_code':'不明'},
     }
     for panel, fields in expected.items():
         result, = query('investigation-editing', panel, end - 5*60*10**9, end, workspace='behavior-bench')
         assert all(result.get(key) == value for key,value in fields.items()), f'{panel} did not preserve legacy observations'
 
 
+def collector_identity():
+    """Use actual Collector normalization, rather than supplying its evidence fields."""
+    when = time.time_ns() - 2 * 86_400 * 10**9
+    response_fields = {
+        'claude-code': ('api_request', {'input_tokens': 100, 'cache_read_tokens': 60, 'cache_creation_tokens': 20, 'output_tokens': 30}),
+        'codex': ('codex.sse_event:response.completed', {'input_token_count': 100, 'cached_token_count': 60, 'output_token_count': 30}),
+    }
+    def attributes(values):
+        return [{'key': key, 'value': {'intValue' if isinstance(value, int) else 'stringValue': str(value)}}
+                for key, value in values.items()]
+
+    resources = []
+    for service, (event_name, tokens) in response_fields.items():
+        log_records = []
+        for basis in ('native', 'inferred'):
+            fields = dict(tokens, **{'event.name': event_name, 'session.id': f'{service}-{basis}',
+                                    'model': 'legacy-identity-probe'})
+            if basis == 'native':
+                fields['event.id'] = service + '-identity'
+            log_records.append({'timeUnixNano': str(when), 'body': {'stringValue': 'fixture response'},
+                                'attributes': attributes(fields)})
+        resources.append({'resource': {'attributes': attributes({'service.name': service})},
+                          'scopeLogs': [{'scope': {'name': f'{service}-fixture'}, 'logRecords': log_records}]})
+    payload = json.dumps({'resourceLogs': resources}).encode()
+    with urlopen(Request(f'{OTLP_URL}/v1/logs', data=payload, headers={'Content-Type': 'application/json'}),
+                 timeout=4) as response:
+        assert response.status == 200
+
+    dash, model = 'tokens-cache', 'legacy-identity-probe'
+    deadline = time.monotonic() + 10  # The legacy OTLP pipeline flushes on a five-second batch interval.
+    while True:
+        table = query(dash, '期間内のセッション', when - 1, when + 1, model=model)
+        if len(table) == 4 or time.monotonic() >= deadline:
+            break
+        time.sleep(.2)
+    assert {row['session_key']: (row['uncached'], row['complete']) for row in table} == {
+        'claude-code-native': (120, True), 'claude-code-inferred': (120, False),
+        'codex-native': (40, True), 'codex-inferred': (40, False),
+    }
+    ranked = query(dash, '非キャッシュ入力の上位', when - 1, when + 1, model=model)
+    assert {row['session_key'] for row in ranked} == {'claude-code-native', 'codex-native'}
+    print('OK: actual Collector fallback hashes are displayed but excluded from the ranking')
+
+
 if __name__ == '__main__':
     if sys.argv[1:] == ['--legacy-reference']:
         verify_legacy_reference_panels()
+    elif sys.argv[1:] == ['--collector-identity']:
+        collector_identity()
+    elif sys.argv[1:] == ['--query-boundaries']:
+        query_boundaries(time.time_ns() - 4 * 86_400 * 10**9)
     else:
         main()
+        collector_identity()

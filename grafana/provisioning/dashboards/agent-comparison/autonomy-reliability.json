@@ -16,16 +16,16 @@
       {
         "name": "agent", "label": "Agent", "type": "query",
         "datasource": {"type": "loki", "uid": "loki"},
-        "query": "label_values({schema_version=\"1\"}, agent)",
-        "definition": "label_values({schema_version=\"1\"}, agent)",
+        "query": "label_values({schema_version=~\"1|2\"}, agent)",
+        "definition": "label_values({schema_version=~\"1|2\"}, agent)",
         "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
       {
         "name": "client", "label": "Client", "type": "query",
         "datasource": {"type": "loki", "uid": "loki"},
-        "query": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
-        "definition": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "query": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
+        "definition": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
         "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
@@ -39,10 +39,10 @@
       },
       {
         "name": "model", "label": "Model", "type": "query",
-        "datasource": {"type": "loki", "uid": "loki"},
-        "query": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
-        "definition": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
-        "regex": "/model=\"([^\"]+)\"/", "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
+        "datasource": {"type": "loki", "uid": "loki-session"},
+        "query": "label_values({llm_dashboard_options=\"autonomy\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "definition": "label_values({llm_dashboard_options=\"autonomy\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
       {

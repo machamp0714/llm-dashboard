@@ -3518,8 +3518,8 @@ assert_behavior_dashboard_runtime() {
   local first_edit_file="$tmp_dir/behavior-first-edit.json"
 
   python3 tests/session-query.py --legacy-reference
-  assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A claude_code 2
-  assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A codex 1
+  assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk claude_code 2
+  assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk codex 1
   assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
   assert_behavior_agent_value write-codex "$investigation_dashboard_path" "Write Events" A codex 2
 
@@ -4445,6 +4445,10 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   python3 tests/omp-ingestion.py
   exit 0
 fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-receipt" ]]; then
+  python3 tests/omp-receipt.py
+  exit 0
+fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then
   start_session_health_prometheus
   python3 tests/omp-ingestion.py --health
@@ -4609,3 +4613,5 @@ assert_queue_recovery || task5_failures=1
 if (( task5_failures != 0 )); then
   exit 1
 fi
+
+python3 tests/omp-receipt.py

@@ -44,8 +44,8 @@
       {
         "name": "model", "label": "Model", "type": "query",
         "datasource": {"type": "loki", "uid": "loki-session"},
-        "query": "label_values({llm_dashboard_options=\"session\"}, model)",
-        "definition": "label_values({llm_dashboard_options=\"session\"}, model)",
+        "query": "label_values({llm_dashboard_options=\"tool_activity\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "definition": "label_values({llm_dashboard_options=\"tool_activity\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
         "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
@@ -73,8 +73,8 @@
           "type": "loki",
           "uid": "loki-session"
         },
-        "query": "label_values({llm_dashboard_options=\"session\"}, provider)",
-        "definition": "label_values({llm_dashboard_options=\"session\"}, provider)",
+        "query": "label_values({llm_dashboard_options=\"tool_activity\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, provider)",
+        "definition": "label_values({llm_dashboard_options=\"tool_activity\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, provider)",
         "includeAll": true,
         "multi": true,
         "allValue": ".*",
@@ -182,17 +182,22 @@
     {
       "id": 4, "type": "stat", "title": "Unique Files Lower Bound", "gridPos": {"h": 5, "w": 4, "x": 4, "y": 5},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: distinct (agent, session_id, file_path)。分母: なし。N/A: file_path未観測ならN/A。重複排除: session/file_path。単一file_pathだけを数えるためUnique FilesのLower Boundです。",
+      "description": "式: 旧ログの distinct (agent, session_id, file_path)。分母: なし。N/A: file_path未観測。重複排除: session/file_path。単一file_pathだけを数えるためUnique FilesのLower Boundです。omp は取得非対応。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
-      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^(Value|Claude Code|Codex|omp)$/", "values": false}, "textMode": "auto"},
       "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}, "filter": {"id": "byRefId", "options": "B-do-not-chunk"}},
         {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
-        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}
+        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}},
+        {"id": "renameByRegex", "options": {"regex": "^value_omp$", "renamePattern": "omp"}}
       ],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (count by (agent, session_id, file_path) (sum by (agent, session_id, file_path, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | session_id != \"\" | file_path != \"\" | event_id != \"\" [$__range]))))"}]
+      "targets": [
+        {"refId": "A-do-not-chunk", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (count by (agent, session_id, file_path) (sum by (agent, session_id, file_path, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | session_id != \"\" | file_path != \"\" | event_id != \"\" [$__range]))))"},
+        {"refId": "B-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_unique_support\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}
+      ]
     },
     {
       "id": 5,
@@ -208,7 +213,7 @@
         "type": "loki",
         "uid": "loki-session"
       },
-      "description": "式: 参照先が判明した読取の割合。分母: 個別セッションは全読取、全セッション表示は従来どおり読取と検索。omp は取得非対応。N/A: 未受信。重複排除: 観測元と記録のキー。",
+      "description": "式: 参照先が判明した読取の割合。分母: 全読取。検索は参照件数に含めますが、この割合には含めません。omp は取得非対応。N/A: 未受信。重複排除: 観測元と記録のキー。",
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A"
@@ -270,7 +275,7 @@
         "type": "loki",
         "uid": "loki-session"
       },
-      "description": "式: 同じ対象の2回目以降の読取。分母: なし。個別セッションでは旧ログの相対パスとルートの末尾名だけで同一性を確定できないため「不明」とし、参照先の観測率を併記します。omp は取得非対応。N/A: 未受信。重複排除: 観測元と記録のキー。",
+      "description": "式: 同じ対象の2回目以降の読取。分母: なし。旧ログの相対パスとルートの末尾名だけで同一性を確定できないため「不明」とし、参照先の観測率を併記します。omp は取得非対応。N/A: 未受信。重複排除: 観測元と記録のキー。",
       "fieldConfig": {
         "defaults": {
           "noValue": "N/A"
