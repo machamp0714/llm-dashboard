@@ -304,7 +304,7 @@
       "type": "stat",
       "title": "omp / 最終受信",
       "gridPos": { "h": 7, "w": 5, "x": 7, "y": 6 },
-      "description": "N/A: 未観測。許可した観測スロットごとに、omp の配送報告を Collector が最後に受けた時刻です。利用がなかった回も報告を受ければ更新されます。セッションやモデルでは絞れません。",
+      "description": "選択期間内に Collector が配送報告を最後に受けた時刻です。利用がなかった回も更新されます。Prometheus の保持内で報告を観測したスロットは、期間内に報告がなくても表示します。メトリクスの取得を確認できない場合は「取得不可」です。N/A: 表示できる値がありません。",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -312,7 +312,7 @@
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{source}}",
-          "expr": "((last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) * 1000) or on() vector(-1)"
+          "expr": "((last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) * 1000) or on(source) (max by (source) (present_over_time(omp_delivery_last_received_seconds[90d])) * on() group_left() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))) or on() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))"
         }
       ],
       "fieldConfig": {
@@ -320,7 +320,7 @@
           "unit": "dateTimeAsIso",
           "noValue": "N/A",
           "mappings": [
-            { "type": "value", "options": { "-1": { "text": "未受信" } } }
+            { "type": "value", "options": { "-1": { "text": "未受信" }, "-3": { "text": "取得不可" } } }
           ]
         },
         "overrides": []
@@ -341,7 +341,7 @@
         "x": 12,
         "y": 6
       },
-      "description": "N/A: 未観測。Collector 全体と旧方式の正規化済み受信は選択期間の差分です。旧方式の観測元別の拒否・重複・期限外は未計測です。omp は観測スロットごとの最終報告を表示します。受理確認と個別拒否は Collector の応答で確かめた件数です。再送試行は送信元で測り、そのうち受信口で検査を通った再送と不正の理由別件数は、Collector 起動後の累積を示します。保存先で重複したかは応答から分からないため未計測です。いずれもセッションやモデルでは絞れず、トークン数ではありません。Collector 内部の件数は version 0.116.1 の :8888/metrics で確認しています。",
+      "description": "Collector 全体と旧方式の正規化済み受信は選択期間の差分です。旧方式の観測元別の拒否、重複、期限外は未計測です。omp の受理確認、拒否確認、再送試行、期限外、遅延は送信側の累積で、「状態」は期間内の最終報告の各回の結果です。受信口で有効な再送を「重複（再送）」として数え、不正で除外した件数は理由別に数えます。受信口の累積は Collector の再起動か90日間の無更新でリセットされます。保存先の物理的な重複は未計測です。Collector の内部メトリクスは version 0.116.1 の :8888/metrics で確認できます。N/A: 表示できる値がありません。どの件数もトークン数ではありません。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -374,53 +374,53 @@
         {
           "refId": "E", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 受理確認",
-          "expr": "last_over_time(omp_delivery_records{outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "F", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 拒否確認",
-          "expr": "last_over_time(omp_delivery_records{outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "G", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 再送試行",
-          "expr": "last_over_time(omp_delivery_records{outcome=\"retransmitted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"retransmitted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "H", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 期限外",
-          "expr": "last_over_time(omp_delivery_records{outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "I", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 状態",
-          "expr": "(max by (source) ((last_over_time(omp_delivery_records{outcome=~\"accepted|retransmitted\"}[$__range]) > bool 0) or (2 * (last_over_time(omp_delivery_records{outcome=\"expired\"}[$__range]) > bool 0)) or (3 * (last_over_time(omp_delivery_records{outcome=\"rejected\"}[$__range]) > bool 0)) or (4 * (last_over_time(omp_delivery_records{outcome=~\"invalid_identity|invalid_role|invalid_timestamp\"}[$__range]) > bool 0))) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)) or on() vector(-1)"
+          "expr": "(last_over_time(omp_delivery_last_report_status[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)) or on(source) (max by (source) (present_over_time(omp_delivery_last_received_seconds[90d])) * on() group_left() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))) or on() (-3 + 2 * ((max(last_over_time(up{job=\"omp-delivery\"}[$__range])) == bool 1) or on() vector(0)))"
         },
         {
           "refId": "J", "queryType": "instant", "instant": true,
           "legendFormat": "{{source}} 遅延",
-          "expr": "last_over_time(omp_delivery_records{outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000)"
         },
         {
           "refId": "K",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{source}} 保存先の重複",
-          "expr": "-2 + 0 * (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) or on() vector(-1)"
+          "expr": "(-2 + 0 * last_over_time(omp_delivery_last_received_seconds[$__range])) or on() vector(-2)"
         },
         {
           "refId": "L",
           "queryType": "instant",
           "instant": true,
           "legendFormat": "{{source}} 受信時の不正（{{reason}}）",
-          "expr": "last_over_time(omp_receiver_records_total{outcome=\"invalid\"}[$__range])"
+          "expr": "omp_receiver_records_total{outcome=\"invalid\"} and last_over_time(omp_receiver_records_total{outcome=\"invalid\"}[$__range])"
         },
         {
           "refId": "M",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "{{source}} 受信した再送",
-          "expr": "last_over_time(omp_receiver_records_total{outcome=\"retransmitted\"}[$__range])"
+          "legendFormat": "{{source}} 重複（再送）",
+          "expr": "(omp_receiver_records_total{outcome=\"retransmitted\"} and last_over_time(omp_receiver_records_total{outcome=\"retransmitted\"}[$__range])) or on(source) (0 * (last_over_time(omp_delivery_last_received_seconds[$__range]) >= ${__from} / 1000) and on() (up{job=\"omp-delivery\"} == 1))"
         }
       ],
       "fieldConfig": {
@@ -436,7 +436,7 @@
             "matcher": { "id": "byRegexp", "options": " 状態$" },
             "properties": [
               { "id": "mappings", "value": [
-                { "type": "value", "options": { "-1": { "text": "未受信" }, "0": { "text": "利用なし" }, "1": { "text": "配送あり" }, "2": { "text": "期限外" }, "3": { "text": "送ったが拒否された" }, "4": { "text": "送信前の検査で除外" } } }
+                { "type": "value", "options": { "-1": { "text": "未受信" }, "-3": { "text": "取得不可" }, "0": { "text": "利用なし" }, "1": { "text": "配送あり" }, "2": { "text": "期限外" }, "3": { "text": "送ったが拒否された" }, "4": { "text": "送信前の検査で除外" } } }
               ] }
             ]
           },

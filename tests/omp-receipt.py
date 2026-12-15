@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the existing OTLP and Loki endpoints without dumping record values."""
 import json
+import os
 import subprocess
+import sys
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -9,7 +11,9 @@ from urllib.request import Request, urlopen
 
 SOURCE = '4c543884-6c85-4463-a98e-b5c57e44d95d'
 SESSION = '7b1870b0-5dec-4298-a3e7-f6bb2259aa4a'
-LOKI = 'http://127.0.0.1:13100'
+LOKI = os.environ.get('OMP_TEST_LOKI', 'http://127.0.0.1:13100')
+OTLP = os.environ.get('OMP_TEST_OTLP', 'http://127.0.0.1:14318')
+METRICS = os.environ.get('OMP_TEST_METRICS', 'http://127.0.0.1:18890')
 
 
 def post(url, message):
@@ -25,7 +29,10 @@ def text_attribute(key, value):
 def otlp_log(when, key, *, retry=False, **overrides):
     attrs = {'source_key': SOURCE, 'record_key': key, 'session_key': SESSION,
              'event_kind': 'tool_activity', 'agent_role': 'main', **overrides}
-    attributes = [text_attribute(field, value) for field, value in attrs.items()]
+    attributes = [
+        {'key': field, 'value': {'intValue': str(value)}} if type(value) is int else text_attribute(field, value)
+        for field, value in attrs.items()
+    ]
     attributes.append({'key': 'seq', 'value': {'intValue': '1'}})
     if retry:
         attributes.append({'key': 'delivery_retry', 'value': {'boolValue': True}})
@@ -33,7 +40,7 @@ def otlp_log(when, key, *, retry=False, **overrides):
 
 
 def send_logs(slot, records):
-    post('http://127.0.0.1:14318/v1/logs', {'resourceLogs': [{
+    post(f'{OTLP}/v1/logs', {'resourceLogs': [{
         'resource': {'attributes': [text_attribute('service.name', 'llm-dashboard.omp'),
                                     text_attribute('llmd.omp.slot', slot)]},
         'scopeLogs': [{'logRecords': records}],
@@ -43,23 +50,26 @@ def send_logs(slot, records):
 def verify_reporting_slots():
     now = str(time.time_ns())
     for slot, accepted in (('omp_local', '1'), ('omp_local_2', '3')):
-        post('http://127.0.0.1:14318/v1/metrics', {'resourceMetrics': [{
+        post(f'{OTLP}/v1/metrics', {'resourceMetrics': [{
             'resource': {'attributes': [text_attribute('service.name', 'llm-dashboard.omp'),
                                         text_attribute('llmd.omp.slot', slot)]},
             'scopeMetrics': [{'metrics': [
-                {'name': 'omp_delivery_records', 'gauge': {'dataPoints': [{
-                    'attributes': [text_attribute('outcome', 'accepted')], 'timeUnixNano': now, 'asInt': accepted,
-                }]}},
+                {'name': 'omp_delivery_records', 'sum': {
+                    'aggregationTemporality': 2, 'isMonotonic': True,
+                    'dataPoints': [{
+                        'attributes': [text_attribute('outcome', 'accepted')], 'timeUnixNano': now, 'asInt': accepted,
+                    }],
+                }},
             ]}],
         }]})
     samples = receiver_counts()
-    assert 'omp_delivery_records{outcome="accepted",source="omp_local"} 1' in samples
-    assert 'omp_delivery_records{outcome="accepted",source="omp_local_2"} 3' in samples
-    print('OK: two configured senders retain distinct receipt gauge values')
+    assert 'omp_delivery_records_total{outcome="accepted",source="omp_local"} 1' in samples
+    assert 'omp_delivery_records_total{outcome="accepted",source="omp_local_2"} 3' in samples
+    print('OK: two configured senders retain distinct delivery totals')
 
 
 def receiver_counts():
-    with urlopen('http://127.0.0.1:18890/metrics', timeout=3) as response:
+    with urlopen(f'{METRICS}/metrics', timeout=3) as response:
         return response.read().decode().splitlines()
 
 
@@ -83,6 +93,14 @@ def verify_receiver():
         assert count(samples, slot, 'invalid', reason) - count(before, slot, 'invalid', reason) == 1, f'wrong receiver count for {reason}'
         assert count(samples, 'omp_local', 'invalid', reason) - count(before, 'omp_local', 'invalid', reason) == (reason == 'key')
     assert count(samples, slot, 'retransmitted') - count(before, slot, 'retransmitted') == 1, 'an invalid retry is not a valid receipt'
+    send_logs(slot, [otlp_log(now, '6' * 64, retry=True),
+                     otlp_log(now, '6' * 64, retry=True),
+                     otlp_log(now + 2, '7' * 64, event_kind='unregistered_kind')])
+    samples = receiver_counts()
+    assert count(samples, slot, 'retransmitted') - count(before, slot, 'retransmitted') == 3, \
+        'a second request must add both valid retransmissions to the first'
+    assert count(samples, slot, 'invalid', 'kind') - count(before, slot, 'invalid', 'kind') == 2, \
+        'reasoned rejects must accumulate across requests'
     assert not any(SOURCE in sample or 'unregistered_kind' in sample for sample in samples), 'receipt metrics must not expose raw values'
     query = urlencode({'query': '{agent="omp",schema_version="2"}', 'start': now, 'end': now + 4})
     with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:
@@ -91,6 +109,41 @@ def verify_receiver():
     assert {record['record_key'] for record in records} == {'6' * 64}, 'receiver must store only valid records'
     assert all('delivery_retry' not in record for record in records), 'delivery metadata must not enter saved events'
     print('OK: receiver counts valid retransmissions and rejection reasons by registered slot without storing delivery metadata')
+
+
+def verify_independent_tokens():
+    now = time.time_ns() - 1_000_000_000
+    cases = [
+        ('observed', (11, 5, 0, 8, 1), ('invalid', 5, 8)),
+        ('invalid', (11, 5, 0, 8, 1), ('invalid', 5, 8)),
+        ('observed', (11, 0, 0, 8, 1), ('invalid', 0, 8)),
+        ('observed', (11, 5, 0, 0, 1), ('invalid', 5, 0)),
+        ('observed', (11, -1, 0, -1, 1), ('invalid', None, None)),
+        ('unknown', (0, 0, 0, 0, 0), ('unknown', None, None)),
+        ('observed', (0, 0, 0, 0, 0), ('unknown', None, None)),
+        ('observed', (2**53 + 1, 5, 4, 7, 2**53 + 17), ('observed', 5, 7)),
+        ('observed', (2**63 - 1, 2**63 - 1, 0, 4, 2), ('invalid', 2**63 - 1, 4)),
+    ]
+    fields = ('input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'total_tokens')
+    send_logs('omp_local_3', [
+        otlp_log(now + i, f'{i+1}' * 64, event_kind='token_usage', usage_state=claim, **dict(zip(fields, tokens)))
+        for i, (claim, tokens, _) in enumerate(cases)
+    ])
+    query = urlencode({'query': '{agent="omp",event_kind="token_usage"}', 'start': now, 'end': now + len(cases)})
+    with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:
+        streams = json.load(response)['data']['result']
+    records = {int(ts) - now: json.loads(line) for stream in streams for ts, line, *_ in stream['values']}
+    assert len(records) == len(cases), 'receiver must retain every token observation'
+    for i, (_, tokens, expected) in enumerate(cases):
+        row = records[i]
+        assert (row['usage_state'], row.get('cache_read_tokens'), row.get('output_tokens')) == expected, \
+            f'incorrect independent measurements in case {i+1}'
+        if expected[0] == 'observed':
+            assert row['logical_input_tokens'] == tokens[-1] - tokens[-2] and row['total_tokens'] == tokens[-1]
+        else:
+            assert not row.keys() & {'input_tokens', 'logical_input_tokens', 'uncached_input_tokens', 'total_tokens'}, \
+                'an invalid or unknown aggregate must not acquire input or total values'
+    print('OK: the receiver retains independent read/output evidence without turning unknown usage into zero')
 
 
 def verify_backfill_near_future():
@@ -123,20 +176,33 @@ def verify_saved_values():
         }]})
 
     save_rows(when, [dict(event, operation=name) for name in ('edit', 'grep', 'glob', 'delegate', 'lsp')])
+    send_logs('omp_local_3', [otlp_log(when + 5, 'b' * 64, model='desk-telemetry')])
+    query = urlencode({'query': '{agent="omp",event_kind="tool_activity"}', 'start': when + 5, 'end': when + 6})
+    with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:
+        streams = json.load(response)['data']['result']
+    models = [json.loads(line)['model'] for stream in streams for _, line, *_ in stream['values']]
+    assert models == ['desk-telemetry'], 'Collector must preserve the allowed model name'
     before = subprocess.run(probe, capture_output=True, text=True, timeout=10)
-    assert before.returncode == 0 and '値=0件' in before.stdout, 'historical operation categories are not private data'
+    assert before.returncode == 0 and '値=0件' in before.stdout, 'historical operations and valid models must pass the audit'
 
-    save_rows(when + 5, [dict(event, session_key='a_filename.ext'),
-                         dict(event, operation='rename'), dict(event, operation='/private/example')])
+    credential = 'example.sk-' + 'a' * 12
+    save_rows(when + 6, [dict(event, session_key='a_filename.ext'), dict(event, operation='rename'),
+                         dict(event, operation='/private/example'), dict(event, model=credential)])
     after = subprocess.run(probe, capture_output=True, text=True, timeout=10)
-    assert after.returncode == 1 and '形式=0件、値=3件' in after.stdout, 'unapproved values must still fail the privacy audit'
-    assert not any(value in after.stdout + after.stderr for value in ('a_filename.ext', 'rename', '/private/example')), \
+    assert after.returncode == 1 and '形式=0件、値=4件' in after.stdout, 'unapproved values must still fail the privacy audit'
+    assert not any(value in after.stdout + after.stderr for value in ('a_filename.ext', 'rename', '/private/example', credential)), \
         'privacy diagnostics must not print rejected values'
     print('OK: stored values are audited for each allowed key without printing rejected data')
 
 
 if __name__ == '__main__':
-    verify_reporting_slots()
-    verify_receiver()
-    verify_backfill_near_future()
-    verify_saved_values()
+    if '--receiver-only' in sys.argv:
+        verify_receiver()
+    elif '--tokens-only' in sys.argv:
+        verify_independent_tokens()
+    else:
+        verify_reporting_slots()
+        verify_receiver()
+        verify_independent_tokens()
+        verify_backfill_near_future()
+        verify_saved_values()

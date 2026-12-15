@@ -1,4 +1,5 @@
 """Assert the provisioned panel queries against a real isolated Loki."""
+import hashlib
 import json
 import os
 import subprocess
@@ -32,6 +33,19 @@ def put(events, when, legacy_tool_category=None):
         assert response.status == 204
 
 
+def query_data(path, **parameters):
+    suffix = path + '?' + urlencode(parameters)
+    if QUERY_URL:
+        with urlopen(QUERY_URL + suffix, timeout=10) as response:
+            return json.load(response)['data']
+    command = ('import sys,urllib.request; '
+               'print(urllib.request.urlopen("http://127.0.0.1:8080"+sys.argv[1],timeout=10).read().decode())')
+    result = subprocess.run(['docker','compose','-p','cc-telemetry-test','-f','tests/compose.yml','exec','-T','session-query-test',
+                             'python3','-c',command,suffix],
+                            capture_output=True, check=True, text=True)
+    return json.loads(result.stdout)['data']
+
+
 def query(dashboard, title, start, end, *, target=0, **filters):
     root = json.loads((DASHBOARDS / f'{dashboard}.json').read_text())
     def panels(document):
@@ -42,18 +56,11 @@ def query(dashboard, title, start, end, *, target=0, **filters):
     expr = panel['targets'][target]['expr']
     for name in ('agent','client','workspace','provider','model','originator','session_source','source','session'):
         expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name == 'session' else '.*'))
-    if QUERY_URL:
-        qs = urlencode(dict(query=expr, start=start, end=end, limit=5000))
-        with urlopen(f'{QUERY_URL}/loki/api/v1/query_range?{qs}', timeout=10) as response:
-            return [json.loads(line) for stream in json.load(response)['data']['result'] for _, line in stream['values']]
-    command = ('import json,sys,urllib.parse,urllib.request; '
-               'u="http://127.0.0.1:8080/loki/api/v1/query_range?"+urllib.parse.urlencode('
-               'dict(query=sys.argv[1],start=sys.argv[2],end=sys.argv[3],limit=5000)); '
-               'print(urllib.request.urlopen(u,timeout=10).read().decode())')
-    result = subprocess.run(['docker','compose','-p','cc-telemetry-test','-f','tests/compose.yml','exec','-T','session-query-test',
-                             'python3','-c',command,expr,str(start),str(end)],
-                            capture_output=True, check=True, text=True)
-    return [json.loads(line) for stream in json.loads(result.stdout)['data']['result'] for _, line in stream['values']]
+    if '${llmd_snapshot:raw}' in expr:
+        key, = query_data('/snapshot/loki/api/v1/labels', start=start, end=end)
+        expr = expr.replace('${llmd_snapshot:raw}', key)
+    streams = query_data('/loki/api/v1/query_range', query=expr, start=start, end=end, limit=5000)['result']
+    return [json.loads(line) for stream in streams for _, line, *_ in stream['values']]
 
 
 def legacy(session, count, key):
@@ -144,7 +151,8 @@ def verified_query_findings(when):
     rows = {r['session_key']: r for r in query(tokens, '期間内のセッション', a, b)}
     assert rows[selected]['cache_ratio'] is None and rows[selected]['coverage'] == .5
     assert rows[selected]['first_seen'] == when // 1_000_000
-    assert rows[selected]['last_seen'] == (when + 1) // 1_000_000
+    assert rows[selected]['last_seen'] == (when + 2) // 1_000_000
+    assert rows[selected]['time_observed'] == 3
     assert rows['observed-input']['uncached'] == 12 and not rows['observed-input']['complete']
     assert rows['derived-identity']['missing_reason'] == '推定した記録キー'
     assert all(row['session_key'] != 'derived-identity' for row in query(tokens, '非キャッシュ入力の上位', a, b))
@@ -191,7 +199,7 @@ def query_boundaries(when):
          ('omp', dict(omp(session, 132, 0, model='other'), client='other-cli', event_kind='tool_activity',
                       seq=100, operation='read', success=True))], when + 300)
     row, = query(tokens, '期間内のセッション', a, when + 500, agent='omp', client='cli', model='picked%5B1m%5D')
-    assert row['session_key'] == session and row['responses'] == 1 and row['uncached'] is None
+    assert row['session_key'] == session and row['responses'] == 0 and row['uncached'] is None
     assert row['missing_reason'] == '競合'
     for filters in ({'model': 'absent'}, {'provider': 'absent'}, {'source': foreign}, {'workspace': 'absent'},
                     {'session': 'absent'}, {'client': 'absent'}):
@@ -238,8 +246,9 @@ def query_boundaries(when):
                         provider='unknown', session=other)
     assert current['total_count'] == 1 and '保持期間外' not in current['state'], current
     assert historical['total_count'] is None and '保持期間外' in historical['state'], historical
+    independent_tool = dict(omp(session, 155, 0), event_kind='tool_activity', operation='read', success=False)
     put([('codex', dict(legacy_tool, event_id=f'limit-{i}')) for i in range(25)] +
-        [('omp', dict(lifecycle, success=False, outcome_state='observed'))], t + 100)
+        [('omp', independent_tool)], t + 100)
     rates, = query('autonomy-reliability', 'ツール失敗率', t + 100, t + 200)
     assert rates['value_omp'] == '100.0% / 成否不明 0件' and rates['value_codex'] == '取得分・不明'
     candidates = [omp(other, key, 1, model='bounded') for key in range(200, 220)]
@@ -267,9 +276,13 @@ def main():
     bars = query(dash, '非キャッシュ入力の上位', a, b)
     rows = query(dash, '期間内のセッション', a, b)
     counts, = query(dash, '対象と集計の状態', a, b)
-    assert len(bars) == 10 and len(rows) == 16
-    assert [(r['agent'], r.get('session_key'), r['uncached']) for r in sorted(bars, key=lambda r: r['order'])][:3] == [
-        ('omp', PARENT, 65), ('claude_code', 'cc-11', 21), ('codex', 'cc-11', 21)]
+    assert len(bars) == 10 and len(rows) == 16, (counts, len(bars), len(rows))
+    assert [(r['agent'], r['session_key'], r['uncached']) for r in sorted(bars, key=lambda r: r['order'])] == [
+        ('omp', PARENT, 65), ('claude_code', 'cc-11', 21), ('codex', 'cc-11', 21),
+        ('claude_code', 'cc-10', 20), ('claude_code', 'cc-09', 19), ('claude_code', 'cc-08', 18),
+        ('claude_code', 'cc-07', 17), ('claude_code', 'cc-06', 16), ('claude_code', 'cc-05', 15),
+        ('claude_code', 'cc-04', 14),
+    ]
     assert counts['ranked_count'] == 14 and counts['missing_count'] == 2 and counts['unattributed'] == 1
     parent, = [r for r in rows if r.get('session_key') == PARENT]
     child, = [r for r in rows if r.get('session_key') == COLLISION]
@@ -280,7 +293,7 @@ def main():
     values = parse_qs(link.query)
     assert values['from'] == [str(a // 1_000_000)] and values['to'] == [str(b // 1_000_000)]
     assert values['var-agent'] == ['omp'] and values['var-source'] == [SOURCE] and values['var-session'] == [PARENT]
-    assert child['missing_reason'] == '競合' and child['uncached'] is None
+    assert (child['missing_reason'], child['uncached'], child['uncached_observed']) == ('競合', 5, 1)
     assert all(r.get('session_key') not in ('missing', COLLISION) for r in bars)
     selected, = query(dash, '期間内のセッション', a, b, agent='omp', provider='other', model='second')
     assert (selected['session_key'], selected['responses'], selected['uncached'], selected['scope']) == (PARENT, 1, 15, '選択モデルの応答分')
@@ -305,7 +318,90 @@ def main():
     tool_tests(when + 2_000_000_000)
     verified_query_findings(when + 3_000_000_000)
     query_boundaries(when + 4_000_000_000)
+    observed_facts(when + 5_000_000_000)
     print('OK: actual session panel queries distinguish sources, deduplicate, rank, keep partial observations and filter responses')
+
+
+def observed_facts(when):
+    def event(*args, **kwargs):
+        return dict(omp(*args, **kwargs), source_key=f'00000000-0000-4000-8000-{when & 0xffffffffffff:012x}')
+    ns = 1_000_000
+    start, end = when - 1, when + 80 * ns
+    tokens = 'tokens-cache'
+    table = '期間内のセッション'
+    bounds = 'd1000000-0000-4000-8000-000000000001'
+    scoped = 'd0600000-0000-4000-8000-000000000001'
+    history = 'd1400000-0000-4000-8000-000000000001'
+    life = 'd0300000-0000-4000-8000-000000000001'
+    legacy_tool = {'event_kind': 'tool_activity', 'session_id': 'old-tool', 'operation': 'execute'}
+    tool = dict(event(bounds, 701, 0), event_kind='tool_activity', operation='read', success=True)
+    b = event(bounds, 704, 100)
+    a = {k: v for k, v in event(bounds, 703, 120).items() if k != 'output_tokens'}
+    put([('omp', tool)], when)
+    put([('omp', a), ('omp', b), ('omp', event(bounds, 705, 500, model='other-model'))], when + 10 * ns)
+    put([('omp', dict(tool, record_key='2' * 64, record_digest='6' * 64, seq=702))], when + 50 * ns)
+    counts, = query(tokens, table, start, end, agent='omp', session=bounds, model='new')
+    assert (counts['logical'], counts['logical_observed'], counts['cached_observed'], counts['uncached'],
+            counts['uncached_observed'], counts['output'], counts['output_observed']) == (230, 2, 2, 220, 2, 4, 1)
+    assert (counts['first_seen'], counts['last_seen'], counts['time_observed']) == (
+        when // ns, (when + 50 * ns) // ns, 4)
+
+    at = when + 60 * ns
+    resolved = dict(event(life, 710, 0, role='subagent'), event_kind='tool_activity', operation='write',
+                    outcome_state='unknown', attribution='observed')
+    pending = dict(resolved, session_key=None, attribution='unknown', seq=1, record_digest='4' * 64)
+    finished = dict(pending, outcome_state='observed', success=False, record_digest='5' * 64)
+    for observation in (pending, resolved, finished):
+        put([('omp', observation)], at)
+    timeline = query('investigation-editing', 'ツール実行順序', at, at + 1, agent='omp', session=life)
+    assert [(r['operation'], r['outcome']) for r in timeline] == [('write', '失敗')]
+
+    selection = dict(event(scoped, 720, 42, model='alpha'), workspace='left')
+    put([('omp', selection)], at)
+    put([('omp', dict(selection, model='beta', record_digest='7' * 64))], at)
+    row, = query(tokens, table, at, at + 1, agent='omp', model='alpha')
+    assert (row['responses'], row['uncached'], row['output_observed'], row['complete']) == (0, None, 0, False)
+    row, = query(tokens, table, at, at + 1, agent='omp', model='alpha,beta')
+    assert (row['responses'], row['uncached'], row['output_observed'], row['complete']) == (1, 42, 1, True)
+    put([('omp', dict(selection, workspace='right', record_digest='3' * 64))], at + ns)
+    row, = query(tokens, table, at, at + 2 * ns, agent='omp', workspace='left')
+    assert (row['responses'], row['uncached'], row['complete']) == (0, None, False)
+
+    old = event(history, 730, 31)
+    day = 86_400 * 10**9
+    put([('omp', old)], at - day)
+    put([('omp', dict(old, logical_input_tokens=50, record_digest='2' * 64))], at)
+    for stamp in (at - day, at):
+        row, = query(tokens, table, stamp, stamp + 1, agent='omp', session=history)
+        assert (row['responses'], row['uncached'], row['complete'], row['missing_reason']) == (0, None, False, '競合')
+        assert not query(tokens, '非キャッシュ入力の上位', stamp, stamp + 1, agent='omp', session=history)
+
+    put([('codex', dict(legacy('identity-unproven', 90, 'd02-a'), normalization_status='partial')),
+         ('codex', legacy('rankable-smaller', 3, 'd15-b')),
+         ('codex', legacy('missing', 55, 'd15-c')),
+         ('codex', dict(legacy_tool, event_id='decision', source_event='codex.tool_decision')),
+         ('codex', dict(legacy_tool, event_id='complete', source_event='codex.tool_result', success=True))], at)
+    rows = query(tokens, table, at, at + ns, agent='codex')
+    assert [(r['session_key'], r['missing_reason']) for r in sorted(rows, key=lambda r: r['order'])] == [
+        ('identity-unproven', '記録キーの由来不明'), ('rankable-smaller', 'なし'), ('missing', '入力欠損')]
+    assert [r['session_key'] for r in query(tokens, '非キャッシュ入力の上位', at, at + ns, agent='codex')] == ['rankable-smaller']
+    rate, = query('autonomy-reliability', 'ツール失敗率', at, at + ns, agent='codex')
+    assert rate['value_codex'] == '0.0% / 成否不明 0件'
+
+
+def large_audit():
+    # Use the production row limit: the fixture fits the scan budget but not one LogQL expression.
+    stamp = time.time_ns() - 100 * 10**9
+    session = 'd0100000-0000-4000-8000-000000000001'
+    source = f'00000000-0000-4000-8000-{stamp & 0xffffffffffff:012x}'
+    keys = [hashlib.sha256(f'{stamp}/{i}'.encode()).hexdigest() for i in range(2200)]
+    records = [('omp', dict(omp(session, i, 2), source_key=source, record_key=key, record_digest=key))
+               for i, key in enumerate(keys, start=1)]
+    put(records, stamp)
+    counts, = query('tokens-cache', '対象と集計の状態', stamp, stamp + 10_000, agent='omp', source=source, session=session)
+    bars = query('tokens-cache', '非キャッシュ入力の上位', stamp, stamp + 10_000, agent='omp', source=source, session=session)
+    assert (counts['total_count'], counts['ranked_count'], [(r['session_key'], r['uncached']) for r in bars]) == (
+        1, 1, [(session, 4400)]), counts
 
 
 def verify_legacy_reference_panels():
@@ -371,6 +467,10 @@ if __name__ == '__main__':
         collector_identity()
     elif sys.argv[1:] == ['--query-boundaries']:
         query_boundaries(time.time_ns() - 4 * 86_400 * 10**9)
+    elif sys.argv[1:] == ['--observed-facts']:
+        observed_facts(time.time_ns() - 4 * 86_400 * 10**9)
+    elif sys.argv[1:] == ['--large-audit']:
+        large_audit()
     else:
         main()
         collector_identity()

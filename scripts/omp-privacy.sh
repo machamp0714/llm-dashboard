@@ -43,7 +43,7 @@ decimal_through() {
   done
   printf '(?:%s%s)' "$low" "$alternatives"
 }
-tokens="$(decimal_through 9007199254740991 '0|')"
+tokens="$(decimal_through 9223372036854775807 '0|')"
 positive_int="$(decimal_through 9223372036854775807 '')"
 
 # Each permitted key must have its own permitted value, even when it has
@@ -73,7 +73,7 @@ object() {
 }
 shape="$(object "$shape")"
 known_values="$(IFS='|'; object "(?:${fields[*]})")"
-secret='(?i)"(?:provider|model)"[[:space:]]*:[[:space:]]*"(?:[^"\n]*[._:+-])?(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)(?:[._:+-][^"\n]*)?"|(?i):[[:space:]]*"[^"]*(?:sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,})'
+secret='(?i)"(?:provider|model)"[[:space:]]*:[[:space:]]*"(?:[^"\n]*[._:+-])?(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)(?:[._:+-][^"\n]*)?"|(?i):[[:space:]]*"(?:[^"]*[^"a-z0-9])?sk-[a-z0-9_-]{8,}|(?i):[[:space:]]*"[^"]*(?:akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,})'
 
 window() {
   local slot=$1 stamp=$((end - $1 * 3 * 86400))

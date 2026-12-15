@@ -17,3 +17,9 @@ datasources:
     access: proxy
     url: http://session-query:8080
     uid: loki-session
+  # The hidden render key uses the uncached Loki label-names lookup.
+  - name: Loki — session refresh keys
+    type: loki
+    access: proxy
+    url: http://session-query:8080/snapshot
+    uid: loki-session-refresh

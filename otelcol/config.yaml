@@ -9,6 +9,9 @@ receivers:
 processors:
   batch:
     timeout: 5s
+  deltatocumulative/omp_receipts:
+    # All series use bounded slot, outcome and reason labels.
+    max_stale: 2160h
 
 connectors:
   count/normalized_logs:
@@ -35,7 +38,7 @@ exporters:
       enabled: true
   prometheus/omp_delivery:
     endpoint: 0.0.0.0:8890
-    metric_expiration: 30m
+    metric_expiration: 2160h
   otlphttp/loki:
     endpoint: http://loki:3100/otlp
     tls:
@@ -89,7 +92,7 @@ service:
       exporters: [prometheus/omp_delivery]
     metrics/omp_receipts:
       receivers: [count/omp_receipts]
-      processors: [transform/omp_receipt_metrics]
+      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts]
       exporters: [prometheus/omp_delivery]
     metrics/count:
       receivers: [count/normalized_logs]

@@ -9,9 +9,13 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
 
+LOKI = os.environ.get('OMP_TEST_LOKI', 'http://127.0.0.1:13100')
+OTLP = os.environ.get('OMP_TEST_OTLP', 'http://127.0.0.1:14318')
+METRICS = os.environ.get('OMP_TEST_METRICS', 'http://127.0.0.1:18890')
+PROMETHEUS = os.environ.get('OMP_TEST_PROMETHEUS', 'http://127.0.0.1:13090')
 PARENT = '11111111-1111-4111-8111-111111111111'
 ABSENT = '22222222-2222-4222-8222-222222222222'
 NAME = f'2026-01-01T00-00-00-000Z_{PARENT}'
@@ -49,7 +53,7 @@ def query(start, end=None):
     params = urlencode({'query': '{agent="omp"}', 'start': start * 1_000_000,
                         'end': time.time_ns() if end is None else end * 1_000_000,
                         'limit': 30})
-    with urlopen(f'http://127.0.0.1:13100/loki/api/v1/query_range?{params}', timeout=2) as response:
+    with urlopen(f'{LOKI}/loki/api/v1/query_range?{params}', timeout=2) as response:
         return json.load(response)['data']['result']
 
 
@@ -60,37 +64,93 @@ def events(streams):
 def verify_health():
     dashboard = json.loads(Path('grafana/provisioning/dashboards/agent-comparison/telemetry-health.json').read_text())
     panels = {p['title']: p for p in dashboard['panels']}
-    targets = {t['legendFormat']: t['expr'] for t in panels['Accepted / refused records']['targets']}
-    expected = {'受理確認': 1, '拒否確認': 0, '再送試行': 1, '保存先の重複': -2,
-                '期限外': 0, '遅延': 0, '状態': 1}
-    now = time.time()
-
-    def query_value(expr, start):
-        expr = expr.replace('$__range', '5m').replace('${__from}', str(int(start * 1000)))
-        params = urlencode({'query': expr})
-        with urlopen(f'http://127.0.0.1:13090/api/v1/query?{params}', timeout=2) as response:
-            data = json.load(response)
-        assert data['status'] == 'success'
-        return [float(row['value'][1]) for row in data['data']['result']
-                if row['metric'].get('source', 'omp_local') == 'omp_local']
-
+    targets = {t['refId']: t['expr'] for t in panels['Accepted / refused records']['targets']}
     last = panels['omp / 最終受信']['targets'][0]['expr']
+    active, inactive = 'omp_local_6', 'omp_local_7'
+
+    def query_value(expr, start, end=None, *, reason=None):
+        end = time.time() if end is None else end
+        expr = expr.replace('$__range', f'{int((end - start) * 1000)}ms').replace('${__from}', str(int(start * 1000)))
+        params = urlencode({'query': expr, 'time': end})
+        with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
+            return {row['metric'].get('source'): float(row['value'][1]) for row in json.load(response)['data']['result']
+                    if reason is None or row['metric'].get('reason') == reason}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        now = time.time_ns() // 1_000_000 - 1_000
+        stats = work / 'health-stats.db'
+        state = work / 'health-state.db'
+        fixture(stats, now)
+        with sqlite3.connect(stats) as db:
+            db.execute('DELETE FROM messages')
+            db.execute('DELETE FROM tool_calls')
+
+        def run(slot, ledger, **expected):
+            env = dict(os.environ, OMP_STATS_DB=str(stats), OMP_TELEMETRY_STATE=str(ledger),
+                       OMP_TELEMETRY_SLOT=slot, OMP_STATS_SYNC='true', OTLP_HTTP_PORT=str(urlsplit(OTLP).port))
+            result = subprocess.run([sys.executable, 'scripts/omp-send.py'], env=env,
+                                    capture_output=True, text=True, timeout=4)
+            counts = dict(word.split('=') for word in result.stdout.split())
+            assert result.returncode == 0 and not result.stderr
+            assert {key: int(counts[key]) for key in expected} == expected, 'unexpected Health fixture delivery'
+
+        run(inactive, work / 'inactive.db', accepted=0, expired=0)
+        start = time.time() + 0.001
+        with sqlite3.connect(stats) as db:
+            db.executemany('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
+                (TOP, 'health response', now, 'main', 'example', 'first', 2, 0, 0, 1, 3, None),
+                (TOP, 'health expired', now - 31*24*60*60*1000, 'main', 'example', 'first', 2, 0, 0, 1, 3, None),
+            ])
+        with sqlite3.connect(state) as db:
+            db.execute('CREATE TABLE unreported(outcome TEXT PRIMARY KEY, count INTEGER NOT NULL)')
+            db.execute("INSERT INTO unreported VALUES ('rejected', 2)")
+        run(active, state, accepted=1, expired=1)
+        with sqlite3.connect(stats) as db:
+            db.execute('UPDATE messages SET output_tokens=2, total_tokens=4 WHERE entry_id=?', ('health response',))
+        run(active, state, accepted=1, retransmitted=1)
+        before_idle = time.time_ns() // 1_000_000
+        run(active, state, accepted=0, expired=0, retransmitted=0)
+
+        def attr(key, value):
+            return {'key': key, 'value': value}
+
+        def receipt(key, *, kind='tool_activity'):
+            return {'timeUnixNano': str(now * 1_000_000 + 1), 'attributes': [
+                attr('source_key', {'stringValue': PARENT}), attr('record_key', {'stringValue': key}),
+                attr('agent_role', {'stringValue': 'main'}), attr('event_kind', {'stringValue': kind}),
+                attr('seq', {'intValue': '1'}), attr('delivery_retry', {'boolValue': True}),
+            ]}
+
+        # The real Collector classifies these independently of the sender's report.
+        wire = {'resourceLogs': [{
+            'resource': {'attributes': [attr('service.name', {'stringValue': 'llm-dashboard.omp'}),
+                                        attr('llmd.omp.slot', {'stringValue': active})]},
+            'scopeLogs': [{'logRecords': [receipt('c' * 64), receipt('d' * 64, kind='invalid')]}],
+        }]}
+        with urlopen(Request(f'{OTLP}/v1/logs', json.dumps(wire).encode(),
+                             {'Content-Type': 'application/json'}), timeout=4) as response:
+            assert response.status == 200
+
     deadline = time.monotonic() + 17  # one scrape of the production Prometheus configuration
     while time.monotonic() < deadline:
-        # The last send acknowledges an attribute revision, which is a resend
-        # but not a second late delivery. Wait for its report to be scraped.
-        if (query_value(targets['{{source}} 再送試行'], now - 300) == [1]
-                and query_value(targets['{{source}} 遅延'], now - 300) == [0]):
+        end = time.time()
+        received = query_value(last, start, end)
+        if received.get(active, 0) >= before_idle and query_value(targets['M'], start, end).get(active) == 2:
             break
-        time.sleep(0.4)
-    for name, value in expected.items():
-        expr = targets[f'{{{{source}}}} {name}']
-        assert query_value(expr, now - 300) == [value], f'{name} must show the observed outcome'
-        assert query_value(expr, now + 10) == [-1], f'{name} must not treat unobserved as zero'
-    received, = query_value(last, now - 300)
-    assert (now - 300) * 1000 < received <= time.time() * 1000
-    assert query_value(last, now + 10) == [-1]
-    print('OK: actual Health PromQL distinguishes observed counts, unmeasured storage duplication and no receipt')
+        time.sleep(0.3)
+    else:
+        raise AssertionError('the idle report and the receiver retransmissions must both reach Prometheus')
+
+    assert received.get(inactive) == -1, 'a known slot without a report in the window must remain visible'
+    for target, value in {'E': 2, 'F': 2, 'G': 1, 'H': 1, 'I': 0, 'J': 0, 'K': -2, 'M': 2}.items():
+        assert query_value(targets[target], start, end).get(active) == value, f'Health target {target} has the wrong value'
+    assert query_value(targets['L'], start, end, reason='kind').get(active) == 1, 'Health must retain the reason for a rejected retry'
+    assert query_value(targets['I'], start, end).get(inactive) == -1, 'idle and unreceived are not the same state'
+    assert inactive not in query_value(targets['M'], start, end), 'an unreceived slot has no observed zero'
+    assert query_value(targets['M'], start - 60, end).get(inactive) == 0, 'a reported slot with no retries shows zero'
+    assert query_value(last, end + 30, end + 31).get(inactive) == -3, 'no scrape evidence is not a missed report'
+    print('OK: actual Health PromQL distinguishes positive expiry, rejects and retries, a known unreceived slot, idle, zero and unavailable metrics')
 
 
 def verify_acknowledgements():
@@ -137,8 +197,11 @@ def verify_acknowledgements():
             elif self.path == '/v1/metrics':
                 metrics = resource[0]['scopeMetrics'][0]['metrics']
                 delivery = next(metric for metric in metrics if metric['name'] == 'omp_delivery_records')
+                points = delivery['sum']['dataPoints']
                 reports.append({point['attributes'][0]['value']['stringValue']: int(point['asInt'])
-                                for point in delivery['gauge']['dataPoints']})
+                                for point in points})
+                if report_failure == 'disconnect':
+                    return
                 if report_failure == 'unavailable':
                     status = 503
                 elif report_failure == 'partial':
@@ -238,15 +301,20 @@ def verify_acknowledgements():
                 db.execute('DELETE FROM messages WHERE entry_id IN (?, ?, ?)', ('', 'expired', 'invalid timestamp'))
             report_failure = 'partial'
             run(accepted=0, expired=0, failed=1)
-            assert not log_requests and reports[-1]['expired'] == 1 and reports[-1]['accepted'] == 1
+            assert not log_requests and reports[-1]['expired'] == 1 and reports[-1]['accepted'] == 2
 
+            report_failure = 'disconnect'
+            run(accepted=0, expired=0, failed=1)
+            committed_report = reports[-1]
+            assert {k: committed_report[k] for k in ('accepted', 'rejected', 'retransmitted', 'expired',
+                                                      'invalid_identity', 'invalid_timestamp')} == {
+                'accepted': 2, 'rejected': 1, 'retransmitted': 8, 'expired': 1,
+                'invalid_identity': 1, 'invalid_timestamp': 1,
+            }, 'the receiver obtained every outcome before the acknowledgement was lost'
             report_failure = None
-            run(0, accepted=0, rejected=0, expired=0, failed=0)
-            assert {k: reports[-1][k] for k in ('accepted', 'expired', 'invalid_identity', 'invalid_timestamp')} == {
-                'accepted': 1, 'expired': 1, 'invalid_identity': 1, 'invalid_timestamp': 1,
-            }, 'only an acknowledged report clears the saved counts'
-            run(0, accepted=0, rejected=0, expired=0, failed=0)
-            assert not any(reports[-1].values()), 'acknowledged counts must not be reported again'
+            for _ in range(2):  # every invocation starts a fresh sender process
+                run(0, accepted=0, rejected=0, expired=0, failed=0)
+                assert reports[-1] == committed_report, 'retry and a later idle run must preserve but not double counts'
             with sqlite3.connect(stats) as db:
                 db.executemany('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
                     (TOP, 'invalid output', now + 3, 'main', 'example', 'first', 2, 5, 0, -1, 7, None),
@@ -275,6 +343,24 @@ def verify_acknowledgements():
                 db.execute('UPDATE messages SET output_tokens=4 WHERE entry_id = ?', ('invalid cache read',))
             run(0, accepted=1, late=0, retransmitted=1, failed=0)
             assert log_requests == [(now + 4,)], 'an attribute change to an acknowledged key is not newly late'
+
+            # A previous sender already recorded these outcomes but its metrics
+            # report was never acknowledged. Exercise the persisted upgrade seam.
+            old_state = work / 'old-state.db'
+            with sqlite3.connect(old_state) as db:
+                db.execute('CREATE TABLE unreported(outcome TEXT PRIMARY KEY, count INTEGER NOT NULL)')
+                db.executemany('INSERT INTO unreported VALUES (?, ?)', [('expired', 2), ('rejected', 3)])
+            env['OMP_TELEMETRY_STATE'] = str(old_state)
+            empty = work / 'empty.db'
+            fixture(empty, now)
+            with sqlite3.connect(empty) as db:
+                db.execute('DELETE FROM messages')
+                db.execute('DELETE FROM tool_calls')
+            env['OMP_STATS_DB'] = str(empty)
+            for _ in range(2):
+                run(0, accepted=0, expired=0, failed=0)
+                assert not log_requests and reports[-1]['expired'] == 2 and reports[-1]['rejected'] == 3, \
+                    'migration must carry previously unreported counts exactly once'
         finally:
             server.shutdown()
             thread.join()
@@ -295,7 +381,7 @@ def main():
             ])
         environment = dict(os.environ, OMP_STATS_DB=str(work / 'stats.db'),
                            OMP_TELEMETRY_STATE=str(work / 'state.db'),
-                           OMP_TELEMETRY_SLOT='omp_local', OTLP_HTTP_PORT='14318')
+                           OMP_TELEMETRY_SLOT='omp_local', OTLP_HTTP_PORT=str(urlsplit(OTLP).port))
         failed = subprocess.run(['make', '--silent', 'omp-send'],
                                 env=dict(environment, OMP_STATS_SYNC='false'),
                                 capture_output=True, text=True)
@@ -310,12 +396,14 @@ def main():
         old = events(query(eight_days_ago - 1, eight_days_ago + 1))
         assert len(old) == 1 and old[0]['logical_input_tokens'] == 2, 'late record must be stored at its occurrence'
         assert not events(query(now - 32*day, now - 30*day)), 'expired observations must not be stored'
-        with urlopen('http://127.0.0.1:18890/metrics', timeout=2) as response:
-            metrics = response.read().decode()
-        for outcome in ('accepted', 'retransmitted', 'rejected', 'expired', 'late'):
-            assert f'omp_delivery_records{{outcome="{outcome}",source="omp_local"}} 0' in metrics, f'incorrect {outcome} receipt metric'
-        assert 'omp_delivery_records{outcome="duplicate",source="omp_local"}' not in metrics
-        assert 'omp_delivery_last_received_seconds{source="omp_local"}' in metrics, 'no last report receipt time'
+        with urlopen(f'{METRICS}/metrics', timeout=2) as response:
+            metrics = response.read().decode().splitlines()
+        for outcome, value in {'accepted': 6, 'retransmitted': 0, 'rejected': 0, 'expired': 1, 'late': 0}.items():
+            assert f'omp_delivery_records_total{{outcome="{outcome}",source="omp_local"}} {value}' in metrics, \
+                f'idle report lost cumulative {outcome}'
+        assert 'omp_delivery_last_report_status{source="omp_local"} 0' in metrics, 'idle report must remain distinguishable'
+        assert any(line.startswith('omp_delivery_last_received_seconds{source="omp_local"} ') for line in metrics), \
+            'no last report receipt time'
         streams = query(now)
         for _ in range(8):
             if len(events(streams)) >= 5:
@@ -346,7 +434,8 @@ def main():
         tool, = (e for e in parent if e['event_kind'] == 'tool_activity')
         assert (tool['operation'], tool['detection_source'], tool['success']) == ('read','tool_name',False)
         with sqlite3.connect(work / 'stats.db') as db:
-            db.execute('UPDATE messages SET input_tokens=11, total_tokens=21 WHERE session_file=?', (TOP,))
+            db.execute('UPDATE messages SET input_tokens=11, total_tokens=21 WHERE session_file=? AND entry_id=?',
+                       (TOP, 'response'))
         changed = subprocess.run(['make', '--silent', 'omp-send'], env=dict(environment, OMP_STATS_SYNC='true'),
                                  capture_output=True, text=True)
         assert changed.returncode == 0, 'sender did not deliver conflicting observation'
@@ -387,13 +476,15 @@ def main():
             delivery = subprocess.run(['make', '--silent', 'omp-send'], env=dict(environment, OMP_STATS_SYNC='true'),
                                       capture_output=True, text=True)
             assert delivery.returncode == 0, 'a future record must not be offered to the Collector'
-            with urlopen('http://127.0.0.1:18890/metrics', timeout=2) as response:
-                metrics = response.read().decode()
-            for outcome, value in {'accepted': 1, 'rejected': 0, 'expired': 0, 'retransmitted': int(revision),
-                                   'late': int(not revision)}.items():
-                assert f'omp_delivery_records{{outcome="{outcome}",source="omp_local"}} {value}' in metrics, f'incorrect {outcome} receipt metric'
+            with urlopen(f'{METRICS}/metrics', timeout=2) as response:
+                metrics = response.read().decode().splitlines()
+            for outcome, value in {'accepted': 12 + revision, 'rejected': 0, 'expired': 1, 'retransmitted': 1 + revision,
+                                   'late': 5}.items():
+                assert f'omp_delivery_records_total{{outcome="{outcome}",source="omp_local"}} {value}' in metrics, \
+                    f'incorrect cumulative {outcome}'
             if revision:
-                assert 'omp_receiver_records_total{outcome="retransmitted",reason="none",source="omp_local"}' in metrics
+                assert any(line.startswith('omp_receiver_records_total{outcome="retransmitted",reason="none",source="omp_local"} ')
+                           for line in metrics)
             persisted = events(query(late - 1, late + 1))
             assert len({e['record_key'] for e in persisted}) == 1
             assert len({e['record_digest'] for e in persisted}) == 1 + revision

@@ -4,9 +4,11 @@ import collections
 import concurrent.futures
 import contextlib
 import http.client
+import itertools
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from dataclasses import dataclass, field
@@ -30,10 +32,23 @@ TOKEN_FIELDS = ('logical', 'cached', 'uncached', 'output')
 ROLES = ('main', 'subagent', 'advisor')
 KINDS = ('token_usage', 'tool_activity')
 MAX_BODY = 32 * 1024 * 1024
-SKILL_LAUNCH = 'claude_code.skill_activated'
-CACHE = collections.OrderedDict()
+MAX_QUERY_BYTES = 128 * 1024  # Loki's LogQL expression limit, before URL encoding.
+HOUR_NS = 3600 * 10**9
+NOT_COMPLETIONS = {
+    'claude_code': ('claude_code.skill_activated',),
+    'codex': ('codex.tool_decision', 'codex:tool_decision'),
+}
+CACHE = {}
 CACHE_LOCK = threading.Lock()
 SLOTS = threading.BoundedSemaphore(6)
+SNAPSHOT_PATH = '/snapshot/loki/api/v1/labels'
+SNAPSHOT_KEY = re.compile(r'snapshot="([0-9a-f]{48})"')
+SESSION_VIEWS = frozenset(('session_bars', 'session_table', 'session_counts', 'session_models'))
+SNAPSHOT_LIMIT = 16
+SNAPSHOT_TTL = 15 * 60
+SNAPSHOT_PREFIX = secrets.token_hex(16)
+SNAPSHOT_SERIAL = itertools.count()
+SNAPSHOTS = {}
 
 
 def request(path, deadline, byte_limit=MAX_BODY):
@@ -77,7 +92,7 @@ def option_values(name, kind, directive, parameters):
             boundary = ' | (schema_version="2" or llmd_usage="model_response")'
         elif kind == 'tool_activity':
             fields['llmd_event'] = 'source_event'
-            boundary = ' | llmd_event!=' + literal(SKILL_LAUNCH)
+            boundary = ' | ' + matcher('llmd_event', tuple(event for events in NOT_COMPLETIONS.values() for event in events), True)
         else:
             # This dashboard also filters legacy API and approval panels.
             boundary = ' | (schema_version="1" or event_kind="tool_activity")'
@@ -177,9 +192,9 @@ def candidate_selection(agent, kind, filters):
     if kind == 'token_usage' and agent != 'omp':
         selection.fields['llmd_usage'] = 'usage_scope'
         selection.predicates.append(('llmd_usage', ('model_response',), False))
-    if kind == 'tool_activity' and agent == 'claude_code':
+    if kind == 'tool_activity' and agent in NOT_COMPLETIONS:
         selection.fields['llmd_event'] = 'source_event'
-        selection.predicates.append(('llmd_event', (SKILL_LAUNCH,), True))
+        selection.predicates.append(('llmd_event', NOT_COMPLETIONS[agent], True))
     body_fields = {'session': 'session_key' if agent == 'omp' else 'session_id', 'source': 'source_key'}
     for name in ('workspace', 'provider', 'model', 'originator', 'session_source', 'source', 'session'):
         if not filters[name] or (name == 'source' and agent != 'omp'):
@@ -192,13 +207,19 @@ def candidate_selection(agent, kind, filters):
     return selection
 
 
-def candidate_selector(agent, kind, clients, selection):
-    selector = indexed(agent, (kind,), clients)
+def selection_query(selector, selection, extra=()):
     if selection.fields:
-        selector += (selection_pipeline(selection.fields, selection.formats) +
-                     ' | ' + ' | '.join(matcher(*predicate) for predicate in selection.predicates) +
-                     ' | drop ' + ','.join(selection.fields))
+        selector += selection_pipeline(selection.fields, selection.formats)
+        for predicate in selection.predicates:
+            selector += ' | ' + matcher(*predicate)
+        for stage in extra:
+            selector += ' | ' + stage
+        selector += ' | drop ' + ','.join(dict.fromkeys((*selection.fields, *selection.formats)))
     return selector
+
+
+def candidate_selector(agent, kind, clients, selection):
+    return selection_query(indexed(agent, (kind,), clients), selection)
 
 
 def record_scope(event):
@@ -228,36 +249,111 @@ def scope_matcher(label, tuples):
     return label + '=~' + literal('^' + pattern(prefixes) + '$')
 
 
-def audit_selector(agent, kind, clients, selection, candidates):
-    records = {scope for event in candidates if (scope := record_scope(event))}
-    sequences = {scope for event in candidates if (scope := sequence_scope(event))}
-    if not records and not sequences:
-        return None
-    # The successful candidate read already covered the selected predicate.
-    # Fetch only additional evidence, from the same row and response budget.
-    outside = [matcher('event_kind', (kind,), True),
-               *(matcher(label, values, not negate) for label, values, negate in selection.predicates)]
-    if clients:
-        outside.append(matcher('client', clients, True))
-    fields = dict(selection.fields)
-    formats = dict(selection.formats)
-    scopes = []
+def bounded_selectors(scopes, build, reserve=0):
+    """Split scoped reads by the final LogQL byte length, including quoting."""
+    if not scopes:
+        return
+    pending = [sorted(scopes)]
+    while pending:
+        group = pending.pop()
+        queries = build(group)
+        if all(len(query.encode()) + reserve <= MAX_QUERY_BYTES for query in queries):
+            yield queries
+        elif len(group) > 1:
+            middle = len(group) // 2
+            pending.extend((group[middle:], group[:middle]))
+        else:
+            raise ValueError('LogQL 式長上限')
+
+
+def audit_fields(agent, group):
+    records = [parts[1:] for parts in group if parts[0] == 'record']
+    sequences = [parts[1:] for parts in group if parts[0] == 'sequence']
+    fields, formats, matchers = {}, {}, []
     if agent != 'omp':
         fields['llmd_record'] = 'event_id'
-        scopes.append(matcher('llmd_record', sorted(record for _, record in records)))
+        matchers.append(matcher('llmd_record', [record for _, record in records]))
     else:
         fields['llmd_source'] = 'source_key'
         if records:
             fields['llmd_record'] = 'record_key'
             formats['llmd_record_scope'] = '{{ .llmd_source }}/{{ .llmd_record }}'
-            scopes.append(scope_matcher('llmd_record_scope', records))
+            matchers.append(scope_matcher('llmd_record_scope', records))
         if sequences:
             fields.update(llmd_session='session_key', llmd_seq='seq')
             formats['llmd_seq_scope'] = '{{ .llmd_source }}/{{ .llmd_session }}/{{ .llmd_seq }}'
-            scopes.append(scope_matcher('llmd_seq_scope', sequences))
-    return (indexed(agent, KINDS) + selection_pipeline(fields, formats) +
-            ' | (' + ' or '.join(scopes) + ') | (' + ' or '.join(outside) + ')' +
-            ' | drop ' + ','.join(dict.fromkeys((*fields, *formats))))
+            matchers.append(scope_matcher('llmd_seq_scope', sequences))
+    return fields, formats, '(' + ' or '.join(matchers) + ')'
+
+
+def audit_queries(agent, kind, clients, selection, scopes):
+    # Within the selected period the candidate read already covered its predicate.
+    outside = [matcher('event_kind', (kind,), True),
+               *(matcher(label, values, not negate) for label, values, negate in selection.predicates)]
+    if clients:
+        outside.append(matcher('client', clients, True))
+
+    def selector(group):
+        fields, formats, scope = audit_fields(agent, group)
+        parsed = Selection({**fields, **selection.fields}, {**formats, **selection.formats})
+        return (selection_query(indexed(agent, KINDS), parsed, (scope, '(' + ' or '.join(outside) + ')')),)
+
+    return bounded_selectors(scopes, selector)
+
+
+def history_probes(agent, scopes):
+    # Discover hours using compact prefixes. Use exact identities for the
+    # log reads so unrelated records sharing a prefix cannot consume the row
+    # budget. The exact regex only compiles for hours with possible matches.
+    base = indexed(agent, KINDS)
+
+    prefixes = {(kind, source, key[:6] if kind == 'record' else f'{key[:8]}/{extra[0]}')
+                for kind, source, key, *extra in scopes}
+
+    def selector(group):
+        selection = Selection({'llmd_record': 'record_key' if agent == 'omp' else 'event_id'})
+        if agent == 'omp':
+            selection.fields.update(llmd_source='source_key', llmd_session='session_key', llmd_seq='seq')
+        by_source = collections.defaultdict(lambda: collections.defaultdict(list))
+        for kind, source, prefix in group:
+            by_source[source][kind].append(prefix)
+        clauses = []
+        for source, keys in by_source.items():
+            conditions = []
+            for kind, values in keys.items():
+                needle = ('(printf "|%s|" (trunc 6 .llmd_record))' if kind == 'record'
+                          else '(printf "|%s/%s|" (trunc 8 .llmd_session) .llmd_seq)')
+                entries = literal('|' + '|'.join(values) + '|')
+                conditions.append(f'(contains {needle} {entries})')
+            matches = conditions[0] if len(conditions) == 1 else '(or ' + ' '.join(conditions) + ')'
+            if agent == 'omp':
+                matches = f'(and (eq .llmd_source {literal(source)}) {matches})'
+            clauses.append(matches)
+        expression = clauses[0] if len(clauses) == 1 else '(or ' + ' '.join(clauses) + ')'
+        selection.formats['llmd_history'] = '{{ if ' + expression + ' }}true{{ end }}'
+        return (selection_query(base, selection, ('llmd_history="true"',)),)
+
+    return bounded_selectors(prefixes, selector, len(history_query('', MAX_RANGE // 1_000_000 + 2)))
+
+
+def session_tool_queries(agent, filters, candidates):
+    scopes = {key[1:] for event in candidates if (key := identity(event))[2]}
+    # The observation span describes the session, not just its selected
+    # response models. Do not attribute model-less tools to any model.
+    scope_filters = dict(filters, provider=(), model=(), session=())
+    selection = candidate_selection(agent, 'tool_activity', scope_filters)
+    indexed_tools = indexed(agent, ('tool_activity',), filters['client'])
+    selection.fields['llmd_session'] = 'session_key' if agent == 'omp' else 'session_id'
+    if agent == 'omp':
+        selection.fields['llmd_source'] = 'source_key'
+        selection.formats['llmd_session_scope'] = '{{ .llmd_source }}/{{ .llmd_session }}'
+
+    def selector(group):
+        matched = (scope_matcher('llmd_session_scope', group) if agent == 'omp'
+                   else matcher('llmd_session', [session for _, session in group]))
+        return (selection_query(indexed_tools, selection, (matched,)),)
+
+    return bounded_selectors(scopes, selector)
 
 
 @dataclass
@@ -270,6 +366,8 @@ class ScanBudget:
 def fetch(selector, start, end, budget, *, candidate=False, control=False):
     if budget.bytes <= 0:
         return [], '応答サイズ上限'
+    if budget.rows <= 0 and not control:
+        return [], f'ログ行数上限 ({ROW_LIMIT})'
     limit = 1 if control else budget.rows
     url = '/loki/api/v1/query_range?' + urlencode({'query': selector, 'start': start, 'end': end,
                                                    'limit': limit, 'direction': 'forward'})
@@ -308,14 +406,93 @@ def fetch(selector, start, end, budget, *, candidate=False, control=False):
         return [], 'Loki 問い合わせ失敗またはタイムアウト'
 
 
+def history_query(selector, duration_ms):
+    bucket = ' | label_format llmd_hour=`{{ div (int (unixEpochNanos (__timestamp__))) 3600000000000 }}`'
+    return f'sum by (llmd_hour) (count_over_time({selector}{bucket} | __error__="" [{duration_ms}ms]))'
+
+
+def history_hours(coarse, start, end, budget):
+    # One metric step in a range query avoids Loki splitting an instant
+    # metric's entire lookback. Screen only for hours, then read records in
+    # those hours. Round outward for Loki's metric clock and enforce the
+    # exact half-open interval when fetching the evidence.
+    ms = 1_000_000
+    evaluation = ((end + ms - 1) // ms) * ms
+    duration = evaluation // ms - start // ms + 1
+    path = '/loki/api/v1/query_range?' + urlencode({'query': history_query(coarse, duration),
+                                                   'start': evaluation, 'end': evaluation, 'step': '0.001'})
+    if budget.bytes <= 0:
+        return [], '応答サイズ上限'
+    try:
+        status, body = request(path, budget.deadline, budget.bytes)
+        if status != 200:
+            return [], f'Loki HTTP {status}'
+        budget.bytes -= len(body)
+        if budget.bytes < 0:
+            return [], '応答サイズ上限'
+        data = json.loads(body)
+        if data['status'] != 'success' or data['data']['resultType'] != 'matrix':
+            return [], 'Loki 応答エラー'
+        return [int(sample['metric']['llmd_hour']) for sample in data['data']['result']], ''
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return [], 'Loki 問い合わせ失敗またはタイムアウト'
+
+
+def fetch_history(identity_scopes, start, end, budget):
+    agent, scopes = identity_scopes
+    hours = set()
+    for coarse, in history_probes(agent, scopes):
+        possible, reason = history_hours(coarse, start, end, budget)
+        if reason:
+            return [], reason
+        hours.update(possible)
+    ranges = []
+    for hour in sorted(hours):
+        first, last = max(start, hour * HOUR_NS), min(end, (hour + 1) * HOUR_NS)
+        if first < last:
+            if ranges and ranges[-1][1] == first:
+                ranges[-1] = (ranges[-1][0], last)
+            else:
+                ranges.append((first, last))
+    if not ranges:
+        return [], ''
+
+    def exact_query(group):
+        fields, formats, scope = audit_fields(agent, group)
+        return (selection_query(indexed(agent, KINDS), Selection(fields, formats), (scope,)),)
+
+    records = []
+    for exact, in bounded_selectors(scopes, exact_query):
+        for first, last in ranges:
+            additional, reason = fetch(exact, first, last, budget)
+            records.extend(additional)
+            if reason:
+                return records, reason
+    return records, ''
+
+
 @dataclass
 class Observation:
     events: list = field(default_factory=list)
+    tool_events: list = field(default_factory=list)
     received: bool = False
     errors: list = field(default_factory=list)
 
 
-def observe(agent, start, end, filters, kind, deadline):
+def append_reads(result, budget, reads, events, context):
+    try:
+        for read, selector, start, end in reads:
+            if start < end:
+                additional, reason = read(selector, start, end, budget)
+                events.extend(additional)
+                if reason:
+                    result.errors.append(context + ': ' + reason)
+                    return
+    except ValueError as error:
+        result.errors.append(context + ': ' + str(error))
+
+
+def observe(agent, start, end, filters, kind, deadline, history_start, history_end):
     result = Observation()
     budget = ScanBudget(deadline)
     clients = filters['client']
@@ -326,25 +503,40 @@ def observe(agent, start, end, filters, kind, deadline):
             result.errors.append(reason)
     if result.events:
         result.received = True
-        if not result.errors and (selector := audit_selector(agent, kind, clients, selection, result.events)):
-            evidence, reason = fetch(selector, start, end, budget)
-            result.events.extend(evidence)
-            if reason:
-                result.errors.append('衝突の照合: ' + reason)
+        if not result.errors:
+            scopes = set()
+            for event in result.events:
+                if scope := record_scope(event):
+                    scopes.add(('record', *scope))
+                if scope := sequence_scope(event):
+                    scopes.add(('sequence', *scope))
+            if kind == 'token_usage':
+                tool_reads = ((fetch, query, start, end) for query, in session_tool_queries(agent, filters, result.events))
+                append_reads(result, budget, tool_reads, result.tool_events, '操作の観測時刻')
+            if not result.errors:
+                in_period = ((fetch, query, start, end) for query, in audit_queries(agent, kind, clients, selection, scopes))
+                append_reads(result, budget, in_period, result.events, '衝突の照合')
+            if not result.errors and scopes:
+                history_reads = ((fetch_history, (agent, scopes), history_start, start),
+                                 (fetch_history, (agent, scopes), end, history_end))
+                append_reads(result, budget, history_reads, result.events, '衝突の照合')
     elif not result.errors:
-        received, reason = fetch(indexed(agent, (kind,)), start, end, budget, control=True)
+        unfiltered = dict.fromkeys(FIELDS, ())
+        control = candidate_selector(agent, kind, (), candidate_selection(agent, kind, unfiltered))
+        received, reason = fetch(control, start, end, budget, control=True)
         result.received = bool(received)
         if reason:
             result.errors.append('受信の確認: ' + reason)
     return result
 
 
-def observations(start, end, filters, kind, deadline):
+def observations(start, end, filters, kind, deadline, history_start, history_end):
     agents = selected_agents(filters)
     if not agents:
         return {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:
-        return dict(zip(agents, pool.map(lambda agent: observe(agent, start, end, filters, kind, deadline), agents)))
+        return dict(zip(agents, pool.map(
+            lambda agent: observe(agent, start, end, filters, kind, deadline, history_start, history_end), agents)))
 
 
 def identity(event):
@@ -363,16 +555,33 @@ def observation_fields(event, updates=()):
             if key not in ('candidate', 'record_digest', 'observed_at') and key not in updates}
 
 
-def promoted(records, field, updates, is_known):
-    known = [event for event in records if is_known(event.get(field))]
-    if len(known) == 1:
-        observed = observation_fields(known[0], updates)
-        if all(observation_fields(event, updates) == observed for event in records):
-            return (known[0],)
-    return records
+def merge_omp_lifecycle(records, sessions):
+    """Join independently observed parent and completion facts, without choosing conflicting facts."""
+    attribution = ('session_key', 'attribution', 'seq')
+    outcome = ('success', 'outcome_state') if records[0]['event_kind'] == 'tool_activity' else ()
+    fixed = observation_fields(records[0], (*attribution, *outcome))
+    if any(observation_fields(event, (*attribution, *outcome)) != fixed for event in records[1:]):
+        return records
+
+    parents = {(event['session_key'], event['seq']) for event in records if event.get('session_key')}
+    outcomes = {event['success'] for event in records if outcome and type(event.get('success')) is bool}
+    if len(parents) > 1 or len(outcomes) > 1 or (
+            not parents and len({event['seq'] for event in records}) > 1):
+        return records
+
+    merged = dict(records[0])
+    if parents:
+        merged['session_key'], merged['seq'] = parents.pop()
+        merged['attribution'] = 'observed'
+    if outcomes:
+        merged['success'] = outcomes.pop()
+        merged['outcome_state'] = 'observed'
+    merged['candidate'] = (any(event['candidate'] for event in records)
+                           and (not sessions or merged.get('session_key') in sessions))
+    return (merged,)
 
 
-def unique(events):
+def unique(events, sessions=()):
     by_record = collections.defaultdict(dict)
     by_sequence = collections.defaultdict(set)
     for index, event in enumerate(events):
@@ -392,11 +601,7 @@ def unique(events):
     for key, copies in by_record.items():
         records = tuple(copies.values())
         if records[0]['agent'] == 'omp' and len(records) > 1:
-            # Attribution and outcome may become known, but no other
-            # observation (including the occurrence time) may change.
-            records = promoted(records, 'session_key', ('session_key', 'attribution', 'seq'), bool)
-            if len(records) > 1 and all(record['event_kind'] == 'tool_activity' for record in records):
-                records = promoted(records, 'success', ('success', 'outcome_state'), lambda value: type(value) is bool)
+            records = merge_omp_lifecycle(records, sessions)
         yield records, key in collided
 
 
@@ -440,15 +645,19 @@ def agreement(values, disagree=None):
     return first if all(value == first for value in values) else disagree
 
 
-def stable_record(event):
+def identity_gap(event):
     if not record_scope(event):
-        return False
+        return '記録キー未観測'
     if event['agent'] == 'omp':
-        return True
+        return ''
     basis = event.get('event_id_basis')
-    # The old Collector did not persist a basis; it marks the fallback hash
-    # partial when there was no source event ID or trace/span identifier.
-    return basis == 'native' or (basis is None and event.get('normalization_status') == 'complete')
+    if basis == 'derived':
+        return '推定した記録キー'
+    # Fallback hashes are partial, but other missing observations can also
+    # cause partial normalization of a native legacy identifier.
+    if basis == 'native' or (basis is None and event.get('normalization_status') == 'complete'):
+        return ''
+    return '記録キーの由来不明'
 
 
 def model_pair(event):
@@ -460,88 +669,99 @@ def model_pair(event):
 class Response:
     parts: tuple
     role: str | None
-    first: int
-    last: int
+    time: int | None
+    included: bool
     conflict: bool
-    stable: bool
+    identity_gap: str
     pair: tuple
 
 
-def token_groups(results):
+def token_groups(results, sessions):
     groups = collections.defaultdict(list)
+    tool_times = collections.defaultdict(list)
     unattributed = 0
     for result in results.values():
-        for copies, sequence_conflict in unique(result.events):
+        for copies, sequence_conflict in unique(result.events, sessions):
             candidates = [event for event in copies if event['candidate'] and event['event_kind'] == 'token_usage']
             if not candidates:
                 continue
+            all_selected = len(candidates) == len(copies)
             session_keys = {identity(event) for event in candidates}
-            if any(not key[2] for key in session_keys):
+            if all_selected and all(not key[2] for key in session_keys):
                 unattributed += 1
+            included = all_selected and len(session_keys) == 1
+            comparable = included and not sequence_conflict
+            parts = tuple(map(agreement, zip(*(token_parts(event) for event in copies)))) if comparable else (None,) * len(TOKEN_FIELDS)
+            role = agreement(event.get('agent_role') for event in copies) if comparable else None
+            stamp = agreement(event['time'] for event in copies) if comparable else None
+            pair = (tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies)))
+                    if included else ('競合', '競合'))
+            gap = next((gap for event in candidates if (gap := identity_gap(event))), '')
             for key in session_keys:
-                if not key[2]:
-                    continue
-                selected = [event for event in candidates if identity(event) == key]
-                comparable = (not sequence_conflict and
-                              all(identity(event) == key and event['event_kind'] == 'token_usage' for event in copies))
-                parts = tuple(map(agreement, zip(*(token_parts(event) for event in copies)))) if comparable else (None,) * len(TOKEN_FIELDS)
-                role = agreement(event.get('agent_role') for event in copies) if comparable else None
-                pair = tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies))) if comparable else model_pair(selected[0])
-                groups[key].append(Response(parts, role, min(event['time'] for event in selected),
-                                            max(event['time'] for event in selected),
-                                            sequence_conflict or len(copies) > 1,
-                                            all(map(stable_record, selected)), pair))
-    return groups, unattributed
+                if key[2]:
+                    groups[key].append(Response(parts, role, stamp, included,
+                                                sequence_conflict or len(copies) > 1, gap, pair))
+
+        for copies, sequence_conflict in unique(result.tool_events):
+            if not sequence_conflict and (key := agreement(map(identity, copies))):
+                if (stamp := agreement(event['time'] for event in copies)) is not None:
+                    tool_times[key].append(stamp)
+    return groups, unattributed, tool_times
 
 
-def summarize_tokens(records, agent, filters):
-    complete_count = sum(all(value is not None for value in record.parts[:3]) for record in records)
-    observed = complete_count == len(records)
-    stable = all(record.stable for record in records)
-    reasons = []
-    if not stable:
-        reasons.append('推定した記録キー')
+def summarize_tokens(records, agent, tool_times=()):
+    included = [record for record in records if record.included]
+    responses = len(included)
+    complete_count = sum(all(value is not None for value in record.parts[:3]) for record in included)
+    observed = complete_count == responses and bool(responses)
+    gaps = dict.fromkeys(record.identity_gap for record in records if record.identity_gap)
+    reasons = list(gaps)
     if any(record.conflict for record in records):
         reasons.append('競合')
-    if any(not record.conflict and None in record.parts[:3] for record in records):
+    if any(not record.conflict and None in record.parts[:3] for record in included):
         reasons.append('入力欠損')
-    if any(not record.conflict and record.parts[3] is None for record in records):
+    if any(not record.conflict and record.parts[3] is None for record in included):
         reasons.append('出力欠損')
     totals = {}
-    for field, values in zip(TOKEN_FIELDS, zip(*(record.parts for record in records))):
-        measured = [value for value in values if value is not None]
-        totals[field] = sum(measured) if measured else None
-    if any(record.parts[2] is None for record in records):
-        totals['uncached'] = None
+    for index, name in enumerate(TOKEN_FIELDS):
+        known = [record.parts[index] for record in included if record.parts[index] is not None]
+        totals[name] = sum(known) if known else None
+        totals[name + '_observed'] = len(known)
     denominator = totals['logical'] if observed else None
     if observed and not denominator:
         reasons.append('分母ゼロ')
     roles = {}
-    known_roles = agent != 'omp' or all(record.role in ROLES for record in records)
+    known_roles = agent != 'omp' or all(record.role in ROLES for record in included)
     if agent == 'omp':
         if not known_roles and '競合' not in reasons:
             reasons.append('役割不明')
-        roles = ({role: sum(record.parts[2] for record in records if record.role == role) for role in ROLES}
-                 if known_roles and observed else dict.fromkeys(ROLES))
-    selected_pair_disputed = any((filters['provider'] and provider == '競合') or (filters['model'] and model == '競合')
-                                for provider, model in (record.pair for record in records))
-    rankable = observed and stable and not selected_pair_disputed
-    return dict(**totals, **roles, responses=len(records), observed=complete_count,
-                cache_ratio=totals['cached'] / denominator if denominator else None, coverage=complete_count / len(records),
-                first_seen=min(record.first for record in records) // 1_000_000,
-                last_seen=max(record.last for record in records) // 1_000_000,
-                missing_reason='、'.join(reasons) or 'なし', complete=rankable and known_roles), rankable
+        for role in ROLES:
+            values = [record.parts[2] for record in included if record.role == role and record.parts[2] is not None]
+            roles[role] = sum(values) if values or (known_roles and observed) else None
+            roles[role + '_observed'] = len(values)
+    timestamps = [record.time for record in included if record.time is not None]
+    timestamps.extend(tool_times)
+    rankable = observed and not gaps and responses == len(records)
+    return dict(**totals, **roles, responses=responses, observed=complete_count,
+                cache_ratio=totals['cached'] / denominator if denominator else None,
+                coverage=complete_count / responses if responses else None,
+                first_seen=min(timestamps) // 1_000_000 if timestamps else None,
+                last_seen=max(timestamps) // 1_000_000 if timestamps else None,
+                time_observed=len(timestamps), missing_reason='、'.join(reasons) or 'なし',
+                complete=rankable and known_roles), rankable
 
 
 def tokens_rows(results, filters, errors, start, end):
-    groups, unattributed = token_groups(results)
+    groups, unattributed, tool_times = token_groups(results, filters['session'])
     names = prefixes(groups)
     summaries = []
     model_rows = []
     scope = '取得分' if errors else '選択モデルの応答分' if filters['provider'] or filters['model'] else '期間内の観測分'
     for (agent, source, session), records in groups.items():
         base = dict(agent=agent, source=source, session_key=session, session=names.get(session, session), scope=scope)
-        summary, rankable = summarize_tokens(records, agent, filters)
+        summary, rankable = summarize_tokens(records, agent, tool_times.get((agent, source, session), ()))
+        if errors:
+            summary['complete'] = False
         params = session_link_values(start, end, filters, agent, source, session)
         summaries.append((dict(**base, **summary, model_breakdown='内訳',
                                action_url='/d/agent-comparison-investigation-editing?' + urlencode(params),
@@ -552,15 +772,15 @@ def tokens_rows(results, filters, errors, start, end):
             for record in records:
                 by_pair[record.pair].append(record)
             for (provider, model), response_set in sorted(by_pair.items()):
-                pair_summary, _ = summarize_tokens(response_set, agent, filters)
+                pair_summary, _ = summarize_tokens(response_set, agent)
                 model_rows.append(dict(**base, **pair_summary, provider=provider, model=model))
-    summaries.sort(key=lambda item: (not item[1], -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
+    summaries.sort(key=lambda item: (item[0]['uncached'] is None, -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
     rows = [row for row, _ in summaries]
     for order, row in enumerate(rows):
         row['order'] = order
     ranked = sum(rankable for _, rankable in summaries)
     missing = len(rows) - ranked
-    bars = rows[:min(10, ranked)] if not errors else []
+    bars = [row for row, rankable in summaries if rankable][:10] if not errors else []
     if errors:
         state = '取得分: ' + '、'.join(errors)
     elif not rows:
@@ -576,13 +796,13 @@ def tokens_rows(results, filters, errors, start, end):
     return {'session_table': rows, 'session_bars': bars, 'session_counts': [counts], 'session_models': model_rows}
 
 
-def tool_views(results, errors):
+def tool_views(results, errors, sessions):
     views = {name: {} for name in ('tool_reference', 'tool_coverage', 'tool_reread', 'tool_failure')}
     rows = []
     for agent, result in results.items():
         records = []
         partial = bool(errors or result.errors)
-        for copies, sequence_conflict in unique(result.events):
+        for copies, sequence_conflict in unique(result.events, sessions):
             if not any(event['candidate'] for event in copies):
                 continue
             if sequence_conflict or len(copies) > 1:
@@ -631,63 +851,126 @@ def tool_views(results, errors):
             'tool_unique_support': [{'value_omp': '取得非対応'}] if 'omp' in results else []}
 
 
-def query_window(start, end):
-    now = time.time_ns()
+def query_window(start, end, now):
     # Grafana resolves "now" before submitting, at millisecond precision.
     # Allow that in-flight clock difference, not an arbitrary historical end.
     anchor = end if now - QUERY_TIMEOUT * 10**9 <= end <= now else now
     cutoff = max(anchor, end) - MAX_RANGE
-    return max(start, cutoff), start < cutoff
+    return max(start, cutoff), cutoff
 
 
 def project(results, filters, errors, start, end, kind):
     if kind == 'tool_activity':
-        return tool_views(results, errors)
+        return tool_views(results, errors, filters['session'])
     errors += [f'{agent}: {reason}' for agent, result in results.items() for reason in result.errors]
     return tokens_rows(results, filters, errors, start, end)
 
 
 def dataset(start, end, selections, kind):
     filters = dict(selections)
-    window_start, partial = query_window(start, end)
-    errors = ['保持期間外を含む'] if partial else []
-    results = (observations(window_start, end, filters, kind, time.monotonic() + QUERY_TIMEOUT)
+    now = time.time_ns()
+    window_start, cutoff = query_window(start, end, now)
+    errors = ['保持期間外を含む'] if start < cutoff else []
+    results = (observations(window_start, end, filters, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), max(end, now))
                if window_start < end else {agent: Observation() for agent in selected_agents(filters)})
     return project(results, filters, errors, start, end, kind)
 
 
-def shared_data(start, end, filters, kind):
+@dataclass
+class Snapshot:
+    window: tuple[int, int]
+    expires: float
+    filters: tuple | None = None
+    future: concurrent.futures.Future | None = None
+
+
+class SnapshotError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def query_bounds(raw):
+    start, end = int(raw['start'][0]), int(raw['end'][0])
+    if not 0 <= start < end:
+        raise ValueError
+    return start, end
+
+
+def admit_snapshot(window):
+    with CACHE_LOCK:
+        now = time.monotonic()
+        for key, snapshot in list(SNAPSHOTS.items()):
+            if snapshot.expires <= now:
+                del SNAPSHOTS[key]
+        if len(SNAPSHOTS) == SNAPSHOT_LIMIT:
+            # Keep observations already in flight ahead of unopened or completed ones.
+            key = next((key for key, snapshot in SNAPSHOTS.items()
+                        if snapshot.future is None or snapshot.future.done()), None)
+            if key is None:
+                raise SnapshotError(503, '問い合わせ同時実行の上限')
+            del SNAPSHOTS[key]
+        # Serial numbers never repeat in the process; after a restart the prefix changes.
+        key = SNAPSHOT_PREFIX + f'{next(SNAPSHOT_SERIAL):016x}'
+        SNAPSHOTS[key] = Snapshot(window, now + SNAPSHOT_TTL)
+    return key
+
+
+def lookup_snapshot(key, window, filters):
+    with CACHE_LOCK:
+        snapshot = SNAPSHOTS.get(key)
+        if snapshot is None or snapshot.expires <= time.monotonic():
+            SNAPSHOTS.pop(key, None)
+            raise SnapshotError(410, '同じ取得結果を参照できません。ダッシュボードを更新してください。')
+        if snapshot.window != window or (snapshot.filters is not None and snapshot.filters != filters):
+            raise SnapshotError(409, '取得結果の期間または条件が一致しません。ダッシュボードを更新してください。')
+        owner = snapshot.future is None
+        if owner:
+            # Loki label-name variables carry the range, but not the selector.
+            snapshot.filters = filters
+            snapshot.future = concurrent.futures.Future()
+        return snapshot.future, owner
+
+
+def complete_dataset(future, start, end, filters, kind):
+    try:
+        if SLOTS.acquire(blocking=False):
+            try:
+                result = dataset(start, end, filters, kind)
+            finally:
+                SLOTS.release()
+        else:
+            selections = dict(filters)
+            agents = {agent: Observation() for agent in selected_agents(selections)}
+            result = project(agents, selections, ['問い合わせ同時実行の上限'], start, end, kind)
+        future.set_result(result)
+    except Exception as error:
+        future.set_exception(error)
+
+
+def shared_data(start, end, filters, kind, *, snapshot=None):
+    if snapshot is not None:
+        future, owner = lookup_snapshot(snapshot, (start, end), filters)
+        if owner:
+            complete_dataset(future, start, end, filters, kind)
+        return future.result()
+
     key = start, end, filters, kind
     with CACHE_LOCK:
         now = time.monotonic()
         for expired, (until, future) in list(CACHE.items()):
-            if future.done() and until < now:
+            if until < now:
                 del CACHE[expired]
-        if key in CACHE:
-            future = CACHE[key][1]
-            owner = False
-        else:
+        owner = key not in CACHE
+        if owner:
             future = concurrent.futures.Future()
             CACHE[key] = (float('inf'), future)
-            owner = True
+        else:
+            future = CACHE[key][1]
     if owner:
-        try:
-            # Admission belongs to the common snapshot, not each of its panels.
-            if SLOTS.acquire(blocking=False):
-                try:
-                    result = dataset(start, end, filters, kind)
-                finally:
-                    SLOTS.release()
-            else:
-                selections = dict(filters)
-                agents = {agent: Observation() for agent in selected_agents(selections)}
-                result = project(agents, selections, ['問い合わせ同時実行の上限'], start, end, kind)
-            future.set_result(result)
-        except Exception as error:
-            future.set_exception(error)
-        finally:
-            with CACHE_LOCK:
-                CACHE[key] = (time.monotonic() + 2, future)
+        complete_dataset(future, start, end, filters, kind)
+        with CACHE_LOCK:
+            CACHE[key] = (time.monotonic() + 2, future)
     return future.result()
 
 
@@ -749,30 +1032,46 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        if not READ_PATH.fullmatch(url.path):
-            self.send_error(404)
-            return
-        match = None
-        if url.path == '/loki/api/v1/query_range':
-            raw = parse_qs(url.query)
-            match = VIEW.fullmatch(raw.get('query', [''])[0])
         try:
+            if url.path == SNAPSHOT_PATH:
+                key = admit_snapshot(query_bounds(parse_qs(url.query)))
+                body = json.dumps({'status': 'success', 'data': [key]}).encode()
+                self.send_response(200)
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if not READ_PATH.fullmatch(url.path):
+                self.send_error(404)
+                return
             if option := OPTION_PATH.fullmatch(url.path):
                 parameters = parse_qs(url.query)
                 if selector := OPTION_SELECTOR.fullmatch(parameters.get('query', [''])[0]):
                     self.send_json(*option_values(option[1], selector[1], selector[2], parameters))
                     return
-            if not match:
-                self.forward(upstream_path(self.path, url))
-                return
-            filter_set = options(match[2])
-            start, end = int(raw['start'][0]), int(raw['end'][0])
-            if not 0 <= start < end:
-                raise ValueError
-            kind = 'tool_activity' if match[1].startswith('tool_') else 'token_usage'
-            result = shared_data(start, end, filter_set, kind)
-            body = json.dumps(streams(result[match[1]], start, end), ensure_ascii=False).encode()
-            self.send_json(200, body)
+            if url.path == '/loki/api/v1/query_range':
+                raw = parse_qs(url.query)
+                if match := VIEW.fullmatch(raw.get('query', [''])[0]):
+                    view, directive = match.groups()
+                    key = None
+                    if directive.startswith('snapshot='):
+                        marker, _, directive = directive.partition(', ')
+                        match_key = SNAPSHOT_KEY.fullmatch(marker)
+                        if not match_key or view not in SESSION_VIEWS:
+                            raise ValueError
+                        key = match_key[1]
+                    start, end = query_bounds(raw)
+                    filters = options(directive)
+                    kind = 'tool_activity' if view.startswith('tool_') else 'token_usage'
+                    result = shared_data(start, end, filters, kind, snapshot=key)
+                    body = json.dumps(streams(result[view], start, end), ensure_ascii=False).encode()
+                    self.send_json(200, body)
+                    return
+            self.forward(upstream_path(self.path, url))
+        except SnapshotError as error:
+            self.send_json(error.status, json.dumps({'status': 'error', 'error': str(error)}).encode())
         except (KeyError, ValueError, IndexError, TypeError):
             self.send_json(400, b'{"status":"error","error":"invalid query parameters"}')
         except (OSError, http.client.HTTPException):

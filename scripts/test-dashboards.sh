@@ -11,7 +11,7 @@ autonomy_reliability_path = File.join(comparison_root, "autonomy-reliability.jso
 session_comparison_path = File.join(comparison_root, "session-comparison.json")
 telemetry_health_path = File.join(comparison_root, "telemetry-health.json")
 legacy_tools_path = File.join(dashboard_root, "json", "tools-activity.json")
-allowed_datasource_uids = %w[prometheus loki loki-session].freeze
+allowed_datasource_uids = %w[prometheus loki loki-session loki-session-refresh].freeze
 allowed_loki_labels = %w[agent client event_kind tool_category success schema_version].freeze
 high_cardinality_fields = %w[workspace model originator session_source].freeze
 common_variables = %w[workspace agent client model originator session_source].freeze
@@ -210,7 +210,7 @@ dashboards.each do |path, dashboard|
     next unless datasource.is_a?(Hash) && datasource.key?("type")
 
     assert_contract(
-      datasource["type"] == (uid == "loki-session" ? "loki" : uid),
+      datasource["type"] == (uid.start_with?("loki-session") ? "loki" : uid),
       "datasource type と UID が一致しません: #{path}: #{datasource.inspect}"
     )
   end
@@ -460,6 +460,12 @@ assert_contract(
 
 session_row = tokens_cache.fetch("panels").find { |panel| panel["title"] == "セッションの入力を見直す" }
 assert_contract(session_row["collapsed"] && session_row.fetch("panels").map { |panel| panel["type"] } == %w[table barchart table table], "セッション行が標準の折りたたみ棒・表ではありません")
+snapshot = tokens_cache.dig("templating", "list").find { |variable| variable["name"] == "llmd_snapshot" }
+assert_contract(
+  snapshot && snapshot["skipUrlSync"] && datasource_uid(snapshot["datasource"]) == "loki-session-refresh" &&
+    session_row.fetch("panels").all? { |panel| panel_expressions(panel).any? { |query| query.include?('${llmd_snapshot:raw}') } },
+  "セッション行の各パネルが同じ更新の観測結果を参照していません"
+)
 session_bar = session_row.fetch("panels")[1]
 session_table = session_row.fetch("panels").find { |panel| panel["title"] == "期間内のセッション" }
 model_table = session_row.fetch("panels").find { |panel| panel["title"] == "提供元・モデル別の応答" }
@@ -1270,11 +1276,11 @@ assert_contract(
 delivery = health_panels_by_title.fetch("Accepted / refused records")
 delivery_expressions = panel_expressions(delivery).join("\n")
 %w[accepted rejected retransmitted expired].each do |outcome|
-  assert_contract(delivery_expressions.include?(%(omp_delivery_records{outcome="#{outcome}"})), "omp の #{outcome} がありません")
+  assert_contract(delivery_expressions.include?(%(omp_delivery_records_total{outcome="#{outcome}"})), "omp の #{outcome} がありません")
 end
 assert_contract(
   delivery_expressions.include?('omp_receiver_records_total{outcome="invalid"}') &&
-    delivery_expressions.include?('omp_receiver_records_total{outcome="retransmitted"}') &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 重複（再送）" && t["expr"].include?('omp_receiver_records_total{outcome="retransmitted"}') } &&
     delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の重複" } &&
     delivery.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-2", "text") == "未計測" },
   "omp の受信時の不正と、計測できない保存先での重複を区別していません"

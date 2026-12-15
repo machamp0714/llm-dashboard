@@ -29,7 +29,6 @@ TOOLS = {
     'skill': ('skill', 'execute'), 'mcp': ('mcp', 'execute'),
 }
 TOKEN_FIELDS = ('input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'total_tokens')
-MAX_SAFE_INTEGER = 2**53 - 1
 RETENTION_MS = 30*24*60*60*1000
 DELIVERY_OUTCOMES = ('accepted', 'rejected', 'retransmitted', 'late', 'expired', 'dropped_fields',
                      'invalid_identity', 'invalid_role', 'invalid_timestamp')
@@ -90,7 +89,7 @@ def session_key(filename, role, parents):
     return None
 
 
-def initialize(state):
+def initialize(state, slot):
     # Serialize runs using this private ledger, including across commits before HTTP.
     state.execute('PRAGMA locking_mode = EXCLUSIVE')
     state.executescript('''
@@ -101,10 +100,15 @@ def initialize(state):
                                             occurred INTEGER NOT NULL, PRIMARY KEY(record_key, digest));
         CREATE TABLE IF NOT EXISTS expired_records(record_key TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS attempted_records(record_key TEXT PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS unreported(outcome TEXT PRIMARY KEY, count INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS delivery_totals(slot TEXT NOT NULL, outcome TEXT NOT NULL,
+                                                   count INTEGER NOT NULL, PRIMARY KEY(slot, outcome));
         CREATE TABLE IF NOT EXISTS sync_watermark(started INTEGER NOT NULL);
     ''')
     state.execute('BEGIN IMMEDIATE')
+    if state.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='unreported'").fetchone():
+        # The previous ledger did not record a slot for its unreported outcomes.
+        state.execute('INSERT INTO delivery_totals SELECT ?, outcome, count FROM unreported', (slot,))
+        state.execute('DROP TABLE unreported')
     registration = state.execute('SELECT source_key, salt FROM registration').fetchone()
     if registration is None:
         registration = (str(uuid.uuid4()), secrets.token_bytes(32))
@@ -127,7 +131,7 @@ def sequence_position(state, record_key, parent, provisional_scope):
 
 
 def valid_tokens(value):
-    return type(value) is int and 0 <= value <= MAX_SAFE_INTEGER
+    return type(value) is int and value >= 0
 
 
 def record(row, parents, state, source_key, salt, counts):
@@ -221,11 +225,11 @@ def send(connection, slot, signal, records):
         return count == 0
 
 
-def save_counts(state, counts, changes):
+def save_counts(state, slot, counts, changes):
     state.executemany('''
-        INSERT INTO unreported VALUES (?, ?)
-        ON CONFLICT(outcome) DO UPDATE SET count = count + excluded.count
-    ''', ((outcome, count) for outcome, count in changes.items() if count))
+        INSERT INTO delivery_totals VALUES (?, ?, ?)
+        ON CONFLICT(slot, outcome) DO UPDATE SET count = count + excluded.count
+    ''', ((slot, outcome, count) for outcome, count in changes.items() if count))
     state.commit()
     counts.update(changes)
 
@@ -248,7 +252,7 @@ def deliver(connection, slot, state, pending, counts, previous_sync, start, end)
             # delivery marker before writing the observation to Loki.
             wire = dict(wire, attributes=[*wire['attributes'], attribute('delivery_retry', True)])
         records.append(wire)
-    save_counts(state, counts, {'retransmitted': retransmitted})
+    save_counts(state, slot, counts, {'retransmitted': retransmitted})
 
     if send(connection, slot, 'logs', records):
         late = 0
@@ -257,9 +261,9 @@ def deliver(connection, slot, state, pending, counts, previous_sync, start, end)
             if previous_sync is not None and key[2] < previous_sync and not acknowledged(state, key[0]):
                 late += 1
             state.execute('INSERT INTO delivered VALUES (?, ?, ?)', key)
-        save_counts(state, counts, {'accepted': end - start, 'late': late})
+        save_counts(state, slot, counts, {'accepted': end - start, 'late': late})
     elif end - start == 1:
-        save_counts(state, counts, {'rejected': 1})
+        save_counts(state, slot, counts, {'rejected': 1})
     else:
         # A refused batch may have been partially stored. Only new, unambiguous
         # acknowledgements count. Splitting itself makes new sender attempts.
@@ -268,20 +272,32 @@ def deliver(connection, slot, state, pending, counts, previous_sync, start, end)
         deliver(connection, slot, state, pending, counts, previous_sync, middle, end)
 
 
-def report(connection, slot, state):
-    counts = dict(state.execute('SELECT outcome, count FROM unreported'))
-    now = time.time_ns()
-    points = [{'attributes': [attribute('outcome', outcome)], 'timeUnixNano': str(now),
-               'asInt': str(counts.get(outcome, 0))} for outcome in DELIVERY_OUTCOMES]
-    if not send(connection, slot, 'metrics', [
-        {'name': 'omp_delivery_records', 'gauge': {'dataPoints': points}},
-        {'name': 'omp_delivery_last_received_seconds', 'gauge': {
-            'dataPoints': [{'timeUnixNano': str(now), 'asInt': '0'}],
+def report(connection, slot, state, counts):
+    totals = dict(state.execute('SELECT outcome, count FROM delivery_totals WHERE slot = ?', (slot,)))
+    now = str(time.time_ns())
+    points = [{'attributes': [attribute('outcome', outcome)], 'timeUnixNano': now,
+               'asInt': str(totals.get(outcome, 0))} for outcome in DELIVERY_OUTCOMES]
+    if any(counts[outcome] for outcome in ('invalid_identity', 'invalid_role', 'invalid_timestamp')):
+        status = 4
+    elif counts['rejected']:
+        status = 3
+    elif counts['expired']:
+        status = 2
+    else:
+        status = int(bool(counts['accepted'] or counts['retransmitted']))
+    # Sending an absolute total is idempotent if the Collector processed the report
+    # but the acknowledgement was lost. An idle report carries the same totals.
+    return send(connection, slot, 'metrics', [
+        {'name': 'omp_delivery_records', 'sum': {
+            'aggregationTemporality': 2, 'isMonotonic': True, 'dataPoints': points,
         }},
-    ]):
-        return False
-    state.execute('DELETE FROM unreported')
-    return True
+        {'name': 'omp_delivery_last_received_seconds', 'gauge': {
+            'dataPoints': [{'timeUnixNano': now, 'asInt': '0'}],
+        }},
+        {'name': 'omp_delivery_last_report_status', 'gauge': {
+            'dataPoints': [{'timeUnixNano': now, 'asInt': str(status)}],
+        }},
+    ])
 
 
 def main():
@@ -308,7 +324,7 @@ def main():
             with (contextlib.closing(sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True)) as stats,
                   contextlib.closing(sqlite3.connect(state_path)) as state, state):
                 stats.execute('BEGIN')
-                source_key, salt = initialize(state)
+                source_key, salt = initialize(state, slot)
                 parents = main_sessions(stats)
                 now = time.time_ns() // 1_000_000
                 cutoff = now - RETENTION_MS
@@ -339,17 +355,17 @@ def main():
                     scanned['dropped_fields'] += row[-1]
                     pending.append((key, envelope(*observed, scanned)))
                     if len(pending) == 256:
-                        save_counts(state, counts, scanned)
+                        save_counts(state, slot, counts, scanned)
                         scanned.clear()
                         deliver(connection, slot, state, pending, counts, previous_sync, 0, len(pending))
                         pending.clear()
-                save_counts(state, counts, scanned)
+                save_counts(state, slot, counts, scanned)
                 if pending:
                     deliver(connection, slot, state, pending, counts, previous_sync, 0, len(pending))
                 state.execute('DELETE FROM sync_watermark')
                 state.execute('INSERT INTO sync_watermark VALUES (?)', (max(started, previous_sync or 0),))
                 state.commit()
-                if not report(connection, slot, state):
+                if not report(connection, slot, state, counts):
                     counts['failed'] += 1
                     return 1
         finally:
