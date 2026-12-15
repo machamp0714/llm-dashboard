@@ -93,8 +93,7 @@ def initialize(state):
                                             seq INTEGER NOT NULL, UNIQUE(scope, seq));
         CREATE TABLE IF NOT EXISTS delivered(record_key TEXT NOT NULL, digest BLOB NOT NULL,
                                             occurred INTEGER NOT NULL, PRIMARY KEY(record_key, digest));
-        CREATE TABLE IF NOT EXISTS expired(record_key TEXT NOT NULL, digest BLOB NOT NULL,
-                                          PRIMARY KEY(record_key, digest));
+        CREATE TABLE IF NOT EXISTS expired_records(record_key TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS sync_watermark(started INTEGER NOT NULL);
     ''')
     state.execute('BEGIN IMMEDIATE')
@@ -277,12 +276,19 @@ def main():
                     if observed is None:
                         continue
                     kind, timestamp, attributes = observed
-                    digest = hashlib.sha256(json.dumps([kind, timestamp, attributes], sort_keys=True).encode()).digest()
-                    key = (attributes['record_key'], digest, timestamp)
-                    if state.execute('SELECT 1 FROM delivered WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
-                        continue
+                    record_key = attributes['record_key']
                     if timestamp < cutoff:
-                        counts['expired'] += state.execute('INSERT OR IGNORE INTO expired VALUES (?, ?)', key[:2]).rowcount
+                        # An already accepted record does not become unsent
+                        # just because its current attributes differ.
+                        if not state.execute('SELECT 1 FROM delivered WHERE record_key = ? '
+                                             'UNION ALL SELECT 1 FROM expired_records WHERE record_key = ? LIMIT 1',
+                                             (record_key, record_key)).fetchone():
+                            state.execute('INSERT INTO expired_records VALUES (?)', (record_key,))
+                            counts['expired'] += 1
+                        continue
+                    digest = hashlib.sha256(json.dumps([kind, timestamp, attributes], sort_keys=True).encode()).digest()
+                    key = (record_key, digest, timestamp)
+                    if state.execute('SELECT 1 FROM delivered WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
                         continue
                     counts['dropped_fields'] += row[-1]
                     pending.append((key, envelope(*observed, counts)))

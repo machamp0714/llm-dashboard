@@ -170,6 +170,13 @@ def verify_acknowledgements():
             log_requests.clear()
             run(accepted=0, rejected=1, invalid_identity=1, failed=0)
             assert log_requests == [(future,)], 'source validation failures are not server rejections'
+            with sqlite3.connect(stats) as db:
+                db.execute('DELETE FROM messages WHERE entry_id = ?', ('',))
+                db.execute('UPDATE messages SET timestamp = ? WHERE timestamp = ?',
+                           (now - 31*24*60*60*1_000, now))
+            log_requests.clear()
+            run(accepted=0, rejected=1, expired=0, failed=0)
+            assert log_requests == [(future,)], 'a changed record must not expire after it was accepted'
         finally:
             server.shutdown()
             thread.join()
