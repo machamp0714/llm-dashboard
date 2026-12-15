@@ -309,7 +309,7 @@ def main():
     values = parse_qs(link.query)
     assert values['from'] == [str(a // 1_000_000)] and values['to'] == [str(b // 1_000_000)]
     assert values['var-agent'] == ['omp'] and values['var-source'] == [SOURCE] and values['var-session'] == [PARENT]
-    assert (child['missing_reason'], child['uncached'], child['uncached_observed']) == ('競合', 5, 1)
+    assert (child['missing_reason'], child['uncached'], child['uncached_observed']) == ('競合、入力欠損', 5, 1)
     assert all(r.get('session_key') not in ('missing', COLLISION) for r in bars)
     selected, = query(dash, '期間内のセッション', a, b, agent='omp', provider='other', model='second')
     assert (selected['session_key'], selected['responses'], selected['uncached'], selected['scope']) == (PARENT, 1, 15, '選択モデルの応答分')
@@ -326,7 +326,8 @@ def main():
         + [('codex', legacy('available', 100, 'available'))], later)
     a, b = later - 1, later + 10_000
     partial, = query(dash, '対象と集計の状態', a, b)
-    assert all(partial[field] is None for field in ('total_count', 'ranked_count', 'missing_count', 'unattributed'))
+    assert all(partial[field] is None for field in ('total_count', 'ranked_count', 'missing_count', 'unverified_count', 'unattributed'))
+    assert '対象不明' in partial['table_summary'] and '取得分' in partial['bar_summary']
     assert 'ログ行数上限' in partial['state']
     assert query(dash, '非キャッシュ入力の上位', a, b) == []
     available = query(dash, '期間内のセッション', a, b)
@@ -495,6 +496,36 @@ def completion_boundaries():
     print('OK: both session displays exclude ambiguous parents and include legacy start, approval and error events')
 
 
+def ranking_boundaries():
+    t = time.time_ns() - 1800 * 10**9
+    first_source = 'a1234567-1111-4000-8000-000000000001'
+    second_source = 'a1234567-1111-4000-8000-000000000002'
+    session = 'b1234567-1111-4000-8000-000000000001'
+    put([('omp', dict(omp(session, 1, 7), source_key=first_source)),
+         ('omp', dict(omp(session, 1, 5), source_key=second_source)),
+         ('codex', legacy('larger-proven-part', 500, 'part-complete')),
+         ('codex', dict(legacy('larger-proven-part', 7, 'part-missing'), cached_input_tokens=None)),
+         ('codex', dict(legacy('not-proven', 200, 'keys-not-proven'), normalization_status='partial')),
+         ('codex', dict(legacy('missing', 20, 'both-not-proven'), normalization_status='partial'))], t)
+    dash = 'tokens-cache'
+    a, b = t, t + 10
+    total, = query(dash, '対象と集計の状態', a, b)
+    assert total['bar_summary'] == '棒：表示2／順位対象2、内訳欠損2、順位対象外（キー未確認）1', total
+    assert total['table_summary'] == '表：対象5'
+    rows = sorted(query(dash, '期間内のセッション', a, b), key=lambda row: row['order'])
+    assert [row['uncached'] for row in rows] == [7, 5, 500, None, None]
+    assert len({(row['source_display'], row['session']) for row in rows[:2]}) == 2
+    assert all(len(row['source_display']) > 8 and row['source'].startswith(row['source_display']) for row in rows[:2])
+    for row in rows[:2]:
+        params = parse_qs(urlsplit(row['action_url']).query)
+        assert params['var-source'] == [row['source']] and params['var-session'] == [session]
+    both = next(row for row in rows if row['session_key'] == 'missing')
+    assert '入力欠損' in both['missing_reason'] and '同一性未確認' in both['missing_reason']
+    counts, = query(dash, '対象と集計の状態', a, b, source=first_source, agent='omp', session=session)
+    assert counts['table_summary'] == '表：対象1' and counts['session_filter'] == 'セッションで絞り込み中'
+    print('OK: counts partition the table, complete values precede partial values, and source/session labels preserve the full link')
+
+
 def large_audit():
     # Use the production row limit: the fixture fits the scan budget but not one LogQL expression.
     stamp = time.time_ns() - 100 * 10**9
@@ -581,8 +612,11 @@ if __name__ == '__main__':
         measurement_boundaries()
     elif sys.argv[1:] == ['--completion-boundaries']:
         completion_boundaries()
+    elif sys.argv[1:] == ['--ranking-boundaries']:
+        ranking_boundaries()
     else:
         main()
         collector_identity()
         measurement_boundaries()
         completion_boundaries()
+        ranking_boundaries()

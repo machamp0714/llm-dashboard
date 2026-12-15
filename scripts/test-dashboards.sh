@@ -468,6 +468,21 @@ assert_contract(
 )
 session_bar = session_row.fetch("panels")[1]
 session_table = session_row.fetch("panels").find { |panel| panel["title"] == "期間内のセッション" }
+session_counts = session_row.fetch("panels").find { |panel| panel["title"] == "対象と集計の状態" }
+session_box = tokens_cache.dig("templating", "list").find { |variable| variable["name"] == "session" }
+assert_contract(session_box && session_box["type"] == "textbox" && session_box["hide"].to_i.zero?,
+                "セッション条件を上部の入力欄で確認・解除できません")
+count_fields = session_counts.fetch("transformations").find { |step| step["id"] == "organize" }.dig("options", "renameByName")
+assert_contract(
+  %w[bar_summary table_summary session_filter].all? { |field| count_fields.key?(field) } &&
+    session_counts.fetch("description").include?("棒：表示N／順位対象M、内訳欠損K、順位対象外（キー未確認）J。表：対象T"),
+  "棒・表の件数の内訳と適用中のセッション条件がありません"
+)
+source_column = session_table.fetch("transformations").find { |step| step["id"] == "organize" }.fetch("options")
+assert_contract(
+  source_column.dig("renameByName", "source_display") == "観測元" && !source_column.dig("excludeByName", "source_display"),
+  "セッション表に観測元の短縮表示がありません"
+)
 model_table = session_row.fetch("panels").find { |panel| panel["title"] == "提供元・モデル別の応答" }
 assert_contract(
   model_table && panel_expressions(model_table).any? { |query| query.include?('llm_dashboard_view="session_models"') && query.include?('${session:percentencode}') },

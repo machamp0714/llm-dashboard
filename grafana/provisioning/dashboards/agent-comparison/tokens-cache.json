@@ -143,7 +143,7 @@
         "current": { "selected": true, "text": "All", "value": "$__all" }, "options": []
       },
       {
-        "name": "session", "label": "session", "type": "textbox", "hide": 2,
+        "name": "session", "label": "session", "type": "textbox", "hide": 0,
         "query": "", "current": { "text": "", "value": "" }
       },
       {
@@ -1543,7 +1543,7 @@
       "panels": [
         {
           "id": 18, "type": "table", "title": "対象と集計の状態",
-          "description": "同一キーと連番は問い合わせ時点の保持範囲で照合します。保持期間外は未照合です。取得分は全体の順位ではありません。問い合わせが重い場合は期間か条件を絞ってください。キーの無い応答はセッション数に含めません。",
+          "description": "棒：表示N／順位対象M、内訳欠損K、順位対象外（キー未確認）J。表：対象T（M＋K＋J＝T）。内訳欠損を優先して一度だけ数えます。同一キーと連番は問い合わせ時点の保持範囲で照合します。保持期間外は未照合です。取得分は全体の順位ではありません。キーの無い応答はセッション数に含めません。",
           "gridPos": { "x": 0, "y": 59, "w": 24, "h": 4 },
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
@@ -1553,9 +1553,9 @@
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
             { "id": "organize", "options": {
-              "excludeByName": { "ranked_count": true, "missing_count": true, "total_count": true },
-              "indexByName": { "bar_summary": 0, "table_summary": 1, "unattributed": 2, "state": 3 },
-              "renameByName": { "bar_summary": "棒の対象", "table_summary": "表の対象", "unattributed": "セッションキーの無い応答", "state": "状態" }
+              "excludeByName": { "ranked_count": true, "missing_count": true, "unverified_count": true, "total_count": true },
+              "indexByName": { "bar_summary": 0, "table_summary": 1, "session_filter": 2, "unattributed": 3, "state": 4 },
+              "renameByName": { "bar_summary": "棒の対象", "table_summary": "表の対象", "session_filter": "セッション条件", "unattributed": "セッションキーの無い応答", "state": "状態" }
             } }
           ],
           "options": { "showHeader": true }
@@ -1572,10 +1572,10 @@
           "transformations": [
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
             { "id": "sortBy", "options": { "sort": [{ "field": "order", "desc": false }] } },
-            { "id": "filterFieldsByName", "options": { "include": { "names": ["session", "cached", "uncached"] } } },
+            { "id": "filterFieldsByName", "options": { "include": { "names": ["bar_label", "cached", "uncached"] } } },
             { "id": "organize", "options": {
-              "indexByName": { "session": 0, "cached": 1, "uncached": 2 },
-              "renameByName": { "session": "セッション", "cached": "キャッシュ読込", "uncached": "非キャッシュ入力" }
+              "indexByName": { "bar_label": 0, "cached": 1, "uncached": 2 },
+              "renameByName": { "bar_label": "セッション", "cached": "キャッシュ読込", "uncached": "非キャッシュ入力" }
             } }
           ],
           "fieldConfig": {
@@ -1606,17 +1606,17 @@
                 "time_conflicts": true, "membership_unknown": true, "attribution_conflicts": true, "identity_unconfirmed": true
               },
               "indexByName": {
-                "session": 0, "agent": 1, "model_breakdown": 2, "scope": 3,
-                "logical": 4, "logical_observed": 5, "cached": 6, "cached_observed": 7,
-                "uncached": 8, "uncached_observed": 9, "cache_ratio": 10, "observed": 11,
-                "responses": 12, "output": 13, "output_observed": 14, "missing_reason": 15,
-                "main": 16, "main_observed": 17, "subagent": 18, "subagent_observed": 19,
-                "advisor": 20, "advisor_observed": 21, "coverage": 22,
-                "first_seen": 23, "last_seen": 24, "time_observed": 25, "reference_count": 26, "rate_scope": 27,
-                "span_attribution_conflicts": 28, "terminal_times": 29, "span_status": 30
+                "session": 0, "source_display": 1, "agent": 2, "model_breakdown": 3, "scope": 4,
+                "logical": 5, "logical_observed": 6, "cached": 7, "cached_observed": 8,
+                "uncached": 9, "uncached_observed": 10, "cache_ratio": 11, "observed": 12,
+                "responses": 13, "output": 14, "output_observed": 15, "missing_reason": 16,
+                "main": 17, "main_observed": 18, "subagent": 19, "subagent_observed": 20,
+                "advisor": 21, "advisor_observed": 22, "coverage": 23,
+                "first_seen": 24, "last_seen": 25, "time_observed": 26, "reference_count": 27, "rate_scope": 28,
+                "span_attribution_conflicts": 29, "terminal_times": 30, "span_status": 31
               },
               "renameByName": {
-                "session": "セッション", "agent": "エージェント", "model_breakdown": "モデル別", "scope": "範囲",
+                "session": "セッション", "source_display": "観測元", "agent": "エージェント", "model_breakdown": "モデル別", "scope": "範囲",
                 "logical": "論理入力", "logical_observed": "論理入力の観測件数",
                 "cached": "キャッシュ読込", "cached_observed": "読込の観測件数",
                 "uncached": "非キャッシュ入力", "uncached_observed": "非キャッシュ入力の観測件数",

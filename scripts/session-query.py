@@ -672,8 +672,8 @@ def token_parts(event):
     return logical, cached, uncached, output
 
 
-def prefixes(keys):
-    values = sorted({session for agent, _, session in keys if agent == 'omp'})
+def distinct_prefixes(values):
+    values = sorted(set(values))
     def shared(a, b):
         length = 0
         for left, right in zip(a, b):
@@ -684,6 +684,28 @@ def prefixes(keys):
     return {value: value[:max(8, shared(value, values[i-1]) + 1 if i else 0,
                                shared(value, values[i+1]) + 1 if i+1 < len(values) else 0)]
             for i, value in enumerate(values)}
+
+
+def session_labels(keys):
+    abbreviated = collections.defaultdict(list)
+    for key in keys:
+        _, source, session = key
+        abbreviated[source[:8], session[:8]].append(key)
+    labels = {}
+    for (source_prefix, session_prefix), collisions in abbreviated.items():
+        if len(collisions) == 1:
+            key, = collisions
+            labels[key] = (source_prefix if key[0] == 'omp' else key[1], session_prefix)
+            continue
+        by_source = collections.defaultdict(list)
+        for agent, source, session in collisions:
+            by_source[agent, source].append(session)
+        source_labels = distinct_prefixes(source for _, source in by_source)
+        for (agent, source), sessions in by_source.items():
+            source_name = source_labels[source] if agent == 'omp' else source
+            for session, name in distinct_prefixes(sessions).items():
+                labels[agent, source, session] = (source_name, name)
+    return labels
 
 
 def session_link_values(start, end, filters, agent, source, session):
@@ -834,7 +856,7 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False):
     if any(record.conflict and not (record.time_conflict or record.membership_unknown
                                    or record.attribution_conflict) for record in records):
         reasons.append('競合')
-    if any(record.included and not record.conflict and None in record.parts[:3] for record in records):
+    if any(record.included and None in record.parts[:3] for record in records):
         reasons.append('入力欠損')
     if any(record.included and not record.conflict and record.parts[3] is None for record in records):
         reasons.append('出力欠損')
@@ -872,12 +894,14 @@ def tokens_rows(results, filters, errors, start, end):
     groups, unattributed = token_groups(results, filters['session'], model_selected)
     spans = {agent: session_spans(result, filters['session']) for agent, result in results.items()
              if not result.errors and not result.span_errors}
-    names = prefixes(groups)
+    names = session_labels(groups)
     summaries = []
     model_rows = []
     scope = '取得分' if errors else '選択モデルの応答分' if model_selected else '期間内の観測分'
     for (agent, source, session), records in groups.items():
-        base = dict(agent=agent, source=source, session_key=session, session=names.get(session, session), scope=scope)
+        source_display, session_display = names[agent, source, session]
+        base = dict(agent=agent, source=source, source_display=source_display,
+                    session_key=session, session=session_display, scope=scope)
         summary, rankable = summarize_tokens(records, agent, model_selected=model_selected, incomplete=bool(errors))
         span = spans.get(agent)
         summary.update(span_columns(span[agent, source, session] if span is not None else None,
@@ -901,13 +925,15 @@ def tokens_rows(results, filters, errors, start, end):
             if summary['membership_unknown']:
                 model_rows.append({**base, 'scope': '参考', 'reference_count': summary['membership_unknown'],
                                    'missing_reason': f"所属不明 {summary['membership_unknown']}件"})
-    summaries.sort(key=lambda item: (item[0]['uncached'] is None, -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
+    summaries.sort(key=lambda item: (not item[1], item[0]['uncached'] is None,
+                                     -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
     rows = [row for row, _ in summaries]
     for order, row in enumerate(rows):
         row['order'] = order
     ranked = sum(rankable for _, rankable in summaries)
-    missing = len(rows) - ranked
-    bars = [row for row, rankable in summaries if rankable][:10] if not errors else []
+    missing = sum(not row['input_breakdown_complete'] for row in rows)
+    unverified = len(rows) - ranked - missing
+    bars = [dict(row, bar_label=f"{row['session']} ({row['source_display']})") for row in rows[:min(ranked, 10)]]
     if errors:
         state = '取得分: ' + '、'.join(errors)
     elif not rows:
@@ -916,10 +942,13 @@ def tokens_rows(results, filters, errors, start, end):
     else:
         state = '期間内の観測分' if ranked else '内訳のそろうセッションなし'
     table_summary = f'表：取得分 {len(rows)}、対象不明' if errors else f'表：対象{len(rows)}' if rows else '表：対象0件'
-    counts = {'state':state, 'unattributed':None if errors else unattributed, 'ranked_count':None if errors else ranked,
-              'missing_count':None if errors else missing, 'total_count':None if errors else len(rows),
-              'bar_summary':'順位対象・内訳欠損: 不明' if errors else f'棒：表示{len(bars)}／順位対象{ranked}、内訳欠損{missing}',
-              'table_summary':table_summary}
+    bar_summary = ('棒：全体順位は不明（取得分）' if errors else
+                   f'棒：表示{len(bars)}／順位対象{ranked}、内訳欠損{missing}、順位対象外（キー未確認）{unverified}')
+    counts = {'state': state, 'unattributed': None if errors else unattributed,
+              'ranked_count': None if errors else ranked, 'missing_count': None if errors else missing,
+              'unverified_count': None if errors else unverified, 'total_count': None if errors else len(rows),
+              'bar_summary': bar_summary, 'table_summary': table_summary,
+              'session_filter': 'セッションで絞り込み中' if filters['session'] else ''}
     return {'session_table': rows, 'session_bars': bars, 'session_counts': [counts], 'session_models': model_rows}
 
 
