@@ -1543,7 +1543,7 @@
       "panels": [
         {
           "id": 18, "type": "table", "title": "対象と集計の状態",
-          "description": "取得分は全体の順位ではありません。問い合わせが重い場合は期間か条件を絞ってください。キーの無い応答はセッション数に含めません。",
+          "description": "同一キーと連番は問い合わせ時点の保持範囲で照合します。保持期間外は未照合です。取得分は全体の順位ではありません。問い合わせが重い場合は期間か条件を絞ってください。キーの無い応答はセッション数に含めません。",
           "gridPos": { "x": 0, "y": 59, "w": 24, "h": 4 },
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
@@ -1590,7 +1590,7 @@
         },
         {
           "id": 20, "type": "table", "title": "期間内のセッション",
-          "description": "1セッション1行。値は期間内の観測分で、件数は指標ごとに示します。最初と最後の観測時刻は、セッション内の応答と提供元・モデル以外の共通条件に合うツール操作の観測分で、セッションの開始・終了を示すものではありません。取得分しか無いときは期間や条件を絞ってください。",
+          "description": "1セッション1行。値は期間内に指標ごとの同一性・帰属・値を確認できた観測分です。確認できない観測は参考の件数と理由を並べ、確定値には使いません。保持期間外は未照合です。照合できず取得分しかないときは期間や条件を絞ってください。観測時刻はセッションの開始・終了を示しません。",
           "gridPos": { "x": 0, "y": 74, "w": 24, "h": 15 },
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
@@ -1601,7 +1601,10 @@
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
             { "id": "sortBy", "options": { "sort": [{ "field": "order", "desc": false }] } },
             { "id": "organize", "options": {
-              "excludeByName": { "source": true, "session_key": true, "order": true, "complete": true },
+              "excludeByName": {
+                "source": true, "session_key": true, "order": true, "complete": true, "input_breakdown_complete": true,
+                "time_conflicts": true, "membership_unknown": true, "attribution_conflicts": true, "identity_unconfirmed": true
+              },
               "indexByName": {
                 "session": 0, "agent": 1, "model_breakdown": 2, "scope": 3,
                 "logical": 4, "logical_observed": 5, "cached": 6, "cached_observed": 7,
@@ -1609,7 +1612,7 @@
                 "responses": 12, "output": 13, "output_observed": 14, "missing_reason": 15,
                 "main": 16, "main_observed": 17, "subagent": 18, "subagent_observed": 19,
                 "advisor": 20, "advisor_observed": 21, "coverage": 22,
-                "first_seen": 23, "last_seen": 24, "time_observed": 25
+                "first_seen": 23, "last_seen": 24, "time_observed": 25, "reference_count": 26, "rate_scope": 27
               },
               "renameByName": {
                 "session": "セッション", "agent": "エージェント", "model_breakdown": "モデル別", "scope": "範囲",
@@ -1622,7 +1625,7 @@
                 "subagent": "subagent の非キャッシュ入力", "subagent_observed": "subagent の観測件数",
                 "advisor": "advisor の非キャッシュ入力", "advisor_observed": "advisor の観測件数",
                 "coverage": "内訳の観測率", "first_seen": "最初の観測時刻", "last_seen": "最後の観測時刻",
-                "time_observed": "時刻の観測件数"
+                "time_observed": "時刻の観測件数", "reference_count": "参考件数", "rate_scope": "率の対象"
               }
             } }
           ],
@@ -1655,7 +1658,8 @@
             { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
             { "id": "organize", "options": {
               "excludeByName": {
-                "agent": true, "source": true, "session_key": true, "complete": true,
+                "agent": true, "source": true, "session_key": true, "complete": true, "input_breakdown_complete": true,
+                "time_conflicts": true, "membership_unknown": true, "attribution_conflicts": true, "identity_unconfirmed": true,
                 "main": true, "main_observed": true, "subagent": true, "subagent_observed": true,
                 "advisor": true, "advisor_observed": true, "first_seen": true, "last_seen": true, "time_observed": true
               },
@@ -1663,7 +1667,8 @@
                 "session": 0, "provider": 1, "model": 2, "scope": 3,
                 "logical": 4, "logical_observed": 5, "cached": 6, "cached_observed": 7,
                 "uncached": 8, "uncached_observed": 9, "cache_ratio": 10, "observed": 11,
-                "output": 12, "output_observed": 13, "responses": 14, "coverage": 15, "missing_reason": 16
+                "output": 12, "output_observed": 13, "responses": 14, "coverage": 15, "missing_reason": 16,
+                "reference_count": 17, "rate_scope": 18
               },
               "renameByName": {
                 "session": "セッション", "provider": "提供元", "model": "モデル", "scope": "範囲",
@@ -1672,7 +1677,7 @@
                 "uncached": "非キャッシュ入力", "uncached_observed": "非キャッシュ入力の観測件数",
                 "cache_ratio": "読込率", "observed": "内訳観測件数",
                 "output": "出力", "output_observed": "出力の観測件数", "responses": "応答数",
-                "coverage": "内訳の観測率", "missing_reason": "欠損の理由"
+                "coverage": "内訳の観測率", "missing_reason": "欠損の理由", "reference_count": "参考件数", "rate_scope": "率の対象"
               }
             } }
           ],

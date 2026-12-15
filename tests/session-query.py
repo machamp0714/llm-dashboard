@@ -139,9 +139,9 @@ def verified_query_findings(when):
         ('omp', omp(cross_kind, 50, 15)),
         ('omp', dict(omp(cross_kind, 51, 0), event_kind='tool_activity', seq=50, operation='read')),
         ('omp', accepted),
-        ('omp', dict(accepted, record_digest='f'*64, output_tokens=17)),
         ('omp', omp(formerly_orphaned, 53, 20)),
     ], when, legacy_tool_category='file')
+    put([('omp', dict(accepted, record_digest='f'*64, output_tokens=17))], when + 11)
     put([('omp', provisional)], when + 20)
     # The sender keeps the event timestamp when it discovers the parent.
     put([('omp', dict(promoted, attribution='observed'))], when + 20)
@@ -154,7 +154,7 @@ def verified_query_findings(when):
     assert rows[selected]['last_seen'] == (when + 2) // 1_000_000
     assert rows[selected]['time_observed'] == 3
     assert rows['observed-input']['uncached'] == 12 and not rows['observed-input']['complete']
-    assert rows['derived-identity']['missing_reason'] == '推定した記録キー'
+    assert rows['derived-identity']['identity_unconfirmed'] == 1 and rows['derived-identity']['uncached'] is None
     assert all(row['session_key'] != 'derived-identity' for row in query(tokens, '非キャッシュ入力の上位', a, b))
     assert rows[cross_kind]['missing_reason'] == '競合' and not rows[cross_kind]['complete']
     assert rows[independent]['output'] is None and rows[independent]['uncached'] == 10
@@ -199,8 +199,8 @@ def query_boundaries(when):
          ('omp', dict(omp(session, 132, 0, model='other'), client='other-cli', event_kind='tool_activity',
                       seq=100, operation='read', success=True))], when + 300)
     row, = query(tokens, '期間内のセッション', a, when + 500, agent='omp', client='cli', model='picked%5B1m%5D')
-    assert row['session_key'] == session and row['responses'] == 0 and row['uncached'] is None
-    assert row['missing_reason'] == '競合'
+    assert row['session_key'] == session and row['responses'] is None and row['uncached'] is None
+    assert (row['time_conflicts'], row['membership_unknown'], row['attribution_conflicts']) == (1, 1, 1)
     for filters in ({'model': 'absent'}, {'provider': 'absent'}, {'source': foreign}, {'workspace': 'absent'},
                     {'session': 'absent'}, {'client': 'absent'}):
         status, = query(tools, 'Reference Events', a, when + 500, agent='omp', **filters)
@@ -212,12 +212,13 @@ def query_boundaries(when):
                      outcome_state='unknown')
     roles = omp(session, 151, 12)
     invalid = dict(omp(foreign, 152, 10), usage_state='invalid', logical_input_tokens=None)
-    put([('omp', roles), ('omp', dict(roles, agent_role='advisor', record_digest='b'*64)), ('omp', invalid),
+    put([('omp', roles), ('omp', invalid),
          ('omp', omp(other, 153, 4, provider='unknown')), ('codex', legacy('legacy-known', 1, 'native')),
          ('codex', dict(legacy('legacy-inferred', 30, 'inferred'), normalization_status='partial')),
          ('codex', dict(legacy_tool, event_id='search')),
          ('claude_code', dict(legacy_tool, event_id='launch', operation='execute', success=None,
                               source_event='claude_code.skill_activated'))], t)
+    put([('omp', dict(roles, agent_role='advisor', record_digest='b'*64))], t)
     put([('omp', lifecycle)], t + 10)
     put([('omp', dict(lifecycle, success=False, outcome_state='observed', record_digest='d'*64))], t + 10)
     row, = query(tokens, '期間内のセッション', t, t + 20, agent='omp', session=session)
@@ -227,7 +228,7 @@ def query_boundaries(when):
     assert (invalid_row['logical'], invalid_row['cached'], invalid_row['uncached'], invalid_row['output']) == (None, 5, None, 4)
     inferred, = [r for r in query(tokens, '期間内のセッション', t, t+20, agent='codex')
                  if r['session_key'] == 'legacy-inferred']
-    assert not inferred['complete'] and inferred['uncached'] == 30
+    assert not inferred['complete'] and inferred['uncached'] is None and inferred['reference_count'] == 1
     assert all(r['session_key'] != 'legacy-inferred' for r in query(tokens, '非キャッシュ入力の上位', t, t+20))
     only_unknown, = query(tokens, '期間内のセッション', t, t + 20, provider='unknown')
     assert only_unknown['agent'] == 'omp'
@@ -264,13 +265,17 @@ def main():
     when = time.time_ns() - 4 * 24 * 60 * 60 * 10**9
     events = [('claude_code', legacy(f'cc-{i:02}', i + 10, f'c{i}')) for i in range(12)]
     events += [('codex', legacy('missing', 55, 'c_missing')), ('codex', legacy('cc-11', 21, 'codex_same'))]
-    events += [('omp', omp(PARENT, 1, 45)), ('omp', omp(PARENT, 1, 45)),
+    retry_stamp = when + len(events)
+    events += [('omp', omp(PARENT, 1, 45)),
                ('omp', omp(PARENT, 2, 15, 'subagent', 'other', 'second')),
                ('omp', omp(PARENT, 3, 5, 'advisor', 'unknown', 'unknown')),
                ('omp', omp(COLLISION, 4, 5)), ('omp', omp(None, 5, 100))]
     conflict = omp(COLLISION, 6, 20)
-    events += [('omp', conflict), ('omp', dict(conflict, logical_input_tokens=45, record_digest='f'*64))]
+    conflict_stamp = when + len(events)
+    events.append(('omp', conflict))
     put(events, when)
+    put([('omp', omp(PARENT, 1, 45))], retry_stamp)
+    put([('omp', dict(conflict, logical_input_tokens=45, record_digest='f'*64))], conflict_stamp)
     a, b = when - 1, when + 10_000
     dash = 'tokens-cache'
     bars = query(dash, '非キャッシュ入力の上位', a, b)
@@ -360,12 +365,12 @@ def observed_facts(when):
     put([('omp', selection)], at)
     put([('omp', dict(selection, model='beta', record_digest='7' * 64))], at)
     row, = query(tokens, table, at, at + 1, agent='omp', model='alpha')
-    assert (row['responses'], row['uncached'], row['output_observed'], row['complete']) == (0, None, 0, False)
+    assert (row['responses'], row['uncached'], row['membership_unknown'], row['complete']) == (None, None, 1, False)
     row, = query(tokens, table, at, at + 1, agent='omp', model='alpha,beta')
-    assert (row['responses'], row['uncached'], row['output_observed'], row['complete']) == (1, 42, 1, True)
+    assert (row['responses'], row['uncached'], row['membership_unknown'], row['complete']) == (None, None, 1, False)
     put([('omp', dict(selection, workspace='right', record_digest='3' * 64))], at + ns)
     row, = query(tokens, table, at, at + 2 * ns, agent='omp', workspace='left')
-    assert (row['responses'], row['uncached'], row['complete']) == (0, None, False)
+    assert (row['responses'], row['uncached'], row['complete']) == (None, None, False)
 
     old = event(history, 730, 31)
     day = 86_400 * 10**9
@@ -373,7 +378,7 @@ def observed_facts(when):
     put([('omp', dict(old, logical_input_tokens=50, record_digest='2' * 64))], at)
     for stamp in (at - day, at):
         row, = query(tokens, table, stamp, stamp + 1, agent='omp', session=history)
-        assert (row['responses'], row['uncached'], row['complete'], row['missing_reason']) == (0, None, False, '競合')
+        assert (row['responses'], row['uncached'], row['complete'], row['time_conflicts']) == (None, None, False, 1)
         assert not query(tokens, '非キャッシュ入力の上位', stamp, stamp + 1, agent='omp', session=history)
 
     put([('codex', dict(legacy('identity-unproven', 90, 'd02-a'), normalization_status='partial')),
@@ -382,11 +387,57 @@ def observed_facts(when):
          ('codex', dict(legacy_tool, event_id='decision', source_event='codex.tool_decision')),
          ('codex', dict(legacy_tool, event_id='complete', source_event='codex.tool_result', success=True))], at)
     rows = query(tokens, table, at, at + ns, agent='codex')
-    assert [(r['session_key'], r['missing_reason']) for r in sorted(rows, key=lambda r: r['order'])] == [
-        ('identity-unproven', '記録キーの由来不明'), ('rankable-smaller', 'なし'), ('missing', '入力欠損')]
+    assert {r['session_key']:r['missing_reason'] for r in rows} == {
+        'identity-unproven': '同一性未確認 1件', 'rankable-smaller': 'なし', 'missing': '入力欠損'}
     assert [r['session_key'] for r in query(tokens, '非キャッシュ入力の上位', at, at + ns, agent='codex')] == ['rankable-smaller']
     rate, = query('autonomy-reliability', 'ツール失敗率', at, at + ns, agent='codex')
     assert rate['value_codex'] == '0.0% / 成否不明 0件'
+
+
+def measurement_boundaries():
+    now = time.time_ns()
+    day, second = 86_400 * 10**9, 10**9
+    recent, early = now - 400 * second, now - 29 * day
+    dash, title = 'tokens-cache', '期間内のセッション'
+    session = 'e1a00000-0000-4000-8000-000000000001'
+    record = omp(session, 901, 11, model='bounds')
+    put([('omp', record)], early)
+    put([('omp', dict(record, logical_input_tokens=18, record_digest='e'*64))], recent)
+    for end in (now, now + 3 * day):
+        row, = query(dash, title, recent - second, end, agent='omp', model='bounds')
+        assert (row['time_conflicts'], row['uncached'], row['responses']) == (1, None, None)
+        assert not query(dash, '非キャッシュ入力の上位', recent - second, end, agent='omp', model='bounds')
+        assert '正しい日は未計測' in row['missing_reason']
+
+    for offset in (-day, 0):
+        at = recent + offset
+        evt = dict(legacy('two-occurrence-days', 40, 'same-legacy-record'), event_timestamp=at)
+        put([('codex', evt)], at)
+    for at in (recent - day, recent):
+        row, = query(dash, title, at - 1, at + 1, agent='codex', session='two-occurrence-days')
+        assert (row['time_conflicts'], row['uncached'], row['reference_count']) == (1, None, 1)
+
+    partial = dict(legacy('unverified-response', 44, 'unverified-native-looking'),
+                   normalization_status='partial', event_id_basis='native')
+    put([('codex', partial)], recent + 1)
+    row, = query(dash, title, recent, recent + 10, agent='codex', session='unverified-response')
+    assert (row['responses'], row['uncached'], row['reference_count'], row['identity_unconfirmed']) == (None, None, 1, 1)
+
+    chosen = 'e1b00000-0000-4000-8000-000000000001'
+    at = recent + second
+    two_models = omp(chosen, 911, 19, model='alpha')
+    put([('omp', two_models)], at)
+    put([('omp', dict(two_models, model='beta', record_digest='7'*64))], at)
+    put([('omp', omp(chosen, 912, 7, model='alpha'))], at)
+    row, = query(dash, title, at - 1, at + 1, agent='omp', session=chosen)
+    assert (row['responses'], row['uncached']) == (2, 26)
+    for selected in ('alpha', 'alpha,beta'):
+        row, = query(dash, title, at - 1, at + 1, agent='omp', session=chosen, model=selected)
+        assert (row['responses'], row['uncached'], row['membership_unknown'], row['coverage']) == (1, 7, 1, 1)
+        assert row['rate_scope'] == '所属不明 1件を除く'
+    row, = query(dash, title, at - 1, at + 1, agent='omp', session=chosen, model='beta')
+    assert (row['responses'], row['uncached'], row['membership_unknown'], row['coverage']) == (None, None, 1, None)
+    print('OK: bounded session queries separate reference evidence, full retention, and model membership')
 
 
 def large_audit():
@@ -452,8 +503,8 @@ def collector_identity():
             break
         time.sleep(.2)
     assert {row['session_key']: (row['uncached'], row['complete']) for row in table} == {
-        'claude-code-native': (120, True), 'claude-code-inferred': (120, False),
-        'codex-native': (40, True), 'codex-inferred': (40, False),
+        'claude-code-native': (120, True), 'claude-code-inferred': (None, False),
+        'codex-native': (40, True), 'codex-inferred': (None, False),
     }
     ranked = query(dash, '非キャッシュ入力の上位', when - 1, when + 1, model=model)
     assert {row['session_key'] for row in ranked} == {'claude-code-native', 'codex-native'}
@@ -471,6 +522,9 @@ if __name__ == '__main__':
         observed_facts(time.time_ns() - 4 * 86_400 * 10**9)
     elif sys.argv[1:] == ['--large-audit']:
         large_audit()
+    elif sys.argv[1:] == ['--measurement-boundaries']:
+        measurement_boundaries()
     else:
         main()
         collector_identity()
+        measurement_boundaries()

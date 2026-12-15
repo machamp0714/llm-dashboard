@@ -599,8 +599,8 @@ def unique(events, sessions=()):
         if agent == 'omp' and event.get('record_digest'):
             signature = (event['time'], event['record_digest'])
         else:
-            # Legacy retransmissions can get a new arrival timestamp.
-            signature = json.dumps(observation_fields(event, ('time', 'event_timestamp') if agent != 'omp' else ()),
+            # Legacy copies can arrive at different times, but their recorded occurrence must agree.
+            signature = json.dumps(observation_fields(event, ('time',) if agent != 'omp' else ()),
                                    sort_keys=True)
         # Candidates precede evidence; an audit copy cannot add membership.
         by_record[key].setdefault(signature, event)
@@ -662,7 +662,7 @@ def identity_gap(event):
         return '推定した記録キー'
     # Fallback hashes are partial, but other missing observations can also
     # cause partial normalization of a native legacy identifier.
-    if basis == 'native' or (basis is None and event.get('normalization_status') == 'complete'):
+    if event.get('normalization_status') == 'complete':
         return ''
     return '記録キーの由来不明'
 
@@ -681,9 +681,16 @@ class Response:
     conflict: bool
     identity_gap: str
     pair: tuple
+    time_conflict: bool
+    membership_unknown: bool
+    attribution_conflict: bool
 
 
-def token_groups(results, sessions):
+def occurrence(event):
+    return event['time'] if event['agent'] == 'omp' else event.get('event_timestamp')
+
+
+def token_groups(results, sessions, model_selected):
     groups = collections.defaultdict(list)
     tool_times = collections.defaultdict(list)
     unattributed = 0
@@ -696,18 +703,22 @@ def token_groups(results, sessions):
             session_keys = {identity(event) for event in candidates}
             if all_selected and all(not key[2] for key in session_keys):
                 unattributed += 1
-            included = all_selected and len(session_keys) == 1
-            comparable = included and not sequence_conflict
-            parts = tuple(map(agreement, zip(*(token_parts(event) for event in copies)))) if comparable else (None,) * len(TOKEN_FIELDS)
-            role = agreement(event.get('agent_role') for event in copies) if comparable else None
-            stamp = agreement(event['time'] for event in copies) if comparable else None
-            pair = (tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies)))
-                    if included else ('競合', '競合'))
-            gap = next((gap for event in candidates if (gap := identity_gap(event))), '')
+            attribution_conflict = any(identity(event) not in session_keys for event in copies) or len(session_keys) > 1
+            occurrence_times = {stamp for event in copies if (stamp := occurrence(event)) is not None}
+            time_conflict = len(occurrence_times) > 1
+            pair = tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies)))
+            membership_unknown = '競合' in pair
+            included = all_selected and not (sequence_conflict or attribution_conflict or time_conflict
+                                             or (model_selected and membership_unknown))
+            parts = tuple(map(agreement, zip(*(token_parts(event) for event in copies)))) if included else (None,) * len(TOKEN_FIELDS)
+            role = agreement(event.get('agent_role') for event in copies) if included else None
+            stamp = (next(iter(occurrence_times)) if occurrence_times else candidates[0]['time']) if included else None
+            gap = next((gap for event in copies if (gap := identity_gap(event))), '')
             for key in session_keys:
                 if key[2]:
                     groups[key].append(Response(parts, role, stamp, included,
-                                                sequence_conflict or len(copies) > 1, gap, pair))
+                                                sequence_conflict or len(copies) > 1, gap, pair,
+                                                time_conflict, membership_unknown, attribution_conflict))
 
         for copies, sequence_conflict in unique(result.tool_events):
             if not sequence_conflict and (key := agreement(map(identity, copies))):
@@ -716,24 +727,40 @@ def token_groups(results, sessions):
     return groups, unattributed, tool_times
 
 
-def summarize_tokens(records, agent, tool_times=()):
-    included = [record for record in records if record.included]
+def summarize_tokens(records, agent, tool_times=(), *, model_selected=False, incomplete=False):
+    included = [record for record in records if record.included and not record.identity_gap] if not incomplete else []
     responses = len(included)
-    complete_count = sum(all(value is not None for value in record.parts[:3]) for record in included)
+    complete_count = sum(None not in record.parts[:3] for record in included)
     observed = complete_count == responses and bool(responses)
-    gaps = dict.fromkeys(record.identity_gap for record in records if record.identity_gap)
-    reasons = list(gaps)
-    if any(record.conflict for record in records):
+    time_conflicts = sum(record.time_conflict for record in records)
+    membership_unknown = sum(record.membership_unknown for record in records)
+    attribution_conflicts = sum(record.attribution_conflict for record in records)
+    identity_unconfirmed = sum(bool(record.identity_gap) for record in records)
+    reference_count = sum(incomplete or not record.included or bool(record.identity_gap)
+                          or record.conflict or None in record.parts for record in records)
+    reasons = []
+    if incomplete:
+        reasons.append(f'未照合 {len(records)}件')
+    if time_conflicts:
+        reasons.append(f'発生時刻の競合 {time_conflicts}件（正しい日は未計測）')
+    if membership_unknown:
+        reasons.append(f'所属不明 {membership_unknown}件')
+    if attribution_conflicts:
+        reasons.append(f'帰属競合 {attribution_conflicts}件')
+    if identity_unconfirmed:
+        reasons.append(f'同一性未確認 {identity_unconfirmed}件')
+    if any(record.conflict and not (record.time_conflict or record.membership_unknown
+                                   or record.attribution_conflict) for record in records):
         reasons.append('競合')
-    if any(not record.conflict and None in record.parts[:3] for record in included):
+    if any(record.included and not record.conflict and None in record.parts[:3] for record in records):
         reasons.append('入力欠損')
-    if any(not record.conflict and record.parts[3] is None for record in included):
+    if any(record.included and not record.conflict and record.parts[3] is None for record in records):
         reasons.append('出力欠損')
     totals = {}
     for index, name in enumerate(TOKEN_FIELDS):
         known = [record.parts[index] for record in included if record.parts[index] is not None]
         totals[name] = sum(known) if known else None
-        totals[name + '_observed'] = len(known)
+        totals[name + '_observed'] = len(known) if responses else None
     denominator = totals['logical'] if observed else None
     if observed and not denominator:
         reasons.append('分母ゼロ')
@@ -745,30 +772,36 @@ def summarize_tokens(records, agent, tool_times=()):
         for role in ROLES:
             values = [record.parts[2] for record in included if record.role == role and record.parts[2] is not None]
             roles[role] = sum(values) if values or (known_roles and observed) else None
-            roles[role + '_observed'] = len(values)
+            roles[role + '_observed'] = len(values) if responses else None
     timestamps = [record.time for record in included if record.time is not None]
-    timestamps.extend(tool_times)
-    rankable = observed and not gaps and responses == len(records)
-    return dict(**totals, **roles, responses=responses, observed=complete_count,
+    if not incomplete:
+        timestamps.extend(tool_times)
+    input_breakdown_complete = not incomplete and all(record.included and None not in record.parts[:3] for record in records)
+    rankable = observed and responses == len(records)
+    return dict(**totals, **roles, responses=responses or None, observed=complete_count if responses else None,
+                input_breakdown_complete=input_breakdown_complete,
+                reference_count=reference_count, time_conflicts=time_conflicts, membership_unknown=membership_unknown,
+                attribution_conflicts=attribution_conflicts, identity_unconfirmed=identity_unconfirmed,
+                rate_scope=f'所属不明 {membership_unknown}件を除く' if model_selected and membership_unknown and responses else None,
                 cache_ratio=totals['cached'] / denominator if denominator else None,
                 coverage=complete_count / responses if responses else None,
                 first_seen=min(timestamps) // 1_000_000 if timestamps else None,
                 last_seen=max(timestamps) // 1_000_000 if timestamps else None,
-                time_observed=len(timestamps), missing_reason='、'.join(reasons) or 'なし',
-                complete=rankable and known_roles), rankable
+                time_observed=len(timestamps) if timestamps or responses else None,
+                missing_reason='、'.join(reasons) or 'なし', complete=rankable and known_roles), rankable
 
 
 def tokens_rows(results, filters, errors, start, end):
-    groups, unattributed, tool_times = token_groups(results, filters['session'])
+    model_selected = bool(filters['provider'] or filters['model'])
+    groups, unattributed, tool_times = token_groups(results, filters['session'], model_selected)
     names = prefixes(groups)
     summaries = []
     model_rows = []
-    scope = '取得分' if errors else '選択モデルの応答分' if filters['provider'] or filters['model'] else '期間内の観測分'
+    scope = '取得分' if errors else '選択モデルの応答分' if model_selected else '期間内の観測分'
     for (agent, source, session), records in groups.items():
         base = dict(agent=agent, source=source, session_key=session, session=names.get(session, session), scope=scope)
-        summary, rankable = summarize_tokens(records, agent, tool_times.get((agent, source, session), ()))
-        if errors:
-            summary['complete'] = False
+        summary, rankable = summarize_tokens(records, agent, tool_times.get((agent, source, session), ()),
+                                             model_selected=model_selected, incomplete=bool(errors))
         params = session_link_values(start, end, filters, agent, source, session)
         summaries.append((dict(**base, **summary, model_breakdown='内訳',
                                action_url='/d/agent-comparison-investigation-editing?' + urlencode(params),
@@ -777,10 +810,17 @@ def tokens_rows(results, filters, errors, start, end):
         if filters['session'] and len(groups) == 1:
             by_pair = collections.defaultdict(list)
             for record in records:
-                by_pair[record.pair].append(record)
+                if not record.membership_unknown:
+                    by_pair[record.pair].append(record)
             for (provider, model), response_set in sorted(by_pair.items()):
-                pair_summary, _ = summarize_tokens(response_set, agent)
+                pair_summary, _ = summarize_tokens(response_set, agent, model_selected=True, incomplete=bool(errors))
+                unknown_count = summary['membership_unknown']
+                if unknown_count and pair_summary['responses']:
+                    pair_summary['rate_scope'] = f'所属不明 {unknown_count}件を除く'
                 model_rows.append(dict(**base, **pair_summary, provider=provider, model=model))
+            if summary['membership_unknown']:
+                model_rows.append({**base, 'scope': '参考', 'reference_count': summary['membership_unknown'],
+                                   'missing_reason': f"所属不明 {summary['membership_unknown']}件"})
     summaries.sort(key=lambda item: (item[0]['uncached'] is None, -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
     rows = [row for row, _ in summaries]
     for order, row in enumerate(rows):
@@ -862,7 +902,7 @@ def query_window(start, end, now):
     # Grafana resolves "now" before submitting, at millisecond precision.
     # Allow that in-flight clock difference, not an arbitrary historical end.
     anchor = end if now - QUERY_TIMEOUT * 10**9 <= end <= now else now
-    cutoff = max(anchor, end) - MAX_RANGE
+    cutoff = anchor - MAX_RANGE
     return max(start, cutoff), cutoff
 
 
@@ -878,8 +918,9 @@ def dataset(start, end, selections, kind):
     now = time.time_ns()
     window_start, cutoff = query_window(start, end, now)
     errors = ['保持期間外を含む'] if start < cutoff else []
-    results = (observations(window_start, end, filters, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), max(end, now))
-               if window_start < end else {agent: Observation() for agent in selected_agents(filters)})
+    window_end = min(end, now)
+    results = (observations(window_start, window_end, filters, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), now)
+               if window_start < window_end else {agent: Observation() for agent in selected_agents(filters)})
     return project(results, filters, errors, start, end, kind)
 
 
