@@ -74,7 +74,11 @@ def verify_health():
 
     last = panels['omp / 最終受信']['targets'][0]['expr']
     deadline = time.monotonic() + 17  # one scrape of the production Prometheus configuration
-    while time.monotonic() < deadline and query_value(targets['omp 拒否'], now - 300) != [1]:
+    while time.monotonic() < deadline:
+        # Both of the final sends report a refusal. Wait for the scrape
+        # of the last attempt, which no longer has an accepted candidate.
+        if query_value(targets['omp 拒否'], now - 300) == [1] and query_value(targets['omp 受理'], now - 300) == [0]:
+            break
         time.sleep(0.4)
     for name, value in expected.items():
         assert query_value(targets[name], now - 300) == [value], f'{name} must show the reported count'
