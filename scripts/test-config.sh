@@ -155,7 +155,7 @@ elif [[ "$arguments" == *'/api/v1/label/__name__/values'* ]]; then
 elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'schema_version="2"'* ]]; then
   fixture=''
   case "$scenario" in
-    privacy-omp-safe) fixture='{"agent":"omp","schema_version":"2","model":"example-model","seq":1}' ;;
+    privacy-omp-safe) fixture='{"agent":"omp","schema_version":"2","model":"desk-telemetry","seq":1}' ;;
     privacy-omp-path) fixture='{"agent":"omp","model":"/fixture/local/path","seq":1}' ;;
     privacy-omp-title) fixture='{"agent":"omp","title":"fixture","seq":1}' ;;
   esac
@@ -165,10 +165,9 @@ query = ARGV.find { |arg| arg.start_with?("query=") }
 eval_at = ARGV.find { |arg| arg.start_with?("time=") }
 exit 1 unless eval_at && eval_at.delete_prefix("time=").to_i / 1_000_000_000 >= Time.now.to_i - 86400
 exit 0 if query.include?("[30d]")
-condition = query.match(/(!~|\|~)\s*`(.*?)`\s*\[3d\]/)
-exit 2 unless condition
-matched = Regexp.new(condition[2]).match?(fixture)
-exit ((condition[1] == "|~" ? matched : !matched) ? 0 : 1)
+conditions = query.scan(/(!~|\|~)\s*`([^`]*)`/)
+exit 2 if conditions.empty? || !query.end_with?("[3d]))")
+exit(conditions.all? { |operator, pattern| Regexp.new(pattern).match?(fixture) == (operator == "|~") } ? 0 : 1)
 RUBY
   then
     printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"1"]}]}}'
