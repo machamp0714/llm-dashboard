@@ -3411,7 +3411,7 @@ run_behavior_loki_query() {
 
   query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id" "$workspace")"
   if [[ "$query" == *llmd_scope* ]]; then
-    query="${query//\$\{session:percentencode\}/.*}"
+    query="${query//\$\{session:percentencode\}/}"
     query="${query//\$\{source:percentencode\}/.*}"
     "${test_compose[@]}" exec -T session-query-test python3 -c '
 import sys
@@ -3485,7 +3485,7 @@ assert_behavior_loki_query_parser() {
 
   jq -r '
     .panels[]
-    | select(.datasource.uid == "loki")
+    | select(.datasource.uid == "loki" or .datasource.uid == "loki-session")
     | .title as $title
     | .targets[]?
     | select(.expr | startswith("{llm_dashboard_view=") | not)

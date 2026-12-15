@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import Request, urlopen
 
 DASHBOARDS = Path('grafana/provisioning/dashboards/agent-comparison')
@@ -13,13 +13,15 @@ COLLISION = '11111111-2222-4111-8111-111111111111'
 SOURCE = '00000000-0000-4000-8000-000000000001'
 
 
-def put(events, when):
+def put(events, when, legacy_tool_category=None):
     streams = {}
     for index, (agent, body) in enumerate(events):
         key = (agent, body.get('event_kind', 'token_usage'))
         streams.setdefault(key, []).append([str(when + index), json.dumps(body)])
     payload = {'streams': [{'stream': {'agent': agent, 'client': 'cli', 'schema_version': '2' if agent == 'omp' else '1',
-                                       'event_kind': kind}, 'values': values}
+                                       'event_kind': kind,
+                                       **({'tool_category': legacy_tool_category} if legacy_tool_category
+                                          and kind == 'tool_activity' and agent != 'omp' else {})}, 'values': values}
                            for (agent, kind), values in streams.items()]}
     with urlopen(Request('http://127.0.0.1:13100/loki/api/v1/push', data=json.dumps(payload).encode(),
                          headers={'Content-Type': 'application/json'}), timeout=4) as response:
@@ -35,12 +37,12 @@ def query(dashboard, title, start, end, **filters):
     panel, = [p for p in panels(root) if p['title'] == title]
     expr = panel['targets'][0]['expr']
     for name in ('agent','client','workspace','provider','model','originator','session_source','source','session'):
-        expr = expr.replace('${'+name+':percentencode}', filters.get(name, '.*'))
+        expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name == 'session' else '.*'))
     command = ('import json,sys,urllib.parse,urllib.request; '
                'u="http://127.0.0.1:8080/loki/api/v1/query_range?"+urllib.parse.urlencode('
                'dict(query=sys.argv[1],start=sys.argv[2],end=sys.argv[3],limit=5000)); '
                'print(urllib.request.urlopen(u,timeout=10).read().decode())')
-    result = subprocess.run(['docker','compose','-f','tests/compose.yml','exec','-T','session-query-test',
+    result = subprocess.run(['docker','compose','-p','cc-telemetry-test','-f','tests/compose.yml','exec','-T','session-query-test',
                              'python3','-c',command,expr,str(start),str(end)],
                             capture_output=True, check=True, text=True)
     return [json.loads(line) for stream in json.loads(result.stdout)['data']['result'] for _, line in stream['values']]
@@ -66,7 +68,7 @@ def tool_tests(when):
     dash = 'investigation-editing'
     path = 'workspace/example.txt'
     old = {'event_kind':'tool_activity', 'session_id':PARENT, 'model':'legacy', 'operation':'read',
-           'file_path':path, 'workspace':'fixture', 'workspace_basis':'project',
+           'file_path':path, 'workspace':'fixture', 'workspace_basis':'repo',
            'reference_confidence':'exact', 'detection_source':'dedicated_tool'}
     observed = dict(omp(PARENT, 21, 0), event_kind='tool_activity', operation='read',
                     detection_source='tool_name', success=False)
@@ -88,13 +90,68 @@ def tool_tests(when):
     data, = query(dash, 'Reread Count / Ratio', a, b, agent='omp', session=PARENT, source=SOURCE)
     assert data['value_omp'] == '取得非対応'
     data, = query(dash, 'Reread Count / Ratio', a, b, agent='codex', session=PARENT, source='codex')
-    assert data['value_codex'] == '1件（下限）'
+    assert data['value_codex'] == '不明', 'the same root basename and relative path do not prove file identity'
     coverage, = query(dash, 'Reference Coverage Ratio', a, b, agent='codex', session=PARENT, source='codex')
     count, = query(dash, 'Reference Events', a, b, agent='codex', session=PARENT, source='codex')
     assert coverage['value_codex'] == '100.0%' and count['value_codex'] == '3'
     data, = query(dash, 'ツール失敗率と成否不明', a, b, agent='codex', session=PARENT, source='codex')
     assert data['value_codex'] == '50.0% / 成否不明 1件'
     assert all(path not in json.dumps(r) and 'file_path' not in r for r in tools)
+
+def verified_query_findings(when):
+    selected = 'phase,2'
+    coverage_session = 'coverage-fixture'
+    cross_kind = '00000000-0000-4000-8000-000000000005'
+    independent = '00000000-0000-4000-8000-000000000006'
+    accepted = omp(independent, 52, 10)
+    formerly_orphaned = '00000000-0000-4000-8000-000000000007'
+    promoted = omp(formerly_orphaned, 54, 15, role='subagent')
+    provisional = dict(promoted, session_key=None, seq=1, record_digest='c'*64, attribution='unknown')
+    read = {'event_kind': 'tool_activity', 'operation': 'read', 'success': True, 'model': 'legacy'}
+    put([
+        ('codex', legacy(selected, 10, 'punctuation')),
+        ('codex', dict(legacy(selected, 10, 'missing-cache'), cached_input_tokens=None)),
+        ('codex', dict(read, session_id=selected, event_id='opaque-key')),
+        ('codex', dict(read, session_id='phase', event_id='other-key', operation='write')),
+        ('codex', dict(read, session_id=coverage_session, event_id='read-known',
+                      file_path='safe/target', workspace='repo', workspace_basis='repo', reference_confidence='exact')),
+        ('codex', dict(read, session_id=coverage_session, event_id='read-no-root',
+                      file_path='safe/target', workspace_basis='unknown', reference_confidence='exact')),
+        ('codex', dict(read, session_id=coverage_session, event_id='unknown-search', operation='search')),
+        ('claude_code', dict(legacy('observed-input', 10, 'without-cache'), logical_input_tokens=None,
+                             cached_input_tokens=None, uncached_input_tokens=12)),
+        ('claude_code', dict(legacy('derived-identity', 30, 'derived-one'), event_id_basis='derived')),
+        ('omp', omp(cross_kind, 50, 15)),
+        ('omp', dict(omp(cross_kind, 51, 0), event_kind='tool_activity', seq=50, operation='read')),
+        ('omp', accepted),
+        ('omp', dict(accepted, record_digest='f'*64, output_tokens=17)),
+        ('omp', omp(formerly_orphaned, 53, 20)),
+    ], when, legacy_tool_category='file')
+    put([('omp', provisional)], when + 20)
+    # The sender keeps the event timestamp when it discovers the parent.
+    put([('omp', dict(promoted, attribution='observed'))], when + 20)
+    a, b = when - 1, when + 10_000
+    tokens = 'tokens-cache'
+    tools = 'investigation-editing'
+    rows = {r['session_key']: r for r in query(tokens, '期間内のセッション', a, b)}
+    assert rows[selected]['cache_ratio'] is None and rows[selected]['coverage'] == .5
+    assert rows[selected]['first_seen'] == when // 1_000_000
+    assert rows[selected]['last_seen'] == (when + 1) // 1_000_000
+    assert rows['observed-input']['uncached'] == 12 and not rows['observed-input']['complete']
+    assert rows['derived-identity']['missing_reason'] == '推定した記録キー'
+    assert all(row['session_key'] != 'derived-identity' for row in query(tokens, '非キャッシュ入力の上位', a, b))
+    assert rows[cross_kind]['missing_reason'] == '競合' and not rows[cross_kind]['complete']
+    assert rows[independent]['output'] is None and rows[independent]['uncached'] == 10
+    promoted_row = rows[formerly_orphaned]
+    assert (promoted_row['responses'], promoted_row['uncached'], promoted_row['subagent']) == (2, 35, 15)
+    assert [(r['operation'], r['category'], r['outcome']) for r in query(tools, 'ツール実行順序', a, b,
+            agent='codex', session=quote(selected, safe=''))] == [('read', 'file', '成功')]
+    status, = query(tools, 'Reference Events', a, b, agent='codex', session=quote(selected, safe=''), model='not-used')
+    assert status['value_codex'] == '条件の不一致'
+    coverage, = query(tools, 'Reference Coverage Ratio', a, b, agent='codex', session=coverage_session)
+    assert coverage['value_codex'] == '50.0%', 'only safely identified reads count; search is not a read'
+    rates, = query('autonomy-reliability', 'ツール失敗率', a, b, agent='codex')
+    assert rates['value_codex'] == '0.0% / 成否不明 0件'
 
 def main():
     when = time.time_ns() - 4 * 24 * 60 * 60 * 10**9
@@ -144,6 +201,7 @@ def main():
     available = query(dash, '期間内のセッション', a, b)
     assert any(row['session_key'] == 'available' and row['scope'] == '取得分' for row in available)
     tool_tests(when + 2_000_000_000)
+    verified_query_findings(when + 3_000_000_000)
     print('OK: actual session panel queries distinguish sources, deduplicate, rank, keep partial observations and filter responses')
 
 

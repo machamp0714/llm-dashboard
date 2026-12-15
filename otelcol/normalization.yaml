@@ -498,7 +498,7 @@ processors:
         - 'name != "omp_delivery_records" and name != "omp_delivery_last_received_seconds"'
         - 'type != METRIC_DATA_TYPE_GAUGE'
       datapoint:
-        - 'metric.name == "omp_delivery_records" and (not IsString(attributes["outcome"]) or not IsMatch(attributes["outcome"], "^(accepted|rejected|duplicate|expired|dropped_fields)$") or value_int == nil or value_int < 0)'
+        - 'metric.name == "omp_delivery_records" and (not IsString(attributes["outcome"]) or not IsMatch(attributes["outcome"], "^(accepted|rejected|duplicate|late|expired|dropped_fields|invalid_identity|invalid_role|invalid_timestamp)$") or value_int == nil or value_int < 0)'
 
   transform/omp_delivery:
     error_mode: propagate
@@ -559,7 +559,7 @@ processors:
           - set(cache["safe"]["input_tokens"], attributes["input_tokens"]) where cache["valid_tokens"] == true
           - set(cache["safe"]["cache_read_tokens"], attributes["cache_read_tokens"]) where cache["valid_tokens"] == true
           - set(cache["safe"]["cache_write_tokens"], attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
-          - set(cache["safe"]["output_tokens"], attributes["output_tokens"]) where cache["valid_tokens"] == true
+          - set(cache["safe"]["output_tokens"], attributes["output_tokens"]) where cache["kind"] == "token_usage" and IsInt(attributes["output_tokens"]) and attributes["output_tokens"] >= 0 and attributes["output_tokens"] <= 9007199254740991 and (cache["valid_tokens"] == true or attributes["usage_state"] == "invalid")
           - set(cache["safe"]["total_tokens"], attributes["total_tokens"]) where cache["valid_tokens"] == true
           - set(cache["safe"]["uncached_input_tokens"], attributes["input_tokens"] + attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
           - set(cache["safe"]["logical_input_tokens"], attributes["input_tokens"] + attributes["cache_read_tokens"] + attributes["cache_write_tokens"]) where cache["valid_tokens"] == true
@@ -567,7 +567,7 @@ processors:
           - set(cache["safe"]["operation"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["detection_source"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["tool_category"], attributes["tool_category"]) where cache["kind"] == "tool_activity" and IsString(attributes["tool_category"]) and IsMatch(attributes["tool_category"], "^(file|edit|search|shell|web|subagent)$")
-          - set(cache["safe"]["operation"], attributes["operation"]) where cache["kind"] == "tool_activity" and IsString(attributes["operation"]) and IsMatch(attributes["operation"], "^(read|edit|write|grep|glob|execute|search|delegate|lsp)$")
+          - set(cache["safe"]["operation"], attributes["operation"]) where cache["kind"] == "tool_activity" and IsString(attributes["operation"]) and IsMatch(attributes["operation"], "^(read|write|execute|search)$")
           - set(cache["safe"]["detection_source"], "tool_name") where cache["kind"] == "tool_activity" and cache["safe"]["operation"] != "unknown"
           - set(cache["safe"]["outcome_state"], "unknown") where cache["kind"] == "tool_activity"
           - set(cache["safe"]["outcome_state"], "observed") where cache["kind"] == "tool_activity" and IsBool(attributes["success"])

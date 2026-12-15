@@ -394,7 +394,12 @@
         {
           "refId": "I", "queryType": "instant", "instant": true,
           "legendFormat": "omp 状態",
-          "expr": "((sum by (source) (last_over_time(omp_delivery_records{source=\"omp_local\",outcome=~\"accepted|rejected|duplicate|expired\"}[$__range])) > bool 0) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000)) or on() vector(-1)"
+          "expr": "(max by (source) ((last_over_time(omp_delivery_records{source=\"omp_local\",outcome=~\"accepted|duplicate\"}[$__range]) > bool 0) or (2 * (last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"expired\"}[$__range]) > bool 0)) or (3 * (last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"rejected\"}[$__range]) > bool 0))) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000)) or on() vector(-1)"
+        },
+        {
+          "refId": "J", "queryType": "instant", "instant": true,
+          "legendFormat": "omp 遅延",
+          "expr": "last_over_time(omp_delivery_records{source=\"omp_local\",outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_received_seconds{source=\"omp_local\"}[$__range]) >= ${__from} / 1000) or on() vector(-1)"
         }
       ],
       "fieldConfig": {
@@ -410,7 +415,7 @@
             "matcher": { "id": "byName", "options": "omp 状態" },
             "properties": [
               { "id": "mappings", "value": [
-                { "type": "value", "options": { "-1": { "text": "未受信" }, "0": { "text": "利用なし" }, "1": { "text": "報告あり" } } }
+                { "type": "value", "options": { "-1": { "text": "未受信" }, "0": { "text": "利用なし" }, "1": { "text": "受理・重複あり" }, "2": { "text": "期限外" }, "3": { "text": "送ったが拒否された" } } }
               ] }
             ]
           },

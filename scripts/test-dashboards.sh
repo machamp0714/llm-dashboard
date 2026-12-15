@@ -11,7 +11,7 @@ autonomy_reliability_path = File.join(comparison_root, "autonomy-reliability.jso
 session_comparison_path = File.join(comparison_root, "session-comparison.json")
 telemetry_health_path = File.join(comparison_root, "telemetry-health.json")
 legacy_tools_path = File.join(dashboard_root, "json", "tools-activity.json")
-allowed_datasource_uids = %w[prometheus loki].freeze
+allowed_datasource_uids = %w[prometheus loki loki-session].freeze
 allowed_loki_labels = %w[agent client event_kind tool_category success schema_version].freeze
 high_cardinality_fields = %w[workspace model originator session_source].freeze
 common_variables = %w[workspace agent client model originator session_source].freeze
@@ -210,7 +210,7 @@ dashboards.each do |path, dashboard|
     next unless datasource.is_a?(Hash) && datasource.key?("type")
 
     assert_contract(
-      datasource["type"] == uid,
+      datasource["type"] == (uid == "loki-session" ? "loki" : uid),
       "datasource type と UID が一致しません: #{path}: #{datasource.inspect}"
     )
   end
@@ -230,7 +230,7 @@ comparison_dashboards.each do |path, dashboard|
     assert_contract(variable["type"] == "query", "#{name} variable がquery型ではありません: #{path}")
     assert_contract(variable["includeAll"] == true, "#{name} variable にAllがありません: #{path}")
     assert_contract(variable["allValue"] == ".*", "#{name} variable のAllが正規表現ではありません: #{path}")
-    assert_contract(datasource_uid(variable["datasource"]) == "loki", "#{name} variable がLokiを参照していません: #{path}")
+    assert_contract(%w[loki loki-session].include?(datasource_uid(variable["datasource"])), "#{name} variable がLokiを参照していません: #{path}")
   end
 
   agent_query = dashboard_query(variables_by_name.fetch("agent"))
@@ -249,6 +249,10 @@ comparison_dashboards.each do |path, dashboard|
   high_cardinality_fields.each do |field|
     variable = variables_by_name.fetch(field)
     query = dashboard_query(variable)
+    if datasource_uid(variable["datasource"]) == "loki-session"
+      assert_contract(query == %(label_values({llm_dashboard_options="session"}, #{field})), "#{field} variable がセッションの候補を参照していません: #{path}")
+      next
+    end
     assert_contract(query.start_with?("query_result("), "#{field} variable がquery resultではありません: #{path}")
     assert_contract(query.include?("sum by (#{field})"), "#{field} variable が値別集計ではありません: #{path}")
     assert_contract(query.include?("count_over_time("), "#{field} variable が期間内の実値を取得していません: #{path}")
@@ -271,10 +275,10 @@ comparison_dashboards.each do |path, dashboard|
 
   loki_queries = []
   variables.each do |variable|
-    loki_queries << dashboard_query(variable) if datasource_uid(variable["datasource"]) == "loki"
+    loki_queries << dashboard_query(variable) if %w[loki loki-session].include?(datasource_uid(variable["datasource"]))
   end
   Array(dashboard["panels"]).each do |panel|
-    next unless datasource_uid(panel["datasource"]) == "loki"
+    next unless %w[loki loki-session].include?(datasource_uid(panel["datasource"]))
 
     loki_queries.concat(panel_expressions(panel))
   end
@@ -286,7 +290,7 @@ comparison_dashboards.each do |path, dashboard|
     selectors = query_without_templates.scan(/\{([^{}]*)\}/).flatten
     assert_contract(!selectors.empty?, "Loki query にstream selectorがありません: #{path}: #{query}")
     selectors.each do |selector|
-      next if session_view && selector.match?(/\Allm_dashboard_view="[a-z_]*"\z/)
+      next if selector.match?(/\Allm_dashboard_(?:view="[a-z_]+"|options="session")\z/)
       schema_ok = selector.match?(session_schema) || (session_view && selector.include?('schema_version="2"'))
       assert_contract(schema_ok, "Loki query が承認されたスキーマを起点にしていません: #{path}: #{query}")
       labels = selector.scan(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:!?=~?)/).flatten
@@ -831,11 +835,11 @@ assert_contract(
   "API失敗率が観測済みsuccessだけを分母にしていません"
 )
 
-tool_failure_query = panel_expressions(autonomy_panels_by_title.fetch("ツール失敗率")).join("\n")
+tool_failure_panel = autonomy_panels_by_title.fetch("ツール失敗率")
 assert_contract(
-  tool_failure_query.include?('event_kind="tool_activity"') && tool_failure_query.include?('success="false"') &&
-    tool_failure_query.include?('success=~"true|false"') && tool_failure_query.include?("event_id"),
-  "ツール失敗率が共通tool_activity/success境界ではありません"
+  datasource_uid(tool_failure_panel["datasource"]) == "loki-session" &&
+    panel_expressions(tool_failure_panel).any? { |expr| expr.include?('llm_dashboard_view="tool_failure"') },
+  "ツール失敗率がセッション画面と同じ完了イベント集計を使っていません"
 )
 
 retry_panel = autonomy_panels_by_title.fetch("再試行")
