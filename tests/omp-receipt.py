@@ -110,21 +110,28 @@ def verify_backfill_near_future():
 
 def verify_saved_values():
     probe = ['bash', 'scripts/omp-privacy.sh', LOKI]
-    before = subprocess.run(probe, capture_output=True, text=True, timeout=10)
-    assert before.returncode == 0 and '値=0件' in before.stdout, 'valid stored fixture failed the privacy audit'
     when = time.time_ns() - 1_000_000_000
     event = {'agent': 'omp', 'client': 'cli', 'event_kind': 'tool_activity', 'schema_version': '2',
-             'source_key': SOURCE, 'record_key': '9' * 64, 'record_digest': 'a' * 64, 'session_key': 'a_filename.ext',
+             'source_key': SOURCE, 'record_key': '9' * 64, 'record_digest': 'a' * 64, 'session_key': SESSION,
              'seq': 1, 'agent_role': 'main', 'attribution': 'observed', 'provider': 'example', 'model': 'new',
              'operation': 'read', 'tool_category': 'file', 'detection_source': 'tool_name', 'success': True,
              'outcome_state': 'observed', 'observed_at': when // 1_000_000}
-    post(f'{LOKI}/loki/api/v1/push', {'streams': [{
-        'stream': {'agent': 'omp', 'schema_version': '2', 'event_kind': 'tool_activity', 'client': 'cli'},
-        'values': [[str(when), json.dumps(event)]],
-    }]})
+    def save_rows(start, rows):
+        post(f'{LOKI}/loki/api/v1/push', {'streams': [{
+            'stream': {'agent': 'omp', 'schema_version': '2', 'event_kind': 'tool_activity', 'client': 'cli'},
+            'values': [[str(start + i), json.dumps(row)] for i, row in enumerate(rows)],
+        }]})
+
+    save_rows(when, [dict(event, operation=name) for name in ('edit', 'grep', 'glob', 'delegate', 'lsp')])
+    before = subprocess.run(probe, capture_output=True, text=True, timeout=10)
+    assert before.returncode == 0 and '値=0件' in before.stdout, 'historical operation categories are not private data'
+
+    save_rows(when + 5, [dict(event, session_key='a_filename.ext'),
+                         dict(event, operation='rename'), dict(event, operation='/private/example')])
     after = subprocess.run(probe, capture_output=True, text=True, timeout=10)
-    assert after.returncode == 1 and '形式=0件、値=1件' in after.stdout, 'stored value drift must fail the privacy audit'
-    assert 'a_filename.ext' not in after.stdout + after.stderr, 'privacy diagnostics must not print rejected values'
+    assert after.returncode == 1 and '形式=0件、値=3件' in after.stdout, 'unapproved values must still fail the privacy audit'
+    assert not any(value in after.stdout + after.stderr for value in ('a_filename.ext', 'rename', '/private/example')), \
+        'privacy diagnostics must not print rejected values'
     print('OK: stored values are audited for each allowed key without printing rejected data')
 
 

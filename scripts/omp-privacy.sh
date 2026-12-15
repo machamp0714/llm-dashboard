@@ -62,7 +62,8 @@ fields=(
   '"usage_state"'"$join"'"(?:unknown|observed|invalid)"'
   '"(?:input_tokens|cache_read_tokens|cache_write_tokens|output_tokens|total_tokens|logical_input_tokens|uncached_input_tokens)"'"$join$tokens"
   '"tool_category"'"$join"'"(?:unknown|file|edit|search|shell|web|subagent|skill|mcp)"'
-  '"operation"'"$join"'"(?:unknown|read|write|execute|search)"'
+  # Previously stored schema-2 tool classifications remain safe to read.
+  '"operation"'"$join"'"(?:unknown|read|write|execute|search|edit|grep|glob|delegate|lsp)"'
   '"detection_source"'"$join"'"(?:unknown|tool_name)"'
   '"success"'"$join"'(?:true|false)'
   '"outcome_state"'"$join"'"(?:unknown|observed)"'
