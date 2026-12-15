@@ -699,7 +699,8 @@ required_investigation_titles = [
   "検索pattern一覧",
   "最初の編集までの時間",
   "ツール実行順序",
-  "ツール失敗率と成否不明"
+  "ツール失敗率と成否不明",
+  "最初と最後の観測時刻"
 ].freeze
 investigation_data_panels = data_panels(investigation)
 investigation_panels_by_title = investigation_data_panels.to_h { |panel| [panel["title"], panel] }

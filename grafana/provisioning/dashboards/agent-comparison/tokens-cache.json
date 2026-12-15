@@ -1590,7 +1590,7 @@
         },
         {
           "id": 20, "type": "table", "title": "期間内のセッション",
-          "description": "1セッション1行。値は期間内に指標ごとの同一性・帰属・値を確認できた観測分です。確認できない観測は参考の件数と理由を並べ、確定値には使いません。保持期間外は未照合です。照合できず取得分しかないときは期間や条件を絞ってください。観測時刻はセッションの開始・終了を示しません。",
+          "description": "1セッション1行。値は期間内に指標ごとの同一性・帰属・値を確認できた観測分です。確認できない観測は参考の件数と理由を並べ、確定値には使いません。保持期間外は未照合です。照合できず取得分しかないときは期間や条件を絞ってください。最初と最後の観測時刻は、帰属が確認できた保存済みのイベントから求めます。端末での実際の開始・終了は未計測です。",
           "gridPos": { "x": 0, "y": 74, "w": 24, "h": 15 },
           "datasource": { "type": "loki", "uid": "loki-session" },
           "targets": [{
@@ -1612,7 +1612,8 @@
                 "responses": 12, "output": 13, "output_observed": 14, "missing_reason": 15,
                 "main": 16, "main_observed": 17, "subagent": 18, "subagent_observed": 19,
                 "advisor": 20, "advisor_observed": 21, "coverage": 22,
-                "first_seen": 23, "last_seen": 24, "time_observed": 25, "reference_count": 26, "rate_scope": 27
+                "first_seen": 23, "last_seen": 24, "time_observed": 25, "reference_count": 26, "rate_scope": 27,
+                "span_attribution_conflicts": 28, "terminal_times": 29, "span_status": 30
               },
               "renameByName": {
                 "session": "セッション", "agent": "エージェント", "model_breakdown": "モデル別", "scope": "範囲",
@@ -1625,7 +1626,8 @@
                 "subagent": "subagent の非キャッシュ入力", "subagent_observed": "subagent の観測件数",
                 "advisor": "advisor の非キャッシュ入力", "advisor_observed": "advisor の観測件数",
                 "coverage": "内訳の観測率", "first_seen": "最初の観測時刻", "last_seen": "最後の観測時刻",
-                "time_observed": "時刻の観測件数", "reference_count": "参考件数", "rate_scope": "率の対象"
+                "time_observed": "時刻の観測件数", "reference_count": "参考件数", "rate_scope": "率の対象",
+                "span_attribution_conflicts": "帰属競合", "terminal_times": "端末での実際の開始・終了", "span_status": "時刻の範囲"
               }
             } }
           ],

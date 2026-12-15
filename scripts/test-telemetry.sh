@@ -4446,6 +4446,10 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "measurement-boundaries" ]]; then
   python3 tests/session-query.py --measurement-boundaries
   exit 0
 fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "completion-boundaries" ]]; then
+  python3 tests/session-query.py --completion-boundaries
+  exit 0
+fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   python3 tests/omp-ingestion.py
   python3 tests/omp-receipt.py --privacy-only

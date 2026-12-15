@@ -124,7 +124,7 @@
     {
       "id": 5, "type": "stat", "title": "ツール失敗率", "gridPos": {"h": 7, "w": 4, "x": 15, "y": 7},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: 失敗した完了数 ÷ 成否が分かる完了数。分母: 成否が分かる完了のみ。N/A: 未受信。境界: 選んだ期間の全セッションで、成否不明の件数を併記します。取得分・不明の場合は期間や条件を絞ってください。",
+      "description": "式: 失敗した完了数 ÷ 成否が分かる完了数。分母: 同一性を確認した完了のうち成否を観測した分。成否不明、完了か判別できない記録、同一性未確認、帰属競合は別の件数です。N/A: 未受信。境界: 取得分・不明の場合は期間や条件を絞ってください。重複排除: 観測元と記録のキー。",
       "fieldConfig": {"defaults": {"noValue": "N/A"}, "overrides": []},
       "options": {"colorMode": "value", "graphMode": "none", "textMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^(Claude Code|Codex|omp)$/", "values": false}},
       "transformations": [

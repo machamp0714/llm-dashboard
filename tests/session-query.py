@@ -78,11 +78,16 @@ def omp(session, key, count, role='main', provider='example', model='new'):
             'cache_read_tokens': 5, 'output_tokens': 4}
 
 
+def confirmed_rate(rate, unknown=0):
+    return f'{rate} / 成否不明 {unknown}件 / 完了か判別できない 0件 / 同一性未確認 0件 / 帰属競合 0件'
+
+
 def tool_tests(when):
     a, b = when - 1, when + 10_000
     dash = 'investigation-editing'
     path = 'workspace/example.txt'
     old = {'event_kind':'tool_activity', 'session_id':PARENT, 'model':'legacy', 'operation':'read',
+           'source_event':'codex.tool_result:read_file', 'normalization_status':'complete',
            'file_path':path, 'workspace':'fixture', 'workspace_basis':'repo',
            'reference_confidence':'exact', 'detection_source':'dedicated_tool'}
     observed = dict(omp(PARENT, 21, 0), event_kind='tool_activity', operation='read',
@@ -110,7 +115,7 @@ def tool_tests(when):
     count, = query(dash, 'Reference Events', a, b, agent='codex', session=PARENT, source='codex')
     assert coverage['value_codex'] == '100.0%' and count['value_codex'] == '3'
     data, = query(dash, 'ツール失敗率と成否不明', a, b, agent='codex', session=PARENT, source='codex')
-    assert data['value_codex'] == '50.0% / 成否不明 1件'
+    assert data['value_codex'] == confirmed_rate('50.0%（失敗 1／分母 2）', 1)
     assert all(path not in json.dumps(r) and 'file_path' not in r for r in tools)
 
 def verified_query_findings(when):
@@ -122,7 +127,8 @@ def verified_query_findings(when):
     formerly_orphaned = '00000000-0000-4000-8000-000000000007'
     promoted = omp(formerly_orphaned, 54, 15, role='subagent')
     provisional = dict(promoted, session_key=None, seq=1, record_digest='c'*64, attribution='unknown')
-    read = {'event_kind': 'tool_activity', 'operation': 'read', 'success': True, 'model': 'legacy'}
+    read = {'event_kind': 'tool_activity', 'operation': 'read', 'success': True, 'model': 'legacy',
+            'source_event': 'codex.tool_result', 'normalization_status': 'complete'}
     put([
         ('codex', legacy(selected, 10, 'punctuation')),
         ('codex', dict(legacy(selected, 10, 'missing-cache'), cached_input_tokens=None)),
@@ -170,7 +176,7 @@ def verified_query_findings(when):
     direct_reread, = query(tools, 'Reread Count / Ratio', a, b, agent='codex')
     assert direct_coverage['value_codex'] == '33.3%' and direct_reread['value_codex'] == '不明'
     rates, = query('autonomy-reliability', 'ツール失敗率', a, b, agent='codex')
-    assert rates['value_codex'] == '0.0% / 成否不明 0件'
+    assert rates['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 5）')
 
 def query_boundaries(when):
     tokens, tools = 'tokens-cache', 'investigation-editing'
@@ -207,7 +213,8 @@ def query_boundaries(when):
         assert status['value_omp'] == '条件の不一致'
 
     t = when + 1_000
-    legacy_tool = {'event_kind': 'tool_activity', 'operation': 'search', 'success': True, 'session_id': 'observed-tool'}
+    legacy_tool = {'event_kind': 'tool_activity', 'operation': 'search', 'success': True, 'session_id': 'observed-tool',
+                   'source_event': 'codex.tool_result:search', 'normalization_status': 'complete'}
     lifecycle = dict(omp(session, 150, 0, model='tool-only'), event_kind='tool_activity', operation='read',
                      outcome_state='unknown')
     roles = omp(session, 151, 12)
@@ -233,13 +240,17 @@ def query_boundaries(when):
     only_unknown, = query(tokens, '期間内のセッション', t, t + 20, provider='unknown')
     assert only_unknown['agent'] == 'omp'
     rates, = query('autonomy-reliability', 'ツール失敗率', t, t + 20)
-    assert rates['value_omp'] == '100.0% / 成否不明 0件' and rates['value_codex'] == '0.0% / 成否不明 0件'
+    assert rates['value_omp'] == confirmed_rate('100.0%（失敗 1／分母 1）')
+    assert rates['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 1）')
     assert not query(tools, 'ツール実行順序', t, t + 20, agent='claude_code')
     unsupported, = query(tools, 'Unique Files Lower Bound', t, t + 20, agent='omp', target=1)
     assert unsupported['value_omp'] == '取得非対応'
     put([('omp', dict(lifecycle, success=False, outcome_state='observed', record_digest='d'*64))], t + 30)
     rates, = query('autonomy-reliability', 'ツール失敗率', t, t + 40)
-    assert rates['value_omp'] == '取得分・不明' and rates['value_codex'] == '0.0% / 成否不明 0件'
+    assert rates['value_omp'] == confirmed_rate('100.0%（失敗 1／分母 1）') + ' / 発生時刻の競合 1件'
+    only, = query(tools, 'ツール実行順序', t, t + 40, agent='omp')
+    assert only['time'] is None and only['outcome'] == '失敗'
+    assert rates['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 1）')
     period = 30 * 86_400 * 10**9
     end = (time.time_ns() // 1_000_000) * 1_000_000
     current, = query(tokens, '対象と集計の状態', end - period, end, provider='unknown', session=other)
@@ -251,7 +262,7 @@ def query_boundaries(when):
     put([('codex', dict(legacy_tool, event_id=f'limit-{i}')) for i in range(25)] +
         [('omp', independent_tool)], t + 100)
     rates, = query('autonomy-reliability', 'ツール失敗率', t + 100, t + 200)
-    assert rates['value_omp'] == '100.0% / 成否不明 0件' and rates['value_codex'] == '取得分・不明'
+    assert rates['value_omp'] == confirmed_rate('100.0%（失敗 1／分母 1）') and rates['value_codex'] == '取得分・不明'
     candidates = [omp(other, key, 1, model='bounded') for key in range(200, 220)]
     put([('omp', event) for event in candidates] + [
         ('omp', dict(event, model='another-model', record_digest='e'*64)) for event in candidates[:6]
@@ -338,7 +349,8 @@ def observed_facts(when):
     scoped = 'd0600000-0000-4000-8000-000000000001'
     history = 'd1400000-0000-4000-8000-000000000001'
     life = 'd0300000-0000-4000-8000-000000000001'
-    legacy_tool = {'event_kind': 'tool_activity', 'session_id': 'old-tool', 'operation': 'execute'}
+    legacy_tool = {'event_kind': 'tool_activity', 'session_id': 'old-tool', 'operation': 'execute',
+                   'normalization_status': 'complete'}
     tool = dict(event(bounds, 701, 0), event_kind='tool_activity', operation='read', success=True)
     b = event(bounds, 704, 100)
     a = {k: v for k, v in event(bounds, 703, 120).items() if k != 'output_tokens'}
@@ -349,7 +361,7 @@ def observed_facts(when):
     assert (counts['logical'], counts['logical_observed'], counts['cached_observed'], counts['uncached'],
             counts['uncached_observed'], counts['output'], counts['output_observed']) == (230, 2, 2, 220, 2, 4, 1)
     assert (counts['first_seen'], counts['last_seen'], counts['time_observed']) == (
-        when // ns, (when + 50 * ns) // ns, 4)
+        when // ns, (when + 50 * ns) // ns, 5)
 
     at = when + 60 * ns
     resolved = dict(event(life, 710, 0, role='subagent'), event_kind='tool_activity', operation='write',
@@ -391,7 +403,7 @@ def observed_facts(when):
         'identity-unproven': '同一性未確認 1件', 'rankable-smaller': 'なし', 'missing': '入力欠損'}
     assert [r['session_key'] for r in query(tokens, '非キャッシュ入力の上位', at, at + ns, agent='codex')] == ['rankable-smaller']
     rate, = query('autonomy-reliability', 'ツール失敗率', at, at + ns, agent='codex')
-    assert rate['value_codex'] == '0.0% / 成否不明 0件'
+    assert rate['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 1）')
 
 
 def measurement_boundaries():
@@ -438,6 +450,49 @@ def measurement_boundaries():
     row, = query(dash, title, at - 1, at + 1, agent='omp', session=chosen, model='beta')
     assert (row['responses'], row['uncached'], row['membership_unknown'], row['coverage']) == (None, None, 1, None)
     print('OK: bounded session queries separate reference evidence, full retention, and model membership')
+
+
+def completion_boundaries():
+    t = time.time_ns() - 600 * 10**9
+    session = 'bounded-tools'
+    action = 'investigation-editing'
+    base = {'event_kind': 'tool_activity', 'session_id': session, 'normalization_status': 'complete',
+            'source_event': 'codex.tool_result:read_file', 'operation': 'read', 'tool_category': 'file'}
+    put([('codex', dict(base, event_id='yes', success=True)),
+         ('codex', dict(base, event_id='partial', success=False, normalization_status='partial')),
+         ('codex', dict(base, event_id='inject', source_event='codex.skill.injected', success=False)),
+         ('codex', dict(base, event_id='spawn', source_event='codex.multi_agent.spawn', success=False)),
+         ('codex', dict(base, event_id='decision', source_event='codex:tool_decision', success=False)),
+         ('codex', dict(base, event_id='unclear', source_event='unexpected_event', success=False))], t)
+    for ok in (True, False):
+        put([('codex', dict(base, event_id='outcome', event_timestamp=t + 6, success=ok))], t + 6)
+    for name in ('file', 'search'):
+        put([('codex', dict(base, event_id='category', event_timestamp=t + 7,
+                            tool_category=name, success=False))], t + 7)
+    result = query(action, 'ツール実行順序', t, t + 8, agent='codex', session=session)
+    assert {(row['category'], row['outcome']) for row in result} == {('file', '成功'), ('file', '不明'), ('unknown', '失敗')}
+    failure, = query(action, 'ツール失敗率と成否不明', t, t + 8, agent='codex', session=session)
+    assert failure['value_codex'] == ('50.0%（失敗 1／分母 2） / 成否不明 1件 / 完了か判別できない 1件 / 同一性未確認 1件'
+                                     ' / 帰属競合 0件')
+    print('OK: known completions are independent of ambiguous fields, non-completions and unverified keys')
+
+    ns = 1_000_000
+    t -= 600 * 10**9
+    session = 'all-saved-records'
+    foreign = 'another-parent'
+    public = {'session_id': session, 'normalization_status': 'complete'}
+    for offset, kind, key in ((1, 'error', 'wrong-first'), (2, 'session_start', 'start'),
+                              (3, 'approval', 'approval'), (5, 'error', 'end'), (6, 'session_start', 'wrong-last')):
+        body = dict(public, event_kind=kind, event_id=key, event_timestamp=t + offset * ns)
+        put([('codex', body)], t + offset * ns)
+        if key.startswith('wrong-'):
+            put([('codex', dict(body, session_id=foreign))], t - ns)
+    put([('codex', legacy(session, 7, 'response'))], t + 4 * ns)
+    for dashboard, title in ((action, '最初と最後の観測時刻'), ('tokens-cache', '期間内のセッション')):
+        span, = query(dashboard, title, t, t + 7 * ns, agent='codex', source='codex', session=session)
+        assert (span['first_seen'], span['last_seen'], span['time_observed'], span['span_attribution_conflicts'],
+                span['terminal_times']) == (t // ns + 2, t // ns + 5, 4, 2, '未計測'), span
+    print('OK: both session displays exclude ambiguous parents and include legacy start, approval and error events')
 
 
 def large_audit():
@@ -524,7 +579,10 @@ if __name__ == '__main__':
         large_audit()
     elif sys.argv[1:] == ['--measurement-boundaries']:
         measurement_boundaries()
+    elif sys.argv[1:] == ['--completion-boundaries']:
+        completion_boundaries()
     else:
         main()
         collector_identity()
         measurement_boundaries()
+        completion_boundaries()

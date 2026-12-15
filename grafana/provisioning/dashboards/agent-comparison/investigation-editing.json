@@ -515,7 +515,7 @@
         "type": "loki",
         "uid": "loki-session"
       },
-      "description": "式: 失敗数 / 成否を確認できた完了数。分母: 成否を確認できた完了のみ。 N/A: 未受信。重複排除: 観測元と記録のキー。",
+      "description": "式: 失敗数 ÷ 成否を観測した完了数。分母: 同一性を確認した完了のうち成否を観測した分。成否不明、完了か判別できない記録、同一性未確認、帰属競合は別に数えます。起動・注入・判断の通知は完了に含めません。N/A: 未受信。重複排除: 観測元と記録のキー。",
       "targets": [
         {
           "refId": "A-do-not-chunk",
@@ -561,6 +561,34 @@
             }
           }
         }
+      ]
+    },
+    {
+      "id": 19, "type": "table", "title": "最初と最後の観測時刻",
+      "description": "式: 同じセッションに帰属する保存済みの応答、ツール、開始、承認、エラーの観測時刻の最小と最大。分母: なし。帰属が割れたイベントは両端に使いません。端末での実際の開始・終了は未計測です。N/A: 確認済みの観測時刻なし。重複排除: 観測元と記録のキー。",
+      "gridPos": { "x": 0, "y": 41, "w": 24, "h": 5 },
+      "datasource": { "type": "loki", "uid": "loki-session" },
+      "targets": [{
+        "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
+        "expr": "{llm_dashboard_view=\"session_span\"} | label_format agent=\"${agent:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""
+      }],
+      "fieldConfig": {
+        "defaults": { "noValue": "N/A" },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": "^(最初|最後)の観測時刻$" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }
+        ]
+      },
+      "options": { "showHeader": true },
+      "transformations": [
+        { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+        { "id": "organize", "options": {
+          "indexByName": { "agent": 0, "first_seen": 1, "last_seen": 2, "time_observed": 3, "span_attribution_conflicts": 4, "terminal_times": 5, "span_status": 6 },
+          "renameByName": {
+            "agent": "エージェント", "first_seen": "最初の観測時刻", "last_seen": "最後の観測時刻",
+            "time_observed": "時刻の観測件数", "span_attribution_conflicts": "帰属競合",
+            "terminal_times": "端末での実際の開始・終了", "span_status": "範囲"
+          }
+        } }
       ]
     }
   ]
