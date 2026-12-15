@@ -18,8 +18,8 @@ import uuid
 from pathlib import Path
 
 SESSION = re.compile(r'(?:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})')
-MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(?:\[[A-Za-z0-9]{1,6}\])?')
-SECRET = re.compile(r'(^|[._:+-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._:+-]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}', re.I)
+MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
+SECRET = re.compile(r'(^|[._:-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token|sk)([._:-]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}', re.I)
 TOOLS = {
     'read': ('file', 'read'), 'grep': ('search', 'search'),
     'glob': ('search', 'search'), 'edit': ('edit', 'write'),
@@ -63,7 +63,7 @@ def omission_count(stats, table, fields):
 
 
 def model_name(name):
-    return name if isinstance(name, str) and len(name) <= 128 and MODEL.fullmatch(name) and not SECRET.search(name) else 'unknown'
+    return name if isinstance(name, str) and MODEL.fullmatch(name) and not SECRET.search(name) else 'unknown'
 
 
 def decode_stat_text(raw):

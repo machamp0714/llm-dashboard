@@ -5,7 +5,9 @@ import os
 import subprocess
 import sys
 import time
-from urllib.parse import urlencode
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -183,23 +185,61 @@ def verify_saved_values():
         }]})
 
     save_rows(when, [dict(event, operation=name) for name in ('edit', 'grep', 'glob', 'delegate', 'lsp')])
-    send_logs('omp_local_3', [otlp_log(when + 5, 'b' * 64, model='desk-telemetry')])
+    send_logs('omp_local_3', [otlp_log(when + 5, 'b' * 64, model='desk-telemetry'),
+                            otlp_log(when + 6, 'c' * 64, provider='bad+name', model='bad[1m]',
+                                     event_kind='token_usage', usage_state='observed', input_tokens=3,
+                                     cache_read_tokens=2, cache_write_tokens=1, output_tokens=4, total_tokens=10)])
     query = urlencode({'query': '{agent="omp",event_kind="tool_activity"}', 'start': when + 5, 'end': when + 6})
     with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:
         streams = json.load(response)['data']['result']
     models = [json.loads(line)['model'] for stream in streams for _, line, *_ in stream['values']]
     assert models == ['desk-telemetry'], 'Collector must preserve the allowed model name'
-    before = subprocess.run(probe, capture_output=True, text=True, timeout=10)
-    assert before.returncode == 0 and '値=0件' in before.stdout, 'historical operations and valid models must pass the audit'
+    query = urlencode({'query': '{agent="omp",event_kind="token_usage"}', 'start': when + 6, 'end': when + 7})
+    with urlopen(f'{LOKI}/loki/api/v1/query_range?{query}', timeout=3) as response:
+        streams = json.load(response)['data']['result']
+    response, = (json.loads(line) for stream in streams for _, line, *_ in stream['values'])
+    assert (response['provider'], response['model'], response['total_tokens']) == ('unknown', 'unknown', 10)
+    before = subprocess.run(probe, capture_output=True, text=True, timeout=35)
+    assert before.returncode == 0 and '値=0件' in before.stdout and '未監査=0区間' in before.stdout, \
+        'historical operations and valid models must pass the complete audit'
 
     credential = 'example.sk-' + 'a' * 12
     save_rows(when + 6, [dict(event, session_key='a_filename.ext'), dict(event, operation='rename'),
                          dict(event, operation='/private/example'), dict(event, model=credential)])
-    after = subprocess.run(probe, capture_output=True, text=True, timeout=10)
+    after = subprocess.run(probe, capture_output=True, text=True, timeout=35)
     assert after.returncode == 1 and '形式=0件、値=4件' in after.stdout, 'unapproved values must still fail the privacy audit'
     assert not any(value in after.stdout + after.stderr for value in ('a_filename.ext', 'rename', '/private/example', credential)), \
         'privacy diagnostics must not print rejected values'
-    print('OK: stored values are audited for each allowed key without printing rejected data')
+    class MissingInterval(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            params = parse_qs(urlsplit(self.path).query)
+            seconds = int(params['time'][0]) // 1_000_000_000
+            age = when // 1_000_000_000 - seconds
+            if 4.5 * 86400 < age < 5.5 * 86400:
+                self.send_response(503)
+                self.end_headers()
+                return
+            with urlopen(LOKI + self.path, timeout=3) as upstream:
+                data = upstream.read()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), MissingInterval) as proxy:
+        thread = Thread(target=proxy.serve_forever)
+        thread.start()
+        try:
+            incomplete = subprocess.run([*probe[:2], f'http://127.0.0.1:{proxy.server_port}'],
+                                        capture_output=True, text=True, timeout=35)
+        finally:
+            proxy.shutdown()
+            thread.join()
+    assert incomplete.returncode != 0 and '未監査=1区間' in incomplete.stdout and '件数不明' in incomplete.stdout
+    assert '値=4件' in incomplete.stdout, 'reliable counts from the other intervals must not be discarded'
+    print('OK: privacy audit covers 30 days, preserves valid observations, and fails closed on an unavailable interval')
 
 
 if __name__ == '__main__':
@@ -207,6 +247,8 @@ if __name__ == '__main__':
         verify_receiver()
     elif '--tokens-only' in sys.argv:
         verify_independent_tokens()
+    elif '--privacy-only' in sys.argv:
+        verify_saved_values()
     else:
         verify_reporting_slots()
         verify_receiver()

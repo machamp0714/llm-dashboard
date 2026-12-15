@@ -41,9 +41,9 @@ def fixture(path, timestamp):
         ''')
         db.executemany('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
             (TOP, 'response', timestamp, 'main', 'example', 'first', 10, 5, 2, 3, 20, None),
-            (CHILD, 'response', timestamp + 1, 'subagent', '/private/path', 'sk-synthetic-secret',
+            (CHILD, 'response', timestamp + 1, 'subagent', 'invalid+provider', 'invalid[1m]',
              4, 5, 0, 1, 10, 'fixture-error-not-for-export'),
-            (ADVISOR, 'response', timestamp + 2, 'advisor', 'example', 'next', 1, 0, 0, 1, 2, None),
+            (ADVISOR, 'response', timestamp + 2, 'advisor', 'example.sk', 'x' * 128, 1, 0, 0, 1, 2, None),
             (ORPHAN, 'response', timestamp + 3, 'subagent', 'example', 'next', 0, 0, 0, 0, 0, None),
         ])
         db.execute('INSERT INTO tool_calls VALUES (?,?,?,?,?,?,?,?)',
@@ -623,6 +623,7 @@ def main():
         roles = {e['agent_role']: e for e in parent if e['event_kind'] == 'token_usage'}
         assert {role: e['logical_input_tokens'] for role, e in roles.items()} == {'main':17,'subagent':9,'advisor':1}
         assert (roles['subagent']['provider'], roles['subagent']['model']) == ('unknown','unknown')
+        assert (roles['advisor']['provider'], roles['advisor']['model']) == ('unknown', 'x' * 128)
         orphan, = (e for e in records.values() if 'session_key' not in e)
         assert orphan['attribution'] == 'unknown' and orphan['usage_state'] == 'unknown'
         tool, = (e for e in parent if e['event_kind'] == 'tool_activity')

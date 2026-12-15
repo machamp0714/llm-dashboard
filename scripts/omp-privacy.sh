@@ -5,6 +5,8 @@ loki_url=$1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 end="$(date +%s)"
+day=86400
+days=30
 selector='{agent="omp",schema_version="2"}'
 
 query_count() {
@@ -16,12 +18,6 @@ query_count() {
             else error("Loki count unavailable") end'
 }
 
-observed="$(query_count "sum(count_over_time($selector [30d]))" "$end")"
-if [[ "$observed" == 0 ]]; then
-  echo '  omp schema v2 privacy違反: 形式=0件、値=0件（未受信）'
-  exit 0
-fi
-
 join='[[:space:]]*:[[:space:]]*'
 string='"(?:[^"\\[:cntrl:]]|\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4}))*"'
 scalar='(?:true|false|0|[1-9][0-9]*|'"$string"')'
@@ -29,7 +25,7 @@ keys='agent|client|event_kind|schema_version|source_key|record_key|record_digest
 shape='"(?:'"$keys"')"'"$join$scalar"
 uuid='"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"'
 digest='"[0-9a-f]{64}"'
-name='"[A-Za-z0-9][A-Za-z0-9._:+-]{0,120}(?:\[[A-Za-z0-9]{1,6}\])?"'
+name='"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"'
 decimal_through() {
   local max=$1 low=$2 digit i remaining
   local alternatives="[1-9][0-9]{0,$((${#max}-2))}|$max"
@@ -73,29 +69,57 @@ object() {
 }
 shape="$(object "$shape")"
 known_values="$(IFS='|'; object "(?:${fields[*]})")"
-secret='(?i)"(?:provider|model)"[[:space:]]*:[[:space:]]*"(?:[^"\n]*[._:+-])?(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)(?:[._:+-][^"\n]*)?"|(?i):[[:space:]]*"(?:[^"]*[^"a-z0-9])?sk-[a-z0-9_-]{8,}|(?i):[[:space:]]*"[^"]*(?:akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,})'
+secret='(?i)"(?:provider|model)"[[:space:]]*:[[:space:]]*"(?:[^"\n]*[._:-])?(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token|sk)(?:[._:-][^"\n]*)?"|(?i):[[:space:]]*"(?:[^"]*[^"a-z0-9])?sk-[a-z0-9_-]{8,}|(?i):[[:space:]]*"[^"]*(?:akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,})'
 
 window() {
-  local slot=$1 stamp=$((end - $1 * 3 * 86400))
-  query_count "sum(count_over_time($selector !~ \`$shape\` [3d]))" "$stamp" >"$scratch/shape-$slot"
-  query_count "sum(count_over_time($selector |~ \`$shape\` !~ \`$known_values\` [3d]))" "$stamp" >"$scratch/value-$slot"
-  query_count "sum(count_over_time($selector |~ \`$known_values\` |~ \`$secret\` [3d]))" "$stamp" >"$scratch/secret-$slot"
+  local slot=$1 stamp=$((end - $1 * day)) observed shape_count value_count secret_count
+  local range="[${day}s]"
+  if ! observed="$(query_count "sum(count_over_time($selector $range))" "$stamp")"; then
+    printf 'unknown\n' >"$scratch/failed-$slot"
+  elif (( observed == 0 )); then
+    printf '0 0\n' >"$scratch/done-$slot"
+  elif shape_count="$(query_count "sum(count_over_time($selector !~ \`$shape\` $range))" "$stamp")" &&
+       value_count="$(query_count "sum(count_over_time($selector |~ \`$shape\` !~ \`$known_values\` $range))" "$stamp")" &&
+       secret_count="$(query_count "sum(count_over_time($selector |~ \`$known_values\` |~ \`$secret\` $range))" "$stamp")"; then
+    printf '%d %d\n' "$shape_count" "$((value_count + secret_count))" >"$scratch/done-$slot"
+  else
+    printf '%s\n' "$observed" >"$scratch/failed-$slot"
+  fi
 }
 
-# Keep two windows in flight, without widening Loki's query limits.
-for ((offset = 0; offset < 10; offset += 2)); do
+# LogQL range selectors cover (start, end]; adjacent windows neither overlap nor leave gaps.
+for ((offset = 0; offset < days; offset += 2)); do
   window "$offset" & first=$!
   window "$((offset+1))" & second=$!
-  failed=0
-  wait "$first" || failed=1
-  wait "$second" || failed=1
-  if (( failed )); then
-    echo 'NG: Lokiからomp privacy違反件数を取得できません' >&2
-    exit 1
-  fi
+  wait "$first"
+  wait "$second"
 done
 
-shape_count="$(jq -s 'add' "$scratch"/shape-*)"
-value_count="$(jq -s 'add' "$scratch"/value-* "$scratch"/secret-*)"
-printf '  omp schema v2 privacy違反: 形式=%s件、値=%s件\n' "$shape_count" "$value_count"
-(( shape_count + value_count == 0 ))
+utc() {
+  jq -n -r --argjson stamp "$1" '$stamp | todateiso8601'
+}
+
+shape_count=0
+value_count=0
+audited=0
+printf '  omp schema v2 保存後監査: (%s, %s]（30日）\n' "$(utc "$((end - days * day))")" "$(utc "$end")"
+for ((offset = 0; offset < days; offset++)); do
+  if [[ -f "$scratch/done-$offset" ]]; then
+    read -r shape_found value_found <"$scratch/done-$offset"
+    shape_count=$((shape_count + shape_found))
+    value_count=$((value_count + value_found))
+    audited=$((audited + 1))
+  else
+    stamp=$((end - offset * day))
+    read -r count <"$scratch/failed-$offset"
+    if [[ "$count" == unknown ]]; then
+      count='件数不明'
+    else
+      count="対象${count}件"
+    fi
+    printf '  未監査: (%s, %s]、%s\n' "$(utc "$((stamp - day))")" "$(utc "$stamp")" "$count"
+  fi
+done
+printf '  区間=%d、監査済み=%d区間、未監査=%d区間\n' "$days" "$audited" "$((days - audited))"
+printf '  omp schema v2 privacy違反（監査済み区間）: 形式=%d件、値=%d件\n' "$shape_count" "$value_count"
+(( audited == days && shape_count + value_count == 0 ))

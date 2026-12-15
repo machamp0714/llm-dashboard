@@ -4444,6 +4444,7 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
 fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
   python3 tests/omp-ingestion.py
+  python3 tests/omp-receipt.py --privacy-only
   exit 0
 fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-receipt" ]]; then
