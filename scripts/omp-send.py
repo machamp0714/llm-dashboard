@@ -122,8 +122,9 @@ def initialize(state, slot):
     ''')
     state.execute('BEGIN IMMEDIATE')
     if state.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='unreported'").fetchone():
-        # The previous ledger did not record a slot for its unreported outcomes.
-        state.execute('INSERT INTO delivery_totals SELECT ?, outcome, count FROM unreported', (slot,))
+        # Expiry comes from the registration's marks, not the pending report.
+        state.execute("INSERT INTO delivery_totals SELECT ?, outcome, count FROM unreported WHERE outcome != 'expired'",
+                      (slot,))
         state.execute('DROP TABLE unreported')
     registration = state.execute('SELECT source_key, salt FROM registration').fetchone()
     if registration is None:
@@ -247,7 +248,7 @@ def save_counts(state, slot, counts, changes):
     state.executemany('''
         INSERT INTO delivery_totals VALUES (?, ?, ?)
         ON CONFLICT(slot, outcome) DO UPDATE SET count = count + excluded.count
-    ''', ((slot, outcome, count) for outcome, count in changes.items() if count))
+    ''', ((slot, outcome, count) for outcome, count in changes.items() if count and outcome != 'expired'))
     state.commit()
     counts.update(changes)
 
@@ -292,7 +293,9 @@ def deliver(connection, slot, state, pending, counts, previous_sync, start, end)
 
 
 def report(connection, slot, state, counts):
-    totals = dict(state.execute('SELECT outcome, count FROM delivery_totals WHERE slot = ?', (slot,)))
+    totals = dict(state.execute("SELECT outcome, count FROM delivery_totals WHERE slot = ? AND outcome != 'expired'",
+                                (slot,)))
+    totals['expired'], = state.execute('SELECT count(*) FROM expired_records').fetchone()
     now = str(time.time_ns())
     points = [{'attributes': [attribute('outcome', outcome)], 'timeUnixNano': now,
                'asInt': str(totals.get(outcome, 0))} for outcome in DELIVERY_OUTCOMES]

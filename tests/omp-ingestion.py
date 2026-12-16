@@ -538,12 +538,14 @@ def verify_acknowledgements():
             run(0, accepted=1, late=0, retransmitted=0, failed=0)
             assert log_requests == [(now + 4,)], 'an attribute change to an acknowledged key is not newly late'
 
-            # A previous sender already recorded these outcomes but its metrics
-            # report was never acknowledged. Exercise the persisted upgrade seam.
+            # The old pending report only covers one expiry. The same
+            # registration has two distinct expiry marks in its ledger.
             old_state = work / 'old-state.db'
             with sqlite3.connect(old_state) as db:
+                db.execute('CREATE TABLE expired_records(record_key TEXT PRIMARY KEY)')
+                db.executemany('INSERT INTO expired_records VALUES (?)', [('a' * 64,), ('b' * 64,)])
                 db.execute('CREATE TABLE unreported(outcome TEXT PRIMARY KEY, count INTEGER NOT NULL)')
-                db.executemany('INSERT INTO unreported VALUES (?, ?)', [('expired', 2), ('rejected', 3)])
+                db.executemany('INSERT INTO unreported VALUES (?, ?)', [('expired', 1), ('rejected', 3)])
             env['OMP_TELEMETRY_STATE'] = str(old_state)
             empty = work / 'empty.db'
             fixture(empty, now)
@@ -554,7 +556,7 @@ def verify_acknowledgements():
             for _ in range(2):
                 run(0, accepted=0, expired=0, failed=0)
                 assert not log_requests and reports[-1]['expired'] == 2 and reports[-1]['rejected'] == 3, \
-                    'migration must carry previously unreported counts exactly once'
+                    'reports must count all expiry marks once and retain pending rejection counts'
         finally:
             server.shutdown()
             thread.join()
