@@ -27,7 +27,9 @@ DIRECTIVE = re.compile(r'([a-z_]+)="([A-Za-z0-9._%*+,!()\'~-]*)"')
 LEGACY_SCOPE = re.compile(r' \| llmd_scope="([^"]*)" \| llmd_source="([^"]*)"( \| llmd_unscoped="true")?')
 LOKI_HOST = os.environ.get('LOKI_HOST', 'loki')
 OMP_RECEPTION_VIEW = '{llm_dashboard_view="omp_reception"}'
-HEALTH_METRICS = ('up', 'omp_receiver_events_total', 'omp_receiver_events_start_seconds',
+OMP_SUCCESS_METRIC = 'omp_loki_sent_log_records_total'
+OMP_COLLECTOR_JOB = 'otel-collector-internal'
+HEALTH_METRICS = ('up', OMP_SUCCESS_METRIC, 'target_info',
                   'omp_delivery_last_report_seconds', 'omp_delivery_last_report_status',
                   'agent_telemetry_reception_total', 'agent_telemetry_reception_start_seconds')
 OMP_SCRAPE_GAP_MS = 30_000
@@ -1304,7 +1306,7 @@ def prometheus_data(path):
 def health_samples(start_ms, end_ms):
     # An instant range selector returns native samples, not query_range evaluation points.
     duration = end_ms - start_ms + 1
-    selector = f'{{job=~"omp-delivery|otel-collector",__name__=~"{"|".join(HEALTH_METRICS)}"}}[{duration}ms]'
+    selector = f'{{job=~"omp-delivery|otel-collector|{OMP_COLLECTOR_JOB}",__name__=~"{"|".join(HEALTH_METRICS)}"}}[{duration}ms]'
     data = prometheus_data('/api/v1/query?' + urlencode({
         'query': selector, 'time': f'{end_ms // 1000}.{end_ms % 1000:03d}', 'timeout': f'{QUERY_TIMEOUT}s',
     }))
@@ -1314,8 +1316,14 @@ def health_samples(start_ms, end_ms):
     for series in data['result']:
         labels = series['metric']
         name = labels['__name__']
+        if name == 'target_info':
+            if labels['job'] == OMP_COLLECTOR_JOB and (instance := labels.get('service_instance_id')):
+                epochs = samples.setdefault((name, OMP_COLLECTOR_JOB), {})
+                epochs.update((round(timestamp * 1000), instance) for timestamp, value in series['values']
+                              if value == '1')
+            continue
         source = labels.get('source') or labels.get('agent') or labels['job']
-        if source in OMP_SOURCES or source in LEGACY_AGENTS or source in ('omp-delivery', 'otel-collector'):
+        if source in OMP_SOURCES or source in LEGACY_AGENTS or source in ('omp-delivery', 'otel-collector', OMP_COLLECTOR_JOB):
             samples[name, source] = {round(timestamp * 1000): value for timestamp, value in series['values']}
     return samples
 
@@ -1324,9 +1332,10 @@ def known_omp_sources(end_ms):
     # Retain registered sources even when there are no samples in the selected period.
     minute = 60_000
     result = prometheus_data('/api/v1/series?' + urlencode({
-        'match[]': 'omp_delivery_records_total{job="omp-delivery",outcome="accepted"}',
+        'match[]': ['omp_delivery_records_total{job="omp-delivery",outcome="accepted"}',
+                    f'{OMP_SUCCESS_METRIC}{{job="{OMP_COLLECTOR_JOB}"}}'],
         'start': max(0, end_ms - 90 * 24 * 60 * minute) / 1000, 'end': end_ms / 1000,
-    }))
+    }, doseq=True))
     return {series.get('source') for series in result}
 
 
@@ -1341,15 +1350,13 @@ def continuous_scrapes(scrapes, start, end):
     return last is not None and end - last <= OMP_SCRAPE_GAP_MS
 
 
-def reception_counter(samples, source, job, total_name, epoch_name, start, end):
+def reception_counter(scrapes, totals, epochs, start, end):
     """Return observed increases, latest witnessed increase, and full continuity."""
-    totals = samples.get((total_name, source), {})
-    epochs = samples.get((epoch_name, source), {})
     previous = None
     complete = False
     observed = 0
     last = -1
-    for when, up in samples.get(('up', job), {}).items():
+    for when, up in scrapes.items():
         total, epoch = totals.get(when), epochs.get(when)
         if up != '1' or total is None or epoch in (None, '0'):
             continue
@@ -1412,20 +1419,23 @@ def omp_reception_rows(start_ns, end_ns):
     gap = '判定不能（監視の欠落あり）'
     rows = []
     for agent in LEGACY_AGENTS:
-        count, _, complete = reception_counter(samples, agent, 'otel-collector',
-                                               'agent_telemetry_reception_total',
-                                               'agent_telemetry_reception_start_seconds', start, end)
+        count, _, complete = reception_counter(samples.get(('up', 'otel-collector'), {}),
+                                               samples.get(('agent_telemetry_reception_total', agent), {}),
+                                               samples.get(('agent_telemetry_reception_start_seconds', agent), {}),
+                                               start, end)
         state = ('受信あり' if count else '到着なし（利用なしとは区別できない）') if complete else gap
         rows.append({'source': agent, 'received': count, 'scope': '観測分' if count and not complete else None,
                      'state': state, 'last_log': -1 if log_times is None else log_times.get(agent, -3),
                      'rejected': '未計測', 'expired': '未計測'})
     known.update(source for _, source in samples)
     reports_covered = continuous_scrapes(samples.get(('up', 'omp-delivery'), {}), start, end)
+    collector_scrapes = samples.get(('up', OMP_COLLECTOR_JOB), {})
+    collector_epochs = samples.get(('target_info', OMP_COLLECTOR_JOB), {})
     for source in OMP_SOURCES:
         if source not in known and source != 'omp_local':
             continue
-        count, last, complete = reception_counter(samples, source, 'omp-delivery', 'omp_receiver_events_total',
-                                                   'omp_receiver_events_start_seconds', start, end)
+        count, last, complete = reception_counter(collector_scrapes, samples.get((OMP_SUCCESS_METRIC, source), {}),
+                                                   collector_epochs, start, end)
         reports = samples.get(('omp_delivery_last_report_seconds', source), {})
         statuses = samples.get(('omp_delivery_last_report_status', source), {})
         state = ('受信あり' if count else '未受信') if complete else gap

@@ -93,19 +93,19 @@ def reception_rows(start_ms, end_ms):
 def print_health_gap_fixture(start_seconds):
     """OpenMetrics input for promtool; skips two scrapes without waiting on wall time."""
     times = (0, 15, 60, 75, 90)
-    job = 'job="omp-delivery"'
-    for offset in times:
-        print(f'up{{{job}}} 1 {start_seconds + offset}')
-    for source, totals, epochs in (
-        ('omp_local', (10, 10, 14, 14, 14), (1, 1, 1, 1, 1)),
-        ('omp_local_2', (10, 10, 14, 14, 14), (1, 1, 2, 2, 2)),
-        ('omp_local_3', (8, 8), (1, 1)),
-    ):
-        labels = f'{job},source="{source}"'
-        for offset, count, epoch in zip(times, totals, epochs):
-            print(f'omp_receiver_events_total{{{labels}}} {count} {start_seconds + offset}')
-            print(f'omp_receiver_events_start_seconds{{{labels}}} {epoch} {start_seconds + offset}')
-    idle = f'{job},source="omp_local_3"'
+    job = 'job="otel-collector-internal"'
+    for window, source in ((0, 'omp_local'), (120, 'omp_local_2')):
+        for i, (offset, count) in enumerate(zip(times, (10, 10, 14, 14, 14))):
+            when = start_seconds + window + offset
+            instance = 'restarted' if window and i >= 2 else 'initial'
+            print(f'up{{{job}}} 1 {when}')
+            print(f'target_info{{{job},service_instance_id="{instance}"}} 1 {when}')
+            print(f'omp_loki_sent_log_records_total{{{job},source="{source}"}} {count} {when}')
+    for offset in times[:2]:
+        when = start_seconds + offset
+        print(f'omp_loki_sent_log_records_total{{{job},source="omp_local_3"}} 8 {when}')
+        print(f'up{{job="omp-delivery"}} 1 {when}')
+    idle = 'job="omp-delivery",source="omp_local_3"'
     print(f'omp_delivery_last_report_seconds{{{idle}}} {start_seconds + 15} {start_seconds + 15}')
     print(f'omp_delivery_last_report_status{{{idle}}} 0 {start_seconds + 15}')
     print('# EOF')
@@ -126,7 +126,7 @@ def verify_health_gaps(start_seconds, finding):
         same = rows['omp_local']
         assert (same['received'], same['scope'], same['state'], same['last_reception']) == (
             4, '観測分', gap, -1), 'the same epoch proves four arrivals, but not their receipt time'
-        reset = rows['omp_local_2']
+        reset = reception_rows(start + 120_000, start + 210_000)['omp_local_2']
         assert (reset['received'], reset['state'], reset['last_reception']) == (
             None, gap, -1), 'different counter epochs cannot prove an increase'
         crossing = reception_rows(start + 30_000, start + 90_000)['omp_local']
@@ -136,7 +136,7 @@ def verify_health_gaps(start_seconds, finding):
 
 
 def verify_reception_time():
-    slot = 'omp_local_5'
+    slot, peer = 'omp_local_5', 'omp_local_4'
     when = time.time_ns() // 1_000_000 - 1_000
 
     def send_legacy(stamp, event_id):
@@ -164,20 +164,23 @@ def verify_reception_time():
             time.sleep(0.3)
         raise AssertionError('the legacy receiver counter did not reach the isolated Prometheus scrape')
 
-    def wait_for_scrape(counter, report_after=0):
-        selector = (f'{{job="omp-delivery",source="{slot}",'
-                    '__name__=~"omp_receiver_events_total|omp_delivery_last_report_seconds"}[2m]')
+    def wait_for_scrape(counter, report_after=0, scrape_after=0):
+        selector = (f'{{source=~"{slot}|{peer}",'
+                    '__name__=~"omp_loki_sent_log_records_total|omp_delivery_last_report_seconds"}[2m]')
         params = urlencode({'query': selector})
         deadline = time.monotonic() + 18
         while time.monotonic() < deadline:
             with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
-                metrics = {row['metric']['__name__']: row['values'] for row in json.load(response)['data']['result']}
-            report = metrics.get('omp_delivery_last_report_seconds', ())
-            events_ = metrics.get('omp_receiver_events_total', ())
-            if report and events_:
-                timestamp, value = report[-1]
-                if float(value) > report_after and events_[-1][0] == timestamp and int(events_[-1][1]) == counter:
-                    return round(timestamp * 1000), round(float(value) * 1000)
+                metrics = {(row['metric']['__name__'], row['metric']['source']): row['values']
+                           for row in json.load(response)['data']['result']}
+            report = metrics.get(('omp_delivery_last_report_seconds', slot), ())
+            events_ = metrics.get(('omp_loki_sent_log_records_total', slot), ())
+            other = metrics.get(('omp_loki_sent_log_records_total', peer), ())
+            if report and events_ and other:
+                report_stamp, value = report[-1]
+                success_stamp, count = events_[-1]
+                if float(value) > report_after and success_stamp >= scrape_after and int(count) == counter:
+                    return events_, round(float(value) * 1000), round(max(success_stamp, report_stamp, other[-1][0]) * 1000)
             time.sleep(0.3)
         raise AssertionError('the expected event total and report did not reach an isolated Prometheus scrape')
 
@@ -188,9 +191,12 @@ def verify_reception_time():
         env = dict(os.environ, OMP_STATS_DB=str(stats), OMP_TELEMETRY_STATE=str(work / 'state.db'),
                    OMP_TELEMETRY_SLOT=slot, OMP_STATS_SYNC='true', OTLP_HTTP_PORT=str(urlsplit(OTLP).port))
 
-        def run(accepted):
-            result = subprocess.run([sys.executable, 'scripts/omp-send.py'], env=env,
-                                    capture_output=True, text=True, timeout=4, check=True)
+        def run(accepted, *, source=slot, failed=False):
+            sender_env = env if source == slot else dict(env, OMP_TELEMETRY_SLOT=source,
+                                                        OMP_TELEMETRY_STATE=str(work / 'peer-state.db'))
+            result = subprocess.run([sys.executable, 'scripts/omp-send.py'], env=sender_env,
+                                    capture_output=True, text=True, timeout=10)
+            assert result.returncode == int(failed)
             assert f'accepted={accepted}' in result.stdout.split(), 'unexpected receipt fixture delivery'
 
         with urlopen(f'{LEGACY_METRICS}/metrics', timeout=2) as response:
@@ -201,8 +207,9 @@ def verify_reception_time():
         send_legacy(initial_legacy_stamp, 'health-legacy-first')
         legacy_first, legacy_before = legacy_scrape(initial_legacy_stamp, previous_legacy_total)
         run(5)
-        first, first_report = wait_for_scrape(5)
-        observed = reception_rows(when, first + 1)[slot]
+        run(5, source=peer)
+        _, first_report, first_end = wait_for_scrape(5)
+        observed = reception_rows(when, first_end + 1)[slot]
         assert observed['last_reception'] == -1, 'the first nonzero value is not an observed increase'
         assert observed['last_report'] == first_report
 
@@ -212,27 +219,66 @@ def verify_reception_time():
         second_legacy_stamp = time.time_ns() // 1_000_000
         send_legacy(second_legacy_stamp, 'health-legacy-second')
         run(1)
-        second, second_report = wait_for_scrape(6, first_report / 1000)
-        assert 14_500 <= second - first <= 15_500, 'the isolated stack must scrape every 15 seconds'
-        assert reception_rows(when, second + 1)[slot]['last_reception'] == second, \
+        samples, second_report, second_end = wait_for_scrape(6, first_report / 1000)
+        (previous, baseline), (stamp, _) = samples[-2:]
+        second = round(stamp * 1000)
+        assert int(baseline) == 5 and 14.5 <= stamp - previous <= 15.5, 'the isolated stack must scrape every 15 seconds'
+        assert reception_rows(when, second_end + 1)[slot]['last_reception'] == second, \
             'last reception must be the native timestamp of the scrape that observed the increase'
+        unchanged = reception_rows(first_end + 1, second_end + 1)[peer]
+        assert (unchanged['received'], unchanged['last_reception']) == (0, -1), \
+            'a successful delivery cannot advance another source'
 
         run(0)
-        third, third_report = wait_for_scrape(6, second_report / 1000)
-        observed = reception_rows(when, third + 1)[slot]
+        samples, third_report, third_end = wait_for_scrape(6, second_report / 1000, second / 1000 + 0.001)
+        third = round(samples[-1][0] * 1000)
+        observed = reception_rows(when, third_end + 1)[slot]
         assert third > second and observed['last_report'] == third_report > second_report
         assert observed['last_reception'] == second, 'a later report-only scrape cannot change the reception time'
-        idle = reception_rows(second + 1, third + 1)[slot]
+        idle = reception_rows(max(second, second_report) + 1, third_end + 1)[slot]
         assert idle['state'] == '利用なし' and idle['received'] == 0, 'complete monitoring preserves a successful idle report'
-        quiet = reception_rows(third + 1, third + 5)[slot]
+        quiet_start = max(third, third_report) + 1
+        quiet = reception_rows(quiet_start, quiet_start + 4)[slot]
         assert quiet['state'] == '未受信' and quiet['received'] == 0, 'a verified quiet range is unreceived, not idle'
         legacy_second, _ = legacy_scrape(second_legacy_stamp, legacy_before)
         legacy = reception_rows(legacy_first + 1, legacy_second + 1)['claude_code']
         assert legacy['received'] == 1 and legacy['last_log'] == second_legacy_stamp
-        missing = reception_rows(when, third + 31_000)[slot]
+        missing = reception_rows(when, third_end + 31_000)[slot]
         assert missing['last_reception'] == -1, 'a monitoring gap makes the latest reception indeterminate'
         assert missing['received'] == 1 and missing['scope'] == '観測分'
-    print('OK: actual Health query returns the 15-second native increment scrape, not a bucket or report time')
+
+        with sqlite3.connect(stats) as db:
+            db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (TOP, 'not accepted while offline', when + 6, 'main', 'example', 'first', 2, 0, 0, 1, 3, None))
+
+        def delivered():
+            with sqlite3.connect(env['OMP_TELEMETRY_STATE']) as db:
+                return db.execute('SELECT count(*) FROM delivered').fetchone()[0]
+
+        compose = ['docker', 'compose', '-p', 'cc-telemetry-test', '-f', 'tests/compose.yml']
+        acknowledged = delivered()
+        subprocess.run([*compose, 'stop', 'loki-test'], check=True, capture_output=True, timeout=10)
+        try:
+            run(0, failed=True)
+            failed_at = time.time_ns() // 1_000_000
+            assert delivered() == acknowledged
+            params = urlencode({'query': 'up{job="otel-collector-internal"}[1m]'})
+            deadline = time.monotonic() + 18
+            while time.monotonic() < deadline:
+                with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
+                    series = json.load(response)['data']['result']
+                if series and (stamp := round(series[0]['values'][-1][0] * 1000)) >= failed_at:
+                    break
+                time.sleep(0.3)
+            else:
+                raise AssertionError('Prometheus did not scrape after the failed isolated delivery')
+            rows = reception_rows(when, stamp + 1)
+            assert (rows[slot]['received'], rows[slot]['last_reception']) == (1, second), \
+                'a delivery with zero accepted records must not advance last reception'
+            assert rows[peer]['last_reception'] == -1, 'the other source must stay unchanged'
+        finally:
+            subprocess.run([*compose, 'start', 'loki-test'], check=True, capture_output=True, timeout=28)
+    print('OK: Health advances only the successful source at the native 15-second scrape; reports and zero-accepted failure do not advance it')
 
 
 def verify_health():

@@ -572,10 +572,6 @@ processors:
   transform/omp_receipt_metrics:
     error_mode: propagate
     metric_statements:
-      - context: datapoint
-        statements:
-          # The count connector stamps the end but leaves the start unset.
-          - set(start_time_unix_nano, time_unix_nano - 1) where metric.name == "omp.receiver.events"
       - context: scope
         statements: *clear_omp_scope
       - context: resource
@@ -587,7 +583,6 @@ processors:
       - context: metric
         statements:
           # Keep a reset witness even if the first count after a restart exceeds the last count before it.
-          - copy_metric(name="omp.receiver.events.start.seconds") where name == "omp.receiver.events"
           - copy_metric(name="agent.telemetry.reception.start.seconds") where name == "agent.telemetry.reception"
           - set(description, "受信カウンターの起点") where IsMatch(name, "\\.start\\.seconds$")
           - convert_sum_to_gauge() where IsMatch(name, "\\.start\\.seconds$")
