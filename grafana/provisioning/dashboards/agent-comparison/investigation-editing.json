@@ -190,7 +190,7 @@
       "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^(Value|Claude Code|Codex|omp)$/", "values": false}, "textMode": "auto"},
       "transformations": [
         {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
-        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^unique_"}}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["unique_claude_code", "unique_codex", "unique_omp"]}}},
         {"id": "organize", "options": {"renameByName": {"unique_claude_code": "Claude Code", "unique_codex": "Codex", "unique_omp": "omp"}}}
       ],
       "targets": [
@@ -332,7 +332,7 @@
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [
         {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
-        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^search_"}}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["search_claude_code", "search_codex"]}}},
         {"id": "organize", "options": {"renameByName": {"search_claude_code": "Claude Code", "search_codex": "Codex"}}}
       ],
       "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
@@ -348,7 +348,7 @@
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [
         {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
-        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^write_"}}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["write_claude_code", "write_codex"]}}},
         {"id": "organize", "options": {"renameByName": {"write_claude_code": "Claude Code", "write_codex": "Codex"}}}
       ],
       "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
@@ -365,7 +365,7 @@
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [
         {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
-        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^external_"}}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["external_claude_code", "external_codex"]}}},
         {"id": "organize", "options": {"renameByName": {"external_claude_code": "Claude Code", "external_codex": "Codex"}}}
       ],
       "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
@@ -382,7 +382,7 @@
       "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "showUnfilled": true, "valueMode": "color"},
       "transformations": [
         {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
-        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^confidence_"}}},
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["confidence_claude_code_exact", "confidence_claude_code_heuristic", "confidence_codex_exact", "confidence_codex_heuristic"]}}},
         {"id": "renameByRegex", "options": {"regex": "^confidence_claude_code_(.*)$", "renamePattern": "Claude Code / $1"}},
         {"id": "renameByRegex", "options": {"regex": "^confidence_codex_(.*)$", "renamePattern": "Codex / $1"}}
       ],
