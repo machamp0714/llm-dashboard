@@ -3561,15 +3561,26 @@ EOF
   echo 'OK: unconfirmed legacy identities do not inflate selected-session action counts or file lower bounds'
 }
 
+assert_confirmed_behavior_writes() {
+  local result="$tmp_dir/behavior-confirmed-writes.json"
+  run_behavior_loki_query "$investigation_dashboard_path" "Write Events" A "$result"
+  # The Collector marks the Claude write and one Codex write partial.
+  if ! jq -e '[.data.result[] | [.metric.agent, (.value[1] | tonumber)]] == [["codex", 1]]' \
+    "$result" >/dev/null; then
+    echo 'NG: Write Events must keep the confirmed Codex write and exclude both partial writes' >&2
+    jq -c '.data.result' "$result" >&2
+    return 1
+  fi
+}
+
 assert_behavior_dashboard_runtime() {
   local first_edit_file="$tmp_dir/behavior-first-edit.json"
 
-  python3 tests/session-query.py --legacy-reference
   assert_confirmed_legacy_actions
+  assert_confirmed_behavior_writes
+  python3 tests/session-query.py --legacy-reference
   assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk claude_code 2
   assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk codex 1
-  assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
-  assert_behavior_agent_value write-codex "$investigation_dashboard_path" "Write Events" A codex 2
 
   run_behavior_loki_query "$investigation_dashboard_path" "最初の編集までの時間" A "$first_edit_file"
   if ! jq -e '
