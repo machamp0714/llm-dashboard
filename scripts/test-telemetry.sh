@@ -12,12 +12,14 @@ telemetry_health_dashboard_path="${TELEMETRY_HEALTH_DASHBOARD_PATH:-grafana/prov
 legacy_tools_dashboard_path="${LEGACY_TOOLS_DASHBOARD_PATH:-grafana/provisioning/dashboards/json/tools-activity.json}"
 grafana_test_container="cc-telemetry-test-grafana"
 prometheus_test_container="cc-telemetry-test-prometheus"
+privacy_loki_test_container="cc-telemetry-test-privacy-loki"
 tokens_cache_query_start=""
 tokens_cache_query_end=""
 
 cleanup() {
   docker rm -f "$grafana_test_container" >/dev/null 2>&1 || true
   docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
+  docker rm -f "$privacy_loki_test_container" >/dev/null 2>&1 || true
   "${test_compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   if [[ -n "$tmp_dir" ]]; then
     rm -rf "$tmp_dir"
@@ -3060,6 +3062,10 @@ assert_session_selection_query_stats() {
 start_session_health_prometheus() {
   local deadline=$((SECONDS + 60))
   local ready_file="$tmp_dir/session-health-prometheus-ready.txt"
+  local fixture_flags=()
+  if [[ $# -eq 1 ]]; then
+    fixture_flags=(--user 0 -v "$1:/prometheus")
+  fi
 
   docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
   docker run --rm -d \
@@ -3068,6 +3074,7 @@ start_session_health_prometheus() {
     --network-alias prometheus \
     -p 127.0.0.1:13090:9090 \
     -v "$PWD/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+    ${fixture_flags[@]+"${fixture_flags[@]}"} \
     "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
     --config.file=/etc/prometheus/prometheus.yml \
     --storage.tsdb.path=/prometheus >/dev/null
@@ -3081,6 +3088,40 @@ start_session_health_prometheus() {
 
   echo 'NG: session/health用Prometheus 3.1.0が60秒以内にreadyになりません' >&2
   docker logs "$prometheus_test_container" >&2 || true
+  return 1
+}
+
+assert_receiver_health_boundaries() {
+  local start="$(($(date +%s) - 240))"
+  local tsdb="$tmp_dir/health-gap-tsdb"
+  mkdir "$tsdb"
+  python3 -IB tests/omp-ingestion.py --print-health-gap-fixture "$start" >"$tmp_dir/health-gap.prom"
+  docker run --rm --network none --user 0 -v "$tmp_dir:/fixture" --entrypoint /bin/promtool \
+    "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
+    tsdb create-blocks-from openmetrics /fixture/health-gap.prom /fixture/health-gap-tsdb >/dev/null
+  start_session_health_prometheus "$tsdb"
+  python3 -IB tests/omp-ingestion.py --health-gap-only "$start" SP08
+  python3 -IB tests/omp-ingestion.py --health-gap-only "$start" SP13
+  python3 -IB tests/omp-ingestion.py --health-gap-only "$start" Q14-R2
+  python3 -IB tests/omp-ingestion.py --collector-refusals-only
+}
+
+assert_stored_privacy_metadata() {
+  # The probe deliberately stores violations, so it needs a separate empty Loki.
+  docker run --rm -d --name "$privacy_loki_test_container" \
+    --network cc-telemetry-test_default -p 127.0.0.1::3100 -v /loki \
+    -v "$PWD/loki/config.yaml:/etc/loki/config.yaml:ro" \
+    "${LOKI_IMAGE:-grafana/loki:3.3.2}" -config.file=/etc/loki/config.yaml >/dev/null
+  local url="http://$(docker port "$privacy_loki_test_container" 3100/tcp)"
+  local deadline=$((SECONDS + 25))
+  while (( SECONDS < deadline )); do
+    if curl -fsS --max-time 1 "$url/ready" >/dev/null 2>&1; then
+      python3 -IB tests/omp-privacy.py "$url"
+      return
+    fi
+    sleep 1
+  done
+  echo 'NG: isolated Loki for privacy metadata did not become ready' >&2
   return 1
 }
 
@@ -3149,6 +3190,7 @@ run_session_health_prometheus_query() {
   }
   query="${query//\$__range/$range}"
   query="${query//\$__interval/1m}"
+  query="${query//\$\{__from\}/$(( ($(date +%s) - 3600) * 1000 ))}"
 
   if ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13090/api/v1/query >"$result_file" \
@@ -3253,6 +3295,8 @@ run_session_health_runtime_test() {
   wait_for_session_health_component_targets
   wait_for_session_health_counter_samples
   assert_session_health_prometheus_runtime
+  python3 tests/omp-ingestion.py --health-only
+  python3 tests/omp-ingestion.py --receipt-time-only
   assert_session_health_legacy_loki_parser
   assert_session_comparison_runtime_values
   assert_session_selection_query_stats
@@ -3408,7 +3452,17 @@ run_behavior_loki_query() {
   local query
 
   query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id" "$workspace")"
-  if ! curl -sS -G --data-urlencode "query=$query" \
+  if [[ "$query" == *llmd_scope* ]]; then
+    query="${query//\$\{session:percentencode\}/}"
+    query="${query//\$\{source:percentencode\}/.*}"
+    "${test_compose[@]}" exec -T session-query-test python3 -c '
+import sys
+from urllib.parse import urlencode
+from urllib.request import urlopen
+with urlopen("http://127.0.0.1:8080/loki/api/v1/query?" + urlencode({"query":sys.argv[1]}), timeout=8) as response:
+    print(response.read().decode())
+' "$query" >"$result_file"
+  elif ! curl -sS -G --data-urlencode "query=$query" \
     http://127.0.0.1:13100/loki/api/v1/query >"$result_file"; then
     echo "NG: behavior queryをLokiへ送信できません: $title/$ref_id" >&2
     return 1
@@ -3473,9 +3527,10 @@ assert_behavior_loki_query_parser() {
 
   jq -r '
     .panels[]
-    | select(.datasource.uid == "loki")
+    | select(.datasource.uid == "loki" or .datasource.uid == "loki-session")
     | .title as $title
     | .targets[]?
+    | select(.expr | startswith("{llm_dashboard_view=") | not)
     | [$title, .refId]
     | @tsv
   ' "$investigation_dashboard_path" >"$query_file"
@@ -3504,15 +3559,8 @@ assert_behavior_loki_query_parser() {
 assert_behavior_dashboard_runtime() {
   local first_edit_file="$tmp_dir/behavior-first-edit.json"
 
-  assert_behavior_agent_value reference-claude "$investigation_dashboard_path" "Reference Events" A claude_code 3
-  assert_behavior_agent_value reference-codex "$investigation_dashboard_path" "Reference Events" A codex 1
-  assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A claude_code 2
-  assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A codex 1
-  assert_behavior_agent_value coverage-claude "$investigation_dashboard_path" "Reference Coverage Ratio" A claude_code 100
-  assert_behavior_agent_value coverage-codex "$investigation_dashboard_path" "Reference Coverage Ratio" A codex 100
-  assert_behavior_agent_value reread-claude "$investigation_dashboard_path" "Reread Count / Ratio" A claude_code 1
-  assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
-  assert_behavior_agent_value write-codex "$investigation_dashboard_path" "Write Events" A codex 2
+  python3 -IB tests/scoped-tool-actions.py --behavior-only
+  python3 tests/session-query.py --legacy-reference
 
   run_behavior_loki_query "$investigation_dashboard_path" "最初の編集までの時間" A "$first_edit_file"
   if ! jq -e '
@@ -4428,6 +4476,60 @@ assert_queue_recovery() {
 
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
+  python3 tests/session-query.py
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "confirmed-legacy-actions" ]]; then
+  python3 -IB tests/scoped-tool-actions.py
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "measurement-boundaries" ]]; then
+  python3 tests/session-query.py --measurement-boundaries
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "completion-boundaries" ]]; then
+  python3 tests/session-query.py --completion-boundaries
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "ranking-boundaries" ]]; then
+  python3 tests/session-query.py --ranking-boundaries
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp" ]]; then
+  python3 tests/omp-ingestion.py
+  python3 tests/omp-receipt.py --privacy-only
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-receipt" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --acknowledgements-only
+  python3 tests/omp-receipt.py
+  python3 tests/omp-ingestion.py --health-only
+  python3 tests/omp-ingestion.py --receipt-time-only
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-health" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --health
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-reception-time" ]]; then
+  start_session_health_prometheus
+  python3 tests/omp-ingestion.py --receipt-time-only
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "receiver-health-boundaries" ]]; then
+  assert_receiver_health_boundaries
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-privacy-metadata" ]]; then
+  assert_stored_privacy_metadata
+  exit 0
+fi
+python3 tests/session-query.py
+python3 -IB tests/scoped-tool-actions.py
+python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
 
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then
@@ -4585,3 +4687,7 @@ assert_queue_recovery || task5_failures=1
 if (( task5_failures != 0 )); then
   exit 1
 fi
+
+python3 tests/omp-receipt.py
+assert_receiver_health_boundaries
+assert_stored_privacy_metadata

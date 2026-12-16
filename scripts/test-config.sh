@@ -152,6 +152,41 @@ elif [[ "$arguments" == *'/api/v1/label/__name__/values'* ]]; then
   else
     printf '%s\n' '{"status":"success","data":["claude_code_token_usage_tokens_total","codex_api_request_total","agent_telemetry_events_total","otelcol_process_uptime"]}'
   fi
+elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'schema_version="2"'* ]]; then
+  fixture=''
+  case "$scenario" in
+    privacy-omp-safe) fixture='{"agent":"omp","schema_version":"2","model":"desk-telemetry","seq":1}' ;;
+    privacy-omp-path) fixture='{"agent":"omp","schema_version":"2","model":"/fixture/local/path","seq":1}' ;;
+    privacy-omp-title) fixture='{"agent":"omp","schema_version":"2","title":"fixture","seq":1}' ;;
+  esac
+  count=0
+  if [[ -n "$fixture" ]]; then
+    query='' stamp=''
+    for argument in "$@"; do
+      case "$argument" in
+        query=*) query=${argument#query=} ;;
+        time=*000000000) stamp=${argument#time=}; stamp=${stamp%000000000} ;;
+      esac
+    done
+    [[ "$stamp" =~ ^[0-9]+$ && "$query" =~ \ \[([0-9]+)s\]\)\)$ ]] || exit 96
+    range_seconds=${BASH_REMATCH[1]}
+    # Loki evaluates a range as (start, end]; the fixture belongs to one day.
+    if (( stamp - range_seconds < TASK10_OMP_FIXTURE_TIME && TASK10_OMP_FIXTURE_TIME <= stamp )); then
+      count="$(ruby - "$fixture" "$query" <<'RUBY'
+fixture, query = ARGV
+# These fixtures have the same safe dimensions regardless of their body.
+line = query.include?(" | line_format ") ? '"agent":"omp" "schema_version":"2" ' : fixture
+conditions = query.scan(/(!~|\|~)\s*`([^`]*)`/)
+puts conditions.all? { |operator, pattern| Regexp.new(pattern).match?(line) == (operator == "|~") } ? 1 : 0
+RUBY
+)"
+    fi
+  fi
+  if [[ "$count" == 1 ]]; then
+    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"1"]}]}}'
+  else
+    printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
+  fi
 elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$scenario" == privacy-* ]]; then
   case "$scenario" in
     privacy-key-raw-exact) fixture='{"raw":"redacted"}' ;;
@@ -205,6 +240,7 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'|~'* && "$sc
     privacy-safe) fixture='{"event_id":"hash","source_event":"event","normalization_status":"ok","session_id":"opaque","turn_id":"opaque","success":true,"event_timestamp":1,"model":"gpt","workspace":"repo","workspace_basis":"resource","originator":"cli","session_source":"exec","duration_ms":1,"app_version":"1","approval_policy":"ask","sandbox_policy":"read-only","approval_decision":"approved","attempt":1,"usage_scope":"model_response","input_tokens":8,"cached_input_tokens":4,"cache_write_input_tokens":2,"output_tokens":3,"reasoning_output_tokens":1,"reported_total_tokens":11,"logical_input_tokens":12,"uncached_input_tokens":8,"derived_total_tokens":15,"operation":"search","tool_native":"Search","file_path":"src/main.rb","target_paths":["src/main.rb"],"path_scope":"workspace","reference_confidence":"exact","search_pattern":"literal","command_category":"shell","detection_source":"native","targets_truncated":false}' ;;
     privacy-safe-risk-adaptive) fixture='{"skill_name":"risk-adaptive-engineering"}' ;;
     privacy-safe-tasks-keeper) fixture='{"agent_name":"tasks-keeper"}' ;;
+    privacy-omp-*) fixture='{}' ;;
     *) exit 96 ;;
   esac
 
@@ -252,6 +288,7 @@ run_task10_make() {
   PATH="$task10_fake_bin:$PATH" \
     TASK10_FAKE_LOG="$task10_fake_log" \
     TASK10_FAKE_SCENARIO="$scenario" \
+    TASK10_OMP_FIXTURE_TIME="$(date +%s)" \
     make --no-print-directory "$target" >"$output_file" 2>&1
 }
 
@@ -315,25 +352,39 @@ privacy_failure_scenarios=(
   privacy-value-rooted-backslash privacy-value-file-uri privacy-value-remote-file-uri
   privacy-value-sk privacy-value-segment-sk privacy-value-api-key
   privacy-value-password privacy-value-bearer privacy-value-aws privacy-value-github privacy-value-email
+  privacy-omp-path privacy-omp-title
 )
 for scenario in "${privacy_failure_scenarios[@]}"; do
   failure_output="$task10_tmp_dir/$scenario.out"
   if run_task10_make "$scenario" smoke "$failure_output"; then
     echo "NG: make smokeが${scenario}を失敗として扱いません" >&2
     task10_failures=1
-  elif ! grep -Eq 'privacy.*1件|1件.*privacy' "$failure_output"; then
-    echo "NG: make smokeが${scenario}の件数だけを報告しません" >&2
-    task10_failures=1
+  else
+    case "$scenario" in
+      privacy-omp-path) expected='  本文: 形式=0件、値=1件' ;;
+      privacy-omp-title) expected='  本文: 形式=1件、値=0件' ;;
+      *) expected='' ;;
+    esac
+    if [[ -n "$expected" ]]; then
+      if ! grep -Fxq "$expected" "$failure_output"; then
+        echo "NG: make smokeが${scenario}の違反分類と件数を報告しません" >&2
+        task10_failures=1
+      fi
+    elif ! grep -Eq 'privacy.*1件|1件.*privacy' "$failure_output"; then
+      echo "NG: make smokeが${scenario}の件数だけを報告しません" >&2
+      task10_failures=1
+    fi
   fi
 done
 
-for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keeper; do
+for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keeper privacy-omp-safe; do
   privacy_safe_output="$task10_tmp_dir/$scenario.out"
   if ! run_task10_make "$scenario" smoke "$privacy_safe_output"; then
     echo "NG: make smokeがsafe fieldをprivacy違反として扱います: $scenario" >&2
     sed -n '1,120p' "$privacy_safe_output" >&2
     task10_failures=1
-  elif ! grep -q '禁止key/valueなし' "$privacy_safe_output"; then
+  elif ! grep -q '禁止key/valueなし' "$privacy_safe_output" ||
+       { [[ "$scenario" == privacy-omp-safe ]] && ! grep -Fxq '  本文: 形式=0件、値=0件' "$privacy_safe_output"; }; then
     echo "NG: make smokeがsafe fieldのprivacy監査成功を報告しません: $scenario" >&2
     task10_failures=1
   fi
@@ -409,10 +460,11 @@ if ! jq -e '
 fi
 
 if ! ruby -ryaml -e '
-  pipelines = YAML.safe_load_file("otelcol/config.yaml").dig("service", "pipelines")
+  pipelines = YAML.safe_load_file("otelcol/config.yaml", aliases: true).dig("service", "pipelines")
   expected_native = {
     "receivers" => ["otlp"],
-    "processors" => ["filter/drop_reserved_count_metric", "transform/classify_metrics", "transform/sanitize_metrics", "batch"],
+    "processors" => ["filter/drop_omp", "filter/drop_reserved_count_metric",
+      "transform/classify_metrics", "transform/sanitize_metrics", "batch"],
     "exporters" => ["prometheus"]
   }
   expected_count = {

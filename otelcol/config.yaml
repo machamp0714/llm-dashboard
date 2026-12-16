@@ -9,6 +9,11 @@ receivers:
 processors:
   batch:
     timeout: 5s
+  deltatocumulative/omp_receipts:
+    # All series use bounded slot, outcome and reason labels.
+    max_stale: 2160h
+  deltatocumulative/legacy_reception:
+    max_stale: 2160h
 
 connectors:
   count/normalized_logs:
@@ -19,12 +24,42 @@ connectors:
           - key: agent
           - key: client
           - key: event_kind
+  count/legacy_reception:
+    logs:
+      agent.telemetry.reception:
+        description: 旧観測元別の正規化済み受信件数
+        attributes:
+          - key: agent
+  routing/omp:
+    match_once: true
+    table:
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local"', pipelines: [logs/omp_local]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_2"', pipelines: [logs/omp_local_2]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_3"', pipelines: [logs/omp_local_3]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_4"', pipelines: [logs/omp_local_4]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_5"', pipelines: [logs/omp_local_5]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_6"', pipelines: [logs/omp_local_6]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_7"', pipelines: [logs/omp_local_7]}
+      - {condition: 'attributes["llmd.omp.slot"] == "omp_local_8"', pipelines: [logs/omp_local_8]}
+  count/omp_receipts:
+    logs:
+      omp.receiver.records:
+        description: ompの再送の印が付いた有効な到着と不正の件数
+        conditions:
+          - 'attributes["outcome"] != nil'
+        attributes:
+          - key: source
+          - key: reason
+          - key: outcome
 
 exporters:
   prometheus:
     endpoint: 0.0.0.0:8889
     resource_to_telemetry_conversion:
       enabled: true
+  prometheus/omp_delivery:
+    endpoint: 0.0.0.0:8890
+    metric_expiration: 2160h
   otlphttp/loki:
     endpoint: http://loki:3100/otlp
     tls:
@@ -39,6 +74,22 @@ exporters:
       initial_interval: 1s
       max_interval: 30s
       max_elapsed_time: 10m
+  # Each registered slot has an independent native success counter.
+  otlphttp/loki_omp_local: &omp_loki
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+    sending_queue:
+      enabled: false
+    retry_on_failure:
+      enabled: false
+  otlphttp/loki_omp_local_2: *omp_loki
+  otlphttp/loki_omp_local_3: *omp_loki
+  otlphttp/loki_omp_local_4: *omp_loki
+  otlphttp/loki_omp_local_5: *omp_loki
+  otlphttp/loki_omp_local_6: *omp_loki
+  otlphttp/loki_omp_local_7: *omp_loki
+  otlphttp/loki_omp_local_8: *omp_loki
 
 extensions:
   health_check:
@@ -56,11 +107,22 @@ service:
     metrics/native:
       receivers: [otlp]
       processors:
+        - filter/drop_omp
         - filter/drop_reserved_count_metric
         - transform/classify_metrics
         - transform/sanitize_metrics
         - batch
       exporters: [prometheus]
+    metrics/omp_delivery:
+      receivers: [otlp]
+      processors:
+        - filter/only_omp_delivery
+        - transform/omp_delivery
+      exporters: [prometheus/omp_delivery]
+    metrics/omp_receipts:
+      receivers: [count/omp_receipts]
+      processors: [transform/omp_receipt_metrics, deltatocumulative/omp_receipts]
+      exporters: [prometheus/omp_delivery]
     metrics/count:
       receivers: [count/normalized_logs]
       processors:
@@ -68,9 +130,15 @@ service:
         - filter/drop_invalid_count_metrics
         - batch
       exporters: [prometheus]
+    metrics/legacy_reception:
+      receivers: [count/legacy_reception]
+      processors: [transform/rebuild_count_metrics, filter/drop_invalid_count_metrics,
+                   deltatocumulative/legacy_reception, transform/receiver_epoch]
+      exporters: [prometheus]
     logs:
       receivers: [otlp]
       processors:
+        - filter/drop_omp
         - filter/drop_sensitive_events
         - transform/normalize_logs
         - filter/drop_unsafe
@@ -81,9 +149,53 @@ service:
     logs/normalized_count:
       receivers: [otlp]
       processors:
+        - filter/drop_omp
         - filter/drop_sensitive_events
         - transform/normalize_logs
         - filter/drop_unsafe
         - transform/finalize_logs
         - batch
-      exporters: [count/normalized_logs]
+      exporters: [count/normalized_logs, count/legacy_reception]
+    logs/omp:
+      receivers: [otlp]
+      processors: [filter/only_omp, transform/inspect_omp, filter/drop_invalid_omp]
+      exporters: [routing/omp]
+    logs/omp_local:
+      receivers: &omp_input [routing/omp]
+      processors: &omp_normalize [transform/normalize_omp, transform/finalize_logs, groupbyattrs/normalized_labels]
+      exporters: [otlphttp/loki_omp_local]
+    logs/omp_local_2:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_2]
+    logs/omp_local_3:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_3]
+    logs/omp_local_4:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_4]
+    logs/omp_local_5:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_5]
+    logs/omp_local_6:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_6]
+    logs/omp_local_7:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_7]
+    logs/omp_local_8:
+      receivers: *omp_input
+      processors: *omp_normalize
+      exporters: [otlphttp/loki_omp_local_8]
+    logs/omp_receipts:
+      receivers: [otlp]
+      processors:
+        - filter/only_omp
+        - transform/inspect_omp
+        - transform/record_omp_receipt
+      exporters: [count/omp_receipts]

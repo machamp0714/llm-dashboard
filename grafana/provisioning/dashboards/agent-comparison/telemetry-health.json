@@ -225,12 +225,12 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Last seen by agent / client",
+      "title": "最終ログ観測（エージェント・クライアント別）",
       "gridPos": {
         "h": 7,
-        "w": 12,
+        "w": 7,
         "x": 0,
-        "y": 6
+        "y": 13
       },
       "description": "N/A: 選択期間に正規化eventが未観測。0: timestamp 0は有効値として扱いません。agent/client別のLoki entry timestampで、source clockには依存しません。",
       "datasource": {
@@ -300,16 +300,52 @@
       }
     },
     {
+      "id": 15,
+      "type": "table",
+      "title": "観測元ごとの受信状態",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 6 },
+      "description": "件数は選択期間内に受信カウンターの増加を確認した分です。条件による絞り込みは適用しません。取得成功と件数の連続性を期間の両端まで30秒以内で確認できない場合、受信の有無は「判定不能（監視の欠落あり）」で、確認できた増加だけを「観測分」とします。欠落中に増加した時刻は示しません。Claude Code・Codex の最終ログ観測は Loki の時刻です。観測元別の拒否・期限外は区別できないため未計測で、拒否は下の「全観測元の合計」を参照してください。omp の「利用なし」は、受信の監視が途切れず、最後の配送報告が新規0件で成功した場合だけ表示します。omp の最終受信は、観測元別の同期 Loki exporter の送信成功カウンタの増加を Prometheus が観測した時刻（15秒間隔）です。失敗配送や他の観測元の成功では進みません。欠落の前後でカウンタの起点と累積値が同じなら、それまでに確認した最終受信を表示します。カウンタの起点が変わって最新の増加を確認できなければ、最終受信は判定不能です。最終報告は Collector に報告が届いた時刻で、報告だけでは最終受信は進みません。N/A: 表示できる値がありません。",
+      "datasource": { "type": "loki", "uid": "loki-session" },
+      "targets": [
+        { "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 10, "expr": "{llm_dashboard_view=\"omp_reception\"}" }
+      ],
+      "transformations": [
+        { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+        { "id": "organize", "options": {
+          "indexByName": { "source": 0, "received": 1, "scope": 2, "state": 3, "rejected": 4, "expired": 5, "last_log": 6, "last_reception": 7, "last_report": 8 },
+          "renameByName": {
+            "source": "観測元", "received": "受信件数", "scope": "件数の範囲", "state": "状態",
+            "rejected": "拒否", "expired": "期限外", "last_log": "最終ログ観測",
+            "last_reception": "最終受信（Prometheus が増加を観測した時刻）", "last_report": "最終報告"
+          }
+        } }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "N/A",
+          "mappings": [
+            { "type": "value", "options": {
+              "-1": { "text": "判定不能" }, "-2": { "text": "期間内の報告なし" }, "-3": { "text": "期間内のログなし" }
+            } }
+          ]
+        },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": "^最終" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }
+        ]
+      },
+      "options": { "showHeader": true }
+    },
+    {
       "id": 4,
       "type": "bargauge",
       "title": "Accepted / refused records",
       "gridPos": {
         "h": 7,
-        "w": 12,
-        "x": 12,
-        "y": 6
+        "w": 17,
+        "x": 7,
+        "y": 13
       },
-      "description": "N/A: receiver counter未観測。0: 選択期間のincreaseが0で受信/拒否なし。累積currentではなくdashboard選択期間の差分です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
+      "description": "Collector 全体の件数は選択期間の差分です。拒否は OTLP 受信口で拒否した全観測元の合計で、Loki への非同期配送の失敗は含めません。omp の受理確認、拒否確認、再送試行、期限外、遅延は送信側の累積です。「Loki への送信成功」は観測元別の同期 exporter の累積で、Loki が成功応答を返さなかった配送は入りません。受信口で除外した不正な記録は理由別に数えます。受信口は過去の到着内容と照合しないため、実際に同じ内容が複数回届いた件数は未計測です。代わりに、送信元の印が付いた有効な到着を「再送の到着（参考）」として示します。選択期間内に再送の到着の累積を取得できなければ値を表示しません。Loki に物理的に何回保存されたかは配送の計数から分からないため、その重複も未計測です。再送の到着は保存の成否や使用量の重複排除を表しません。送信成功の累積は Collector の再起動でリセットされます。受信口の再送到着と不正の累積は、Collector の再起動か90日間の無更新でリセットされます。Collector の内部メトリクスは version 0.116.1 の :8888/metrics で確認できます。N/A: 表示できる値がありません。どの件数もトークン数ではありません。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -319,21 +355,84 @@
           "refId": "A",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "Accepted",
+          "legendFormat": "Collector 全体 受理",
           "expr": "sum(increase(otelcol_receiver_accepted_log_records{receiver=\"otlp\"}[$__range]))"
         },
         {
           "refId": "B",
           "queryType": "instant",
           "instant": true,
-          "legendFormat": "Refused",
+          "legendFormat": "Collector 拒否（全観測元の合計）",
           "expr": "sum(increase(otelcol_receiver_refused_log_records{receiver=\"otlp\"}[$__range]))"
+        },
+        {
+          "refId": "E", "queryType": "instant", "instant": true,
+          "legendFormat": "{{source}} 受理確認",
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"accepted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
+        },
+        {
+          "refId": "F", "queryType": "instant", "instant": true,
+          "legendFormat": "{{source}} 拒否確認",
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"rejected\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
+        },
+        {
+          "refId": "G", "queryType": "instant", "instant": true,
+          "legendFormat": "{{source}} 再送試行",
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"retransmitted\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
+        },
+        {
+          "refId": "H", "queryType": "instant", "instant": true,
+          "legendFormat": "{{source}} 期限外",
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"expired\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
+        },
+        {
+          "refId": "J", "queryType": "instant", "instant": true,
+          "legendFormat": "{{source}} 遅延",
+          "expr": "last_over_time(omp_delivery_records_total{outcome=\"late\"}[$__range]) and on(source) (last_over_time(omp_delivery_last_report_seconds[$__range]) >= ${__from} / 1000)"
+        },
+        {
+          "refId": "K",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 保存先の物理重複",
+          "expr": "(-2 + 0 * (last_over_time(omp_loki_sent_log_records_total[$__range]) or on(source) last_over_time(omp_delivery_last_report_seconds[$__range]))) or on() vector(-2)"
+        },
+        {
+          "refId": "L",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 受信時の不正（{{reason}}）",
+          "expr": "omp_receiver_records_total{outcome=\"invalid\"} and last_over_time(omp_receiver_records_total{outcome=\"invalid\"}[$__range])"
+        },
+        {
+          "refId": "M",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 再送の到着（参考）",
+          "expr": "last_over_time(omp_receiver_records_total{outcome=\"retransmitted\"}[$__range])"
+        },
+        {
+          "refId": "N",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} 受信口の実際の重複",
+          "expr": "(-2 + 0 * (last_over_time(omp_loki_sent_log_records_total[$__range]) or on(source) last_over_time(omp_delivery_last_report_seconds[$__range]))) or on() vector(-2)"
+        },
+        {
+          "refId": "O",
+          "queryType": "instant",
+          "instant": true,
+          "legendFormat": "{{source}} Loki への送信成功",
+          "expr": "last_over_time(omp_loki_sent_log_records_total[$__range])"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "N/A"
+          "noValue": "N/A",
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "未受信" }, "-2": { "text": "未計測" } } }
+          ]
         },
         "overrides": [
           {
@@ -390,7 +489,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 20
       },
       "collapsed": false,
       "panels": []
@@ -403,7 +502,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 14
+        "y": 21
       },
       "description": "N/A: filter counter未観測。0: 選択期間のincreaseが0でfilter破棄なし。logsとdatapointsを別seriesにします。累積currentではなくdashboard選択期間の差分です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
@@ -487,7 +586,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 14
+        "y": 21
       },
       "description": "N/A: 正規化event未観測。0: complete eventを観測してpartialが0なら問題なし。normalization_status=partialをevent_idで重複排除します。",
       "datasource": {
@@ -564,7 +663,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 14
+        "y": 21
       },
       "description": "N/A: 対象field未観測。0: provider catalog内event/clientの既知値を観測してunknownが0なら問題なし。AはJSON本文のunknown_event=true（event名欠損・不正・既知providerのcatalog外schema drift）、Bはindexed client=unknownを数え、両者を混同せずevent_idで重複排除します。unknown_eventはindexed labelではありません。",
       "datasource": {
@@ -647,7 +746,7 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 28
       },
       "description": "N/A: usage_scope=model_responseのtoken event未観測。0: model_response eventを観測し、必須field欠損/不一致なし。Aはlogical_input_tokens / output_tokens / derived_total_tokensのいずれかが欠損、Bはreported_total_tokensとderived_total_tokensがともにある場合の不一致をevent_idで重複排除します。Codexのusage_scope=turnはmodel_response派生errorへ含めません。",
       "datasource": {
@@ -730,7 +829,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 35
       },
       "collapsed": false,
       "panels": []
@@ -743,7 +842,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 29
+        "y": 36
       },
       "description": "N/A: queue metric未観測。0: size=0は観測済みで送信待ちなし。capacityは固定batch上限です。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
@@ -826,7 +925,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 29
+        "y": 36
       },
       "description": "N/A: exporter metric未観測。0: 選択期間のfailure increaseまたはqueue gaugeが0で異常なし。AはLoki exporterのlog record送信失敗counter、BはPrometheus exporterのmetric point送信失敗counterを選択期間差分で表示し、CだけはLoki送信待ちqueueの現在値をretry圧力として表示します。0.116.1には観測可能なLoki in-flight retry専用familyがないため推測名を置きません。Collector 0.116.1の実endpointで確認したmetricです。metric名はversion依存のため、更新時はDocker network内部の:8888/metricsで再確認します。",
       "datasource": {
@@ -916,7 +1015,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 43
       },
       "collapsed": false,
       "panels": []
@@ -929,7 +1028,7 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 37
+        "y": 44
       },
       "description": "N/A: scrape job/series未観測。0=Down、1=Up。Downと未観測を同じ0へ補完しません。Loki / Prometheus / Collector exporter / Collector internalの実targetを表示します。",
       "datasource": {

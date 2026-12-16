@@ -153,9 +153,14 @@ query_loki() {
   local loki_url=$1
   local query=$2
   local result_file=$3
+  local eval_at="${4-}"
+  local -a timing=()
+  if [[ -n "$eval_at" ]]; then
+    timing=(--max-time 12 --data-urlencode "time=${eval_at}000000000")
+  fi
 
   if ! curl -fsS -G "$loki_url/loki/api/v1/query" \
-    --data-urlencode "query=$query" >"$result_file"; then
+    --data-urlencode "query=$query" ${timing[@]+"${timing[@]}"} >"$result_file"; then
     echo 'NG: Loki query APIへ接続できません' >&2
     return 1
   fi
@@ -222,6 +227,7 @@ run_smoke() {
   print_metric_summary
   print_log_summary
   assert_schema_privacy
+  bash "$(dirname "${BASH_SOURCE[0]}")/omp-privacy.sh" "$(loki_endpoint)"
   echo 'smoke summary: health/API/privacy=OK、未受信は上記参照'
 }
 

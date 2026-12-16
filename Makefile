@@ -1,4 +1,4 @@
-.PHONY: up down reload logs ps smoke smoke-live names test-config test-dashboards test-telemetry test
+.PHONY: up down reload logs ps smoke smoke-live names omp-send omp-schedule-install omp-schedule-uninstall test-config test-dashboards test-telemetry test
 
 up:
 	docker compose up -d
@@ -23,6 +23,15 @@ smoke-live:
 
 names:
 	bash scripts/smoke.sh names
+
+omp-send:
+	@python3 scripts/omp-send.py
+
+omp-schedule-install:
+	@python3 scripts/omp-schedule.py install
+
+omp-schedule-uninstall:
+	@python3 scripts/omp-schedule.py uninstall
 
 test-config:
 	bash scripts/test-config.sh

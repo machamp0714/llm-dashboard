@@ -35,6 +35,7 @@ services:
       - 127.0.0.1:14318:4318
       - 127.0.0.1:18889:8889
       - 127.0.0.1:18888:8888
+      - 127.0.0.1:18890:8890
     depends_on:
       otelcol-storage-init:
         condition: service_completed_successfully
@@ -54,10 +55,33 @@ services:
       - 127.0.0.1:13100:3100
     healthcheck:
       test: [CMD, wget, -q, -O-, http://localhost:3100/ready]
+      interval: 1s
+      timeout: 2s
+      retries: 20
     networks:
       default:
         aliases:
           - loki
+
+  session-query-test:
+    image: python:3.13.11-alpine3.23
+    environment:
+      SESSION_QUERY_ROW_LIMIT: "24"
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["python3", "-B", "/app/session-query.py"]
+    volumes:
+      - ../scripts/session-query.py:/app/session-query.py:ro
+    depends_on:
+      loki-test:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - session-query
 
 volumes:
   otelcol-test-data: {}

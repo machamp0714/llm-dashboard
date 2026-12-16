@@ -5,6 +5,7 @@
   "schemaVersion": 39,
   "version": 1,
   "editable": false,
+  "preload": true,
   "graphTooltip": 1,
   "refresh": false,
   "tags": [
@@ -28,8 +29,8 @@
           "type": "loki",
           "uid": "loki"
         },
-        "query": "label_values({schema_version=\"1\"}, agent)",
-        "definition": "label_values({schema_version=\"1\"}, agent)",
+        "query": "label_values({schema_version=~\"1|2\"}, agent)",
+        "definition": "label_values({schema_version=~\"1|2\"}, agent)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -54,8 +55,8 @@
           "type": "loki",
           "uid": "loki"
         },
-        "query": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
-        "definition": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "query": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
+        "definition": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -105,10 +106,10 @@
         "type": "query",
         "datasource": {
           "type": "loki",
-          "uid": "loki"
+          "uid": "loki-session"
         },
-        "query": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
-        "definition": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
+        "query": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "definition": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -124,7 +125,31 @@
             "$__all"
           ]
         },
-        "regex": "/model=\"([^\"]+)\"/"
+        "regex": ""
+      },
+      {
+        "name": "provider", "label": "提供元", "type": "query",
+        "datasource": { "type": "loki", "uid": "loki-session" },
+        "query": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, provider)",
+        "definition": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, provider)",
+        "includeAll": true, "multi": true, "allValue": ".*", "refresh": 2, "sort": 1,
+        "current": { "selected": true, "text": "All", "value": "$__all" }, "options": []
+      },
+      {
+        "name": "source", "label": "観測元", "type": "query",
+        "datasource": { "type": "loki", "uid": "loki-session" },
+        "query": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, source)",
+        "definition": "label_values({llm_dashboard_options=\"token_usage\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, source)",
+        "includeAll": true, "multi": true, "allValue": ".*", "refresh": 2, "sort": 1,
+        "current": { "selected": true, "text": "All", "value": "$__all" }, "options": []
+      },
+      {
+        "name": "session", "label": "session", "type": "textbox", "hide": 0,
+        "query": "", "current": { "text": "", "value": "" }
+      },
+      {
+        "name": "session_scope", "type": "textbox", "hide": 2,
+        "query": "", "current": { "text": "", "value": "" }
       },
       {
         "name": "originator",
@@ -179,6 +204,16 @@
           ]
         },
         "regex": "/session_source=\"([^\"]+)\"/"
+      },
+      {
+        "name": "llmd_snapshot", "type": "query", "hide": 2, "skipUrlSync": true, "refresh": 2,
+        "datasource": { "type": "loki", "uid": "loki-session-refresh" },
+        "query": {
+          "type": 0,
+          "refId": "SessionSnapshot",
+          "stream": "{agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\"}"
+        },
+        "options": []
       }
     ]
   },
@@ -1504,6 +1539,168 @@
             "regex": "^codex(.*)$",
             "renamePattern": "Codex$1"
           }
+        }
+      ]
+    },
+    {
+      "id": 17, "type": "row", "title": "セッションの入力を見直す", "collapsed": true,
+      "gridPos": { "x": 0, "y": 58, "w": 24, "h": 1 },
+      "panels": [
+        {
+          "id": 18, "type": "table", "title": "対象と集計の状態",
+          "description": "棒：表示N／順位対象M、内訳欠損K、順位対象外（キー未確認）J。表：対象T（M＋K＋J＝T）。内訳欠損を優先して一度だけ数えます。同一キーと連番は問い合わせ時点の保持範囲で照合します。保持期間外は未照合です。取得分の場合、全体順位・対象総数・内訳欠損数は不明です。キーの無い応答はセッション数に含めません。",
+          "gridPos": { "x": 0, "y": 59, "w": 24, "h": 4 },
+          "datasource": { "type": "loki", "uid": "loki-session" },
+          "targets": [{
+            "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
+            "expr": "{llm_dashboard_view=\"session_counts\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
+          }],
+          "transformations": [
+            { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+            { "id": "organize", "options": {
+              "excludeByName": { "ranked_count": true, "missing_count": true, "unverified_count": true, "total_count": true },
+              "indexByName": { "bar_summary": 0, "table_summary": 1, "session_filter": 2, "unattributed": 3, "state": 4 },
+              "renameByName": { "bar_summary": "棒の対象", "table_summary": "表の対象", "session_filter": "セッション条件", "unattributed": "セッションキーの無い応答", "state": "状態" }
+            } }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "棒の対象" }, "properties": [{ "id": "custom.minWidth", "value": 500 }] }
+            ]
+          },
+          "options": { "showHeader": true }
+        },
+        {
+          "id": 19, "type": "barchart", "title": "非キャッシュ入力の上位",
+          "description": "内訳のそろうセッションを最大10件表示します。問い合わせが不完全な場合は順位を出しません。キャッシュ書込は非キャッシュ入力に含まれます。",
+          "gridPos": { "x": 0, "y": 63, "w": 24, "h": 11 },
+          "datasource": { "type": "loki", "uid": "loki-session" },
+          "targets": [{
+            "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
+            "expr": "{llm_dashboard_view=\"session_bars\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
+          }],
+          "transformations": [
+            { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+            { "id": "sortBy", "options": { "sort": [{ "field": "order", "desc": false }] } },
+            { "id": "filterFieldsByName", "options": { "include": { "names": ["bar_label", "cached", "uncached"] } } },
+            { "id": "organize", "options": {
+              "indexByName": { "bar_label": 0, "cached": 1, "uncached": 2 },
+              "renameByName": { "bar_label": "セッション", "cached": "キャッシュ読込", "uncached": "非キャッシュ入力" }
+            } }
+          ],
+          "fieldConfig": {
+            "defaults": { "unit": "short" },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "セッション" }, "properties": [{ "id": "unit", "value": "string" }] },
+              { "matcher": { "id": "byName", "options": "キャッシュ読込" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#4C9BE8" } }] },
+              { "matcher": { "id": "byName", "options": "非キャッシュ入力" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#D97757" } }] }
+            ]
+          },
+          "options": { "orientation": "horizontal", "stacking": "normal", "xField": "セッション", "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+        },
+        {
+          "id": 20, "type": "table", "title": "期間内のセッション",
+          "description": "1セッション1行。値は期間内に指標ごとの同一性・帰属・値を確認できた観測分です。確認できない観測は参考の件数と理由を並べ、確定値には使いません。保持期間外は未照合です。照合できず取得分しかないときは期間や条件を絞ってください。最初と最後の観測時刻は、帰属が確認できた保存済みのイベントから求めます。端末での実際の開始・終了は未計測です。",
+          "gridPos": { "x": 0, "y": 74, "w": 24, "h": 15 },
+          "datasource": { "type": "loki", "uid": "loki-session" },
+          "targets": [{
+            "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
+            "expr": "{llm_dashboard_view=\"session_table\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
+          }],
+          "transformations": [
+            { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+            { "id": "sortBy", "options": { "sort": [{ "field": "order", "desc": false }] } },
+            { "id": "organize", "options": {
+              "excludeByName": {
+                "source": true, "session_key": true, "order": true, "complete": true, "input_breakdown_complete": true,
+                "time_conflicts": true, "membership_unknown": true, "attribution_conflicts": true, "identity_unconfirmed": true
+              },
+              "indexByName": {
+                "session": 0, "source_display": 1, "agent": 2, "model_breakdown": 3, "scope": 4,
+                "logical": 5, "logical_observed": 6, "cached": 7, "cached_observed": 8,
+                "uncached": 9, "uncached_observed": 10, "cache_ratio": 11, "observed": 12,
+                "responses": 13, "output": 14, "output_observed": 15, "missing_reason": 16,
+                "main": 17, "main_observed": 18, "subagent": 19, "subagent_observed": 20,
+                "advisor": 21, "advisor_observed": 22, "coverage": 23,
+                "first_seen": 24, "last_seen": 25, "time_observed": 26, "reference_count": 27, "rate_scope": 28,
+                "span_attribution_conflicts": 29, "terminal_times": 30, "span_status": 31
+              },
+              "renameByName": {
+                "session": "セッション", "source_display": "観測元", "agent": "エージェント", "model_breakdown": "モデル別", "scope": "範囲",
+                "logical": "論理入力", "logical_observed": "論理入力の観測件数",
+                "cached": "キャッシュ読込", "cached_observed": "読込の観測件数",
+                "uncached": "非キャッシュ入力", "uncached_observed": "非キャッシュ入力の観測件数",
+                "cache_ratio": "読込率", "observed": "内訳観測件数",
+                "responses": "応答数", "output": "出力", "output_observed": "出力の観測件数", "missing_reason": "欠損の理由",
+                "main": "main の非キャッシュ入力", "main_observed": "main の観測件数",
+                "subagent": "subagent の非キャッシュ入力", "subagent_observed": "subagent の観測件数",
+                "advisor": "advisor の非キャッシュ入力", "advisor_observed": "advisor の観測件数",
+                "coverage": "内訳の観測率", "first_seen": "最初の観測時刻", "last_seen": "最後の観測時刻",
+                "time_observed": "時刻の観測件数", "reference_count": "参考件数", "rate_scope": "率の対象",
+                "span_attribution_conflicts": "帰属競合", "terminal_times": "端末での実際の開始・終了", "span_status": "時刻の範囲"
+              }
+            } }
+          ],
+          "fieldConfig": {
+            "defaults": { "noValue": "不明" },
+            "overrides": [
+              { "matcher": { "id": "byRegexp", "options": "^(読込率|内訳の観測率)$" }, "properties": [{ "id": "unit", "value": "percentunit" }] },
+              { "matcher": { "id": "byRegexp", "options": "^(最初|最後)の観測時刻$" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] },
+              { "matcher": { "id": "byRegexp", "options": "^(action|model)_url$" }, "properties": [{ "id": "custom.hidden", "value": true }] },
+              { "matcher": { "id": "byName", "options": "モデル別" }, "properties": [
+                { "id": "links", "value": [{ "title": "同じセッションの提供元・モデル別の応答", "url": "${__data.fields[\"model_url\"]:raw}", "targetBlank": false }] }
+              ] },
+              { "matcher": { "id": "byName", "options": "セッション" }, "properties": [
+                { "id": "links", "value": [{ "title": "同じセッションの調査・編集行動", "url": "${__data.fields[\"action_url\"]:raw}", "targetBlank": false }] }
+              ] }
+            ]
+          },
+          "options": { "showHeader": true, "footer": { "enablePagination": true } }
+        },
+        {
+          "id": 21, "type": "table", "title": "提供元・モデル別の応答",
+          "description": "セッション表の「モデル別」から選んだ一つのセッションを、提供元とモデルの組ごとに表示します。現在の提供元・モデル条件を引き継ぎます。",
+          "gridPos": { "x": 0, "y": 89, "w": 24, "h": 10 },
+          "datasource": { "type": "loki", "uid": "loki-session" },
+          "targets": [{
+            "refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000,
+            "expr": "{llm_dashboard_view=\"session_models\"} | label_format snapshot=\"${llmd_snapshot:raw}\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\", session_scope=\"${session_scope:percentencode}\""
+          }],
+          "transformations": [
+            { "id": "extractFields", "options": { "source": "Line", "format": "json", "replace": true } },
+            { "id": "organize", "options": {
+              "excludeByName": {
+                "agent": true, "source": true, "session_key": true, "complete": true, "input_breakdown_complete": true,
+                "time_conflicts": true, "membership_unknown": true, "attribution_conflicts": true, "identity_unconfirmed": true,
+                "main": true, "main_observed": true, "subagent": true, "subagent_observed": true,
+                "advisor": true, "advisor_observed": true, "first_seen": true, "last_seen": true, "time_observed": true
+              },
+              "indexByName": {
+                "session": 0, "provider": 1, "model": 2, "scope": 3,
+                "logical": 4, "logical_observed": 5, "cached": 6, "cached_observed": 7,
+                "uncached": 8, "uncached_observed": 9, "cache_ratio": 10, "observed": 11,
+                "output": 12, "output_observed": 13, "responses": 14, "coverage": 15, "missing_reason": 16,
+                "reference_count": 17, "rate_scope": 18
+              },
+              "renameByName": {
+                "session": "セッション", "provider": "提供元", "model": "モデル", "scope": "範囲",
+                "logical": "論理入力", "logical_observed": "論理入力の観測件数",
+                "cached": "キャッシュ読込", "cached_observed": "読込の観測件数",
+                "uncached": "非キャッシュ入力", "uncached_observed": "非キャッシュ入力の観測件数",
+                "cache_ratio": "読込率", "observed": "内訳観測件数",
+                "output": "出力", "output_observed": "出力の観測件数", "responses": "応答数",
+                "coverage": "内訳の観測率", "missing_reason": "欠損の理由", "reference_count": "参考件数", "rate_scope": "率の対象"
+              }
+            } }
+          ],
+          "fieldConfig": {
+            "defaults": { "noValue": "不明" },
+            "overrides": [
+              { "matcher": { "id": "byRegexp", "options": "^(読込率|内訳の観測率)$" }, "properties": [{ "id": "unit", "value": "percentunit" }] }
+            ]
+          },
+          "options": { "showHeader": true, "footer": { "enablePagination": true } }
         }
       ]
     }

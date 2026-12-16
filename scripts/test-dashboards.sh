@@ -11,7 +11,7 @@ autonomy_reliability_path = File.join(comparison_root, "autonomy-reliability.jso
 session_comparison_path = File.join(comparison_root, "session-comparison.json")
 telemetry_health_path = File.join(comparison_root, "telemetry-health.json")
 legacy_tools_path = File.join(dashboard_root, "json", "tools-activity.json")
-allowed_datasource_uids = %w[prometheus loki].freeze
+allowed_datasource_uids = %w[prometheus loki loki-session loki-session-refresh].freeze
 allowed_loki_labels = %w[agent client event_kind tool_category success schema_version].freeze
 high_cardinality_fields = %w[workspace model originator session_source].freeze
 common_variables = %w[workspace agent client model originator session_source].freeze
@@ -210,7 +210,7 @@ dashboards.each do |path, dashboard|
     next unless datasource.is_a?(Hash) && datasource.key?("type")
 
     assert_contract(
-      datasource["type"] == uid,
+      datasource["type"] == (uid.start_with?("loki-session") ? "loki" : uid),
       "datasource type と UID が一致しません: #{path}: #{datasource.inspect}"
     )
   end
@@ -230,23 +230,35 @@ comparison_dashboards.each do |path, dashboard|
     assert_contract(variable["type"] == "query", "#{name} variable がquery型ではありません: #{path}")
     assert_contract(variable["includeAll"] == true, "#{name} variable にAllがありません: #{path}")
     assert_contract(variable["allValue"] == ".*", "#{name} variable のAllが正規表現ではありません: #{path}")
-    assert_contract(datasource_uid(variable["datasource"]) == "loki", "#{name} variable がLokiを参照していません: #{path}")
+    assert_contract(%w[loki loki-session].include?(datasource_uid(variable["datasource"])), "#{name} variable がLokiを参照していません: #{path}")
   end
 
   agent_query = dashboard_query(variables_by_name.fetch("agent"))
   client_query = dashboard_query(variables_by_name.fetch("client"))
+  session_view = [tokens_cache_path, investigation_editing_path, autonomy_reliability_path].include?(path)
+  session_schema = session_view ? /schema_version(?:="1"|=~"1\|2")/ : /schema_version="1"/
   assert_contract(
-    agent_query.match?(/label_values\(\{[^}]*schema_version="1"[^}]*\},\s*agent\)/),
+    agent_query.match?(/label_values\(\{[^}]*#{session_schema}[^}]*\},\s*agent\)/),
     "agent variable がschema 1のlabel queryではありません: #{path}"
   )
   assert_contract(
-    client_query.match?(/label_values\(\{[^}]*schema_version="1"[^}]*agent=~"\$agent"[^}]*\},\s*client\)/),
+    client_query.match?(/label_values\(\{[^}]*#{session_schema}[^}]*agent=~"\$agent"[^}]*\},\s*client\)/),
     "client variable がagent連動のlabel queryではありません: #{path}"
   )
 
   high_cardinality_fields.each do |field|
     variable = variables_by_name.fetch(field)
     query = dashboard_query(variable)
+    if datasource_uid(variable["datasource"]) == "loki-session"
+      kind = case path
+             when tokens_cache_path then "token_usage"
+             when autonomy_reliability_path then "autonomy"
+             else "tool_activity"
+             end
+      expected = %(label_values({llm_dashboard_options="#{kind}", agent="${agent:percentencode}", client="${client:percentencode}", workspace="${workspace:percentencode}"}, #{field}))
+      assert_contract(query == expected, "#{field} variable がagent/client/workspaceに応じた候補を参照していません: #{path}")
+      next
+    end
     assert_contract(query.start_with?("query_result("), "#{field} variable がquery resultではありません: #{path}")
     assert_contract(query.include?("sum by (#{field})"), "#{field} variable が値別集計ではありません: #{path}")
     assert_contract(query.include?("count_over_time("), "#{field} variable が期間内の実値を取得していません: #{path}")
@@ -269,10 +281,10 @@ comparison_dashboards.each do |path, dashboard|
 
   loki_queries = []
   variables.each do |variable|
-    loki_queries << dashboard_query(variable) if datasource_uid(variable["datasource"]) == "loki"
+    loki_queries << dashboard_query(variable) if %w[loki loki-session].include?(datasource_uid(variable["datasource"]))
   end
   Array(dashboard["panels"]).each do |panel|
-    next unless datasource_uid(panel["datasource"]) == "loki"
+    next unless %w[loki loki-session].include?(datasource_uid(panel["datasource"]))
 
     loki_queries.concat(panel_expressions(panel))
   end
@@ -284,7 +296,10 @@ comparison_dashboards.each do |path, dashboard|
     selectors = query_without_templates.scan(/\{([^{}]*)\}/).flatten
     assert_contract(!selectors.empty?, "Loki query にstream selectorがありません: #{path}: #{query}")
     selectors.each do |selector|
-      assert_contract(selector.include?('schema_version="1"'), "Loki query がschema_version=1を起点にしていません: #{path}: #{query}")
+      next if selector.match?(/\Allm_dashboard_view="[a-z_]+"\z/)
+      next if selector.match?(/\Allm_dashboard_options="(?:token_usage|tool_activity|autonomy)", agent="", client="", workspace=""\z/)
+      schema_ok = selector.match?(session_schema) || (session_view && selector.include?('schema_version="2"'))
+      assert_contract(schema_ok, "Loki query が承認されたスキーマを起点にしていません: #{path}: #{query}")
       labels = selector.scan(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:!?=~?)/).flatten
       unexpected_labels = labels - allowed_loki_labels
       assert_contract(unexpected_labels.empty?, "Loki indexed selectorに高cardinality labelがあります: #{path}: #{unexpected_labels.join(', ')}")
@@ -439,9 +454,42 @@ assert_contract(token_data_panels.length == required_token_panel_titles.length, 
 
 token_row_titles = Array(tokens_cache["panels"]).select { |panel| panel["type"] == "row" }.map { |panel| panel["title"] }
 assert_contract(
-  token_row_titles == ["Volume", "Cache efficiency", "Warm behavior", "Data quality"],
+  token_row_titles == ["Volume", "Cache efficiency", "Warm behavior", "Data quality", "セッションの入力を見直す"],
   "token/cache rowの順序が不正です: #{token_row_titles.join(' -> ')}"
 )
+
+session_row = tokens_cache.fetch("panels").find { |panel| panel["title"] == "セッションの入力を見直す" }
+assert_contract(session_row["collapsed"] && session_row.fetch("panels").map { |panel| panel["type"] } == %w[table barchart table table], "セッション行が標準の折りたたみ棒・表ではありません")
+snapshot = tokens_cache.dig("templating", "list").find { |variable| variable["name"] == "llmd_snapshot" }
+assert_contract(
+  snapshot && snapshot["skipUrlSync"] && datasource_uid(snapshot["datasource"]) == "loki-session-refresh" &&
+    session_row.fetch("panels").all? { |panel| panel_expressions(panel).any? { |query| query.include?('${llmd_snapshot:raw}') } },
+  "セッション行の各パネルが同じ更新の観測結果を参照していません"
+)
+session_bar = session_row.fetch("panels")[1]
+session_table = session_row.fetch("panels").find { |panel| panel["title"] == "期間内のセッション" }
+session_counts = session_row.fetch("panels").find { |panel| panel["title"] == "対象と集計の状態" }
+session_box = tokens_cache.dig("templating", "list").find { |variable| variable["name"] == "session" }
+assert_contract(session_box && session_box["type"] == "textbox" && session_box["hide"].to_i.zero?,
+                "セッション条件を上部の入力欄で確認・解除できません")
+count_fields = session_counts.fetch("transformations").find { |step| step["id"] == "organize" }.dig("options", "renameByName")
+assert_contract(
+  %w[bar_summary table_summary session_filter].all? { |field| count_fields.key?(field) } &&
+    session_counts.fetch("description").include?("棒：表示N／順位対象M、内訳欠損K、順位対象外（キー未確認）J。表：対象T"),
+  "棒・表の件数の内訳と適用中のセッション条件がありません"
+)
+source_column = session_table.fetch("transformations").find { |step| step["id"] == "organize" }.fetch("options")
+assert_contract(
+  source_column.dig("renameByName", "source_display") == "観測元" && !source_column.dig("excludeByName", "source_display"),
+  "セッション表に観測元の短縮表示がありません"
+)
+model_table = session_row.fetch("panels").find { |panel| panel["title"] == "提供元・モデル別の応答" }
+assert_contract(
+  model_table && panel_expressions(model_table).any? { |query| query.include?('llm_dashboard_view="session_models"') && query.include?('${session:percentencode}') },
+  "個別セッションのモデル別内訳がありません"
+)
+assert_contract(session_bar.dig("options", "orientation") == "horizontal" && session_bar.dig("options", "stacking") == "normal", "入力の内訳は横向きの通常の積み上げ棒で表示します")
+assert_contract(tokens_cache.dig("time", "from") == "now-1h" && overview.fetch("links").any? { |link| link["url"].include?("from=now-6h") }, "既定の1時間と専用の6時間リンクが必要です")
 
 token_data_panels.each do |panel|
   description = panel["description"].to_s
@@ -665,7 +713,9 @@ required_investigation_titles = [
   "参照ファイル一覧",
   "検索pattern一覧",
   "最初の編集までの時間",
-  "ツール実行順序"
+  "ツール実行順序",
+  "ツール失敗率と成否不明",
+  "最初と最後の観測時刻"
 ].freeze
 investigation_data_panels = data_panels(investigation)
 investigation_panels_by_title = investigation_data_panels.to_h { |panel| [panel["title"], panel] }
@@ -676,7 +726,7 @@ assert_contract(
 )
 assert_contract(
   investigation_data_panels.length == required_investigation_titles.length,
-  "調査・編集data panelが12枚ではありません"
+  "調査・編集行動の必須パネル数が一致しません"
 )
 
 investigation_data_panels.each do |panel|
@@ -687,13 +737,7 @@ investigation_data_panels.each do |panel|
   assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "欠損表示がN/Aではありません: #{panel['title']}")
 end
 
-reference_titles = [
-  "Reference Events", "Unique Files Lower Bound", "Reference Coverage Ratio",
-  "Reread Count / Ratio", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
-].freeze
-reference_expressions = reference_titles.flat_map do |title|
-  panel_expressions(investigation_panels_by_title.fetch(title))
-end
+reference_expressions = panel_expressions(investigation_panels_by_title.fetch("参照ファイル一覧"))
 assert_contract(
   reference_expressions.all? { |query| query.include?('operation=~"read|search"') && query.include?("event_id") },
   "reference queryがread/search限定またはevent_id重複排除ではありません"
@@ -703,28 +747,14 @@ assert_contract(
   "reference queryへwriteが混入しています"
 )
 
-unique_panel = investigation_panels_by_title.fetch("Unique Files Lower Bound")
-unique_query = panel_expressions(unique_panel).join("\n")
-assert_contract(
-  unique_panel["description"].to_s.include?("file_path") && unique_panel["description"].to_s.include?("Lower Bound") &&
-    unique_query.include?("session_id, file_path") && unique_query.include?('file_path != ""'),
-  "Unique Files Lower Boundがdistinct session/file_pathの下限ではありません"
-)
-
-coverage_query = panel_expressions(investigation_panels_by_title.fetch("Reference Coverage Ratio")).join("\n")
-assert_contract(
-  coverage_query.include?("file_path") && coverage_query.include?("target_paths") &&
-    coverage_query.include?("count by (agent)") && coverage_query.include?("/") && coverage_query.include?("event_id"),
-  "reference coverageがfile_path/target_pathsのevent coverageではありません"
-)
-
-reread_panel = investigation_panels_by_title.fetch("Reread Count / Ratio")
-reread_query = panel_expressions(reread_panel).join("\n")
-assert_contract(
-  reread_query.include?("session_id, file_path, event_id") && reread_query.include?("- 1") && reread_query.include?("/") &&
-    reread_panel["description"].to_s.include?("file_pathのみ"),
-  "rereadが同一session/fileの2件目以降または下限説明ではありません"
-)
+session_variables = investigation.dig("templating", "list").map { |variable| variable["name"] }
+assert_contract(%w[session source provider].all? { |name| session_variables.include?(name) }, "リンク先にセッション・観測元・提供元の変数がありません")
+%w[Reference\ Events Reference\ Coverage\ Ratio Reread\ Count\ /\ Ratio ツール実行順序 ツール失敗率と成否不明].each do |title|
+  assert_contract(panel_expressions(investigation_panels_by_title.fetch(title)).all? { |query|
+    query.include?('${session:percentencode}') && query.include?('${source:percentencode}')
+  }, "セッションと観測元で絞れない行動パネルがあります: #{title}")
+end
+assert_contract(session_table.to_json.include?("action_url"), "セッションの表から行動に移るリンクがありません")
 
 reference_table = investigation_panels_by_title.fetch("参照ファイル一覧")
 reference_table_text = reference_table.to_json
@@ -759,11 +789,7 @@ assert_contract(
 
 timeline_panel = investigation_panels_by_title.fetch("ツール実行順序")
 timeline_text = timeline_panel.to_json
-assert_contract(
-  panel_expressions(timeline_panel).all? { |query| query.include?("event_timestamp > 0") },
-  "timelineがevent_timestamp=0をN/Aとしていません"
-)
-%w[event_timestamp tool_category operation duration_ms success].each do |field|
+%w[time operation detection outcome].each do |field|
   assert_contract(timeline_text.include?(field), "timelineにsafe field #{field}がありません")
 end
 %w[raw_args raw_output arguments command patch prompt tool_output].each do |field|
@@ -831,11 +857,11 @@ assert_contract(
   "API失敗率が観測済みsuccessだけを分母にしていません"
 )
 
-tool_failure_query = panel_expressions(autonomy_panels_by_title.fetch("ツール失敗率")).join("\n")
+tool_failure_panel = autonomy_panels_by_title.fetch("ツール失敗率")
 assert_contract(
-  tool_failure_query.include?('event_kind="tool_activity"') && tool_failure_query.include?('success="false"') &&
-    tool_failure_query.include?('success=~"true|false"') && tool_failure_query.include?("event_id"),
-  "ツール失敗率が共通tool_activity/success境界ではありません"
+  datasource_uid(tool_failure_panel["datasource"]) == "loki-session" &&
+    panel_expressions(tool_failure_panel).any? { |expr| expr.include?('llm_dashboard_view="tool_failure"') },
+  "ツール失敗率がセッション画面と同じ完了イベント集計を使っていません"
 )
 
 retry_panel = autonomy_panels_by_title.fetch("再試行")
@@ -903,9 +929,12 @@ fix_round_1_failures = []
 end
 
 timeline_sort = Array(timeline_panel["transformations"]).find { |transformation| transformation["id"] == "sortBy" }
-timeline_is_datetime = timeline_panel.dig("fieldConfig", "defaults", "unit") == "dateTimeAsIso"
+timeline_is_datetime = timeline_panel.dig("fieldConfig", "overrides").any? do |override|
+  override.dig("matcher", "options") == "時刻" &&
+    override.fetch("properties").any? { |property| property["id"] == "unit" && property["value"] == "dateTimeAsIso" }
+end
 timeline_is_ascending = Array(timeline_sort&.dig("options", "sort")).any? do |sort|
-  sort["field"] == "Value" && sort["desc"] == false
+  sort["field"] == "order" && sort["desc"] != true
 end
 unless timeline_is_datetime && timeline_is_ascending
   fix_round_1_failures << "timelineにevent timestampの日時unitまたは昇順sortByがありません"
@@ -1138,8 +1167,9 @@ assert_contract(
   "Telemetry Healthの情報階層が不正です: #{health_row_titles.join(' -> ')}"
 )
 required_health_titles = [
-  "Last seen by agent / client",
+  "最終ログ観測（エージェント・クライアント別）",
   "Accepted / refused records",
+  "観測元ごとの受信状態",
   "Dropped records",
   "Partial normalization",
   "Unknown event / client",
@@ -1240,7 +1270,33 @@ assert_contract(
   "component healthがdown/Up/N/Aを区別していません"
 )
 
-last_seen_query = panel_expressions(health_panels_by_title.fetch("Last seen by agent / client")).join("\n")
+omp_last_seen = health_panels_by_title.fetch("観測元ごとの受信状態")
+omp_last_seen_columns = omp_last_seen.fetch("transformations").find { |t| t["id"] == "organize" }.dig("options", "renameByName")
+assert_contract(
+  omp_last_seen_columns["last_reception"] == "最終受信（Prometheus が増加を観測した時刻）" &&
+    omp_last_seen_columns["last_report"] == "最終報告" &&
+    omp_last_seen_columns["last_log"] == "最終ログ観測" &&
+    omp_last_seen_columns.values_at("rejected", "expired") == ["拒否", "期限外"] &&
+    omp_last_seen.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-1", "text") == "判定不能" } &&
+    omp_last_seen.fetch("description").include?("判定不能（監視の欠落あり）") &&
+    omp_last_seen.fetch("description").include?("未計測"),
+  "omp の最終受信、最終報告と判定不能を区別していません"
+)
+delivery = health_panels_by_title.fetch("Accepted / refused records")
+delivery_expressions = panel_expressions(delivery).join("\n")
+%w[accepted rejected retransmitted expired].each do |outcome|
+  assert_contract(delivery_expressions.include?(%(omp_delivery_records_total{outcome="#{outcome}"})), "omp の #{outcome} がありません")
+end
+assert_contract(
+  delivery_expressions.include?('omp_receiver_records_total{outcome="invalid"}') &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "Collector 拒否（全観測元の合計）" } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 再送の到着（参考）" && t["expr"].include?('omp_receiver_records_total{outcome="retransmitted"}') } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 受信口の実際の重複" } &&
+    delivery.fetch("targets").any? { |t| t["legendFormat"] == "{{source}} 保存先の物理重複" } &&
+    delivery.dig("fieldConfig", "defaults", "mappings").any? { |m| m.dig("options", "-2", "text") == "未計測" },
+  "omp の受信時の不正と、計測できない保存先での重複を区別していません"
+)
+last_seen_query = panel_expressions(health_panels_by_title.fetch("最終ログ観測（エージェント・クライアント別）")).join("\n")
 assert_contract(
   last_seen_query.include?("__timestamp__") && last_seen_query.include?("agent, client"),
   "last seenがagent/client別のLoki entry timestampではありません"
@@ -1288,7 +1344,7 @@ agent_legend_panels = health_data_panels.select do |panel|
   Array(panel["targets"]).any? { |target| target["legendFormat"].to_s.include?("{{agent}}") }
 end
 expected_agent_legend_titles = [
-  "Last seen by agent / client",
+  "最終ログ観測（エージェント・クライアント別）",
   "Partial normalization",
   "Unknown event / client",
   "Token derivation errors"

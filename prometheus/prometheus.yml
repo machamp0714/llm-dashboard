@@ -6,9 +6,31 @@ scrape_configs:
   - job_name: otel-collector
     static_configs:
       - targets: ['otelcol:8889']
+  - job_name: omp-delivery
+    static_configs:
+      - targets: ['otelcol:8890']
   - job_name: otel-collector-internal
     static_configs:
       - targets: ['otelcol:8888']
+    metric_relabel_configs:
+      - source_labels: [__name__, exporter]
+        regex: 'otelcol_exporter_sent_log_records;otlphttp/loki_(omp_local(_[2-8])?)'
+        target_label: source
+        replacement: '$1'
+      - source_labels: [__name__, source]
+        regex: 'otelcol_exporter_sent_log_records;omp_local(_[2-8])?'
+        target_label: __name__
+        replacement: omp_loki_sent_log_records_total
+      # Keep a single counter series per slot across Collector restarts.
+      # target_info from the same scrape supplies its instance identity.
+      - source_labels: [__name__]
+        regex: omp_loki_sent_log_records_total
+        target_label: service_instance_id
+        replacement: ''
+      - source_labels: [__name__]
+        regex: omp_loki_sent_log_records_total
+        target_label: service_version
+        replacement: ''
   - job_name: loki
     static_configs:
       - targets: ['loki:3100']

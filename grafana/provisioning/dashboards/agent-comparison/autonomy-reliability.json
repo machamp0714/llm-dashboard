@@ -16,16 +16,16 @@
       {
         "name": "agent", "label": "Agent", "type": "query",
         "datasource": {"type": "loki", "uid": "loki"},
-        "query": "label_values({schema_version=\"1\"}, agent)",
-        "definition": "label_values({schema_version=\"1\"}, agent)",
+        "query": "label_values({schema_version=~\"1|2\"}, agent)",
+        "definition": "label_values({schema_version=~\"1|2\"}, agent)",
         "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
       {
         "name": "client", "label": "Client", "type": "query",
         "datasource": {"type": "loki", "uid": "loki"},
-        "query": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
-        "definition": "label_values({schema_version=\"1\",agent=~\"$agent\"}, client)",
+        "query": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
+        "definition": "label_values({schema_version=~\"1|2\",agent=~\"$agent\"}, client)",
         "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
@@ -39,10 +39,10 @@
       },
       {
         "name": "model", "label": "Model", "type": "query",
-        "datasource": {"type": "loki", "uid": "loki"},
-        "query": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
-        "definition": "query_result(sum by (model) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\"} | json | workspace=~\"$workspace\" | model != \"\" [$__range])))",
-        "regex": "/model=\"([^\"]+)\"/", "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
+        "datasource": {"type": "loki", "uid": "loki-session"},
+        "query": "label_values({llm_dashboard_options=\"autonomy\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "definition": "label_values({llm_dashboard_options=\"autonomy\", agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\"}, model)",
+        "includeAll": true, "allValue": ".*", "multi": true, "refresh": 2, "sort": 1,
         "options": [], "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       },
       {
@@ -123,16 +123,15 @@
     },
     {
       "id": 5, "type": "stat", "title": "ツール失敗率", "gridPos": {"h": 7, "w": 4, "x": 15, "y": 7},
-      "datasource": {"type": "loki", "uid": "loki"},
-      "description": "式: success=falseのtool_activity / success=true|falseのtool_activity × 100。分母: successが観測された共通tool_activity。N/A: success欠損またはtool未観測はN/A。境界: 正規化済みtool result。重複排除: event_id。",
-      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "min": 0, "max": 100, "noValue": "N/A"}, "overrides": [
-        {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
-        {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]},
-        {"matcher": {"id": "byRegexp", "options": ".*失敗.*"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#E05D5D"}}]}
-      ]},
-      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
-      "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}} 失敗", "expr": "(100 * count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\",success=\"false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range]))) / count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range])))) or on (agent) (count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\",success=~\"true|false\"} | json | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | event_id != \"\" [$__range]))) * 0)"}]
+      "datasource": {"type": "loki", "uid": "loki-session"},
+      "description": "式: 失敗した完了数 ÷ 成否が分かる完了数。分母: 同一性を確認した完了のうち成否を観測した分。成否不明、完了か判別できない記録、同一性未確認、帰属競合は別の件数です。N/A: 未受信。境界: 取得分・不明の場合は期間や条件を絞ってください。重複排除: 観測元と記録のキー。",
+      "fieldConfig": {"defaults": {"noValue": "N/A"}, "overrides": []},
+      "options": {"colorMode": "value", "graphMode": "none", "textMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^(Claude Code|Codex|omp)$/", "values": false}},
+      "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "organize", "options": {"renameByName": {"value_claude_code": "Claude Code", "value_codex": "Codex", "value_omp": "omp"}}}
+      ],
+      "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_failure\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\""}]
     },
     {
       "id": 6, "type": "stat", "title": "再試行", "gridPos": {"h": 7, "w": 5, "x": 19, "y": 7},
