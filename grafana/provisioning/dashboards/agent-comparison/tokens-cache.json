@@ -5,6 +5,7 @@
   "schemaVersion": 39,
   "version": 1,
   "editable": false,
+  "preload": true,
   "graphTooltip": 1,
   "refresh": false,
   "tags": [
