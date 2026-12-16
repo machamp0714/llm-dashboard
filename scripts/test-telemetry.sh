@@ -12,12 +12,14 @@ telemetry_health_dashboard_path="${TELEMETRY_HEALTH_DASHBOARD_PATH:-grafana/prov
 legacy_tools_dashboard_path="${LEGACY_TOOLS_DASHBOARD_PATH:-grafana/provisioning/dashboards/json/tools-activity.json}"
 grafana_test_container="cc-telemetry-test-grafana"
 prometheus_test_container="cc-telemetry-test-prometheus"
+privacy_loki_test_container="cc-telemetry-test-privacy-loki"
 tokens_cache_query_start=""
 tokens_cache_query_end=""
 
 cleanup() {
   docker rm -f "$grafana_test_container" >/dev/null 2>&1 || true
   docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
+  docker rm -f "$privacy_loki_test_container" >/dev/null 2>&1 || true
   "${test_compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   if [[ -n "$tmp_dir" ]]; then
     rm -rf "$tmp_dir"
@@ -3060,6 +3062,10 @@ assert_session_selection_query_stats() {
 start_session_health_prometheus() {
   local deadline=$((SECONDS + 60))
   local ready_file="$tmp_dir/session-health-prometheus-ready.txt"
+  local fixture_flags=()
+  if [[ $# -eq 1 ]]; then
+    fixture_flags=(--user 0 -v "$1:/prometheus")
+  fi
 
   docker rm -f "$prometheus_test_container" >/dev/null 2>&1 || true
   docker run --rm -d \
@@ -3068,6 +3074,7 @@ start_session_health_prometheus() {
     --network-alias prometheus \
     -p 127.0.0.1:13090:9090 \
     -v "$PWD/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+    ${fixture_flags[@]+"${fixture_flags[@]}"} \
     "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
     --config.file=/etc/prometheus/prometheus.yml \
     --storage.tsdb.path=/prometheus >/dev/null
@@ -3081,6 +3088,39 @@ start_session_health_prometheus() {
 
   echo 'NG: session/health用Prometheus 3.1.0が60秒以内にreadyになりません' >&2
   docker logs "$prometheus_test_container" >&2 || true
+  return 1
+}
+
+assert_receiver_health_boundaries() {
+  local start="$(($(date +%s) - 240))"
+  local tsdb="$tmp_dir/health-gap-tsdb"
+  mkdir "$tsdb"
+  python3 -IB tests/omp-ingestion.py --print-health-gap-fixture "$start" >"$tmp_dir/health-gap.prom"
+  docker run --rm --network none --user 0 -v "$tmp_dir:/fixture" --entrypoint /bin/promtool \
+    "${PROMETHEUS_IMAGE:-prom/prometheus:v3.1.0}" \
+    tsdb create-blocks-from openmetrics /fixture/health-gap.prom /fixture/health-gap-tsdb >/dev/null
+  start_session_health_prometheus "$tsdb"
+  python3 -IB tests/omp-ingestion.py --health-gap-only "$start" SP08
+  python3 -IB tests/omp-ingestion.py --health-gap-only "$start" SP13
+  python3 -IB tests/omp-ingestion.py --collector-refusals-only
+}
+
+assert_stored_privacy_metadata() {
+  # The probe deliberately stores violations, so it needs a separate empty Loki.
+  docker run --rm -d --name "$privacy_loki_test_container" \
+    --network cc-telemetry-test_default -p 127.0.0.1::3100 -v /loki \
+    -v "$PWD/loki/config.yaml:/etc/loki/config.yaml:ro" \
+    "${LOKI_IMAGE:-grafana/loki:3.3.2}" -config.file=/etc/loki/config.yaml >/dev/null
+  local url="http://$(docker port "$privacy_loki_test_container" 3100/tcp)"
+  local deadline=$((SECONDS + 25))
+  while (( SECONDS < deadline )); do
+    if curl -fsS --max-time 1 "$url/ready" >/dev/null 2>&1; then
+      python3 -IB tests/omp-privacy.py "$url"
+      return
+    fi
+    sleep 1
+  done
+  echo 'NG: isolated Loki for privacy metadata did not become ready' >&2
   return 1
 }
 
@@ -4539,6 +4579,14 @@ if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-reception-time" ]]; then
   python3 tests/omp-ingestion.py --receipt-time-only
   exit 0
 fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "receiver-health-boundaries" ]]; then
+  assert_receiver_health_boundaries
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "omp-privacy-metadata" ]]; then
+  assert_stored_privacy_metadata
+  exit 0
+fi
 python3 tests/session-query.py
 python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
@@ -4700,3 +4748,5 @@ if (( task5_failures != 0 )); then
 fi
 
 python3 tests/omp-receipt.py
+assert_receiver_health_boundaries
+assert_stored_privacy_metadata
