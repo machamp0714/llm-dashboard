@@ -730,9 +730,14 @@ def verify_acknowledgements():
                 invalid_role=1, invalid_timestamp=1, failed=1)
             assert log_requests == [(now + 2,)], 'a deferred key must stay eligible; a changed acknowledged key cannot expire'
             with sqlite3.connect(stats) as db:
-                db.execute('DELETE FROM messages WHERE entry_id IN (?, ?, ?, ?, ?, ?, ?)',
-                           ('', 'expired', 'invalid timestamp', 'invalid role',
+                db.execute('UPDATE messages SET timestamp = ? WHERE entry_id = ?', (now + 9, 'expired'))
+                db.execute('DELETE FROM messages WHERE entry_id IN (?, ?, ?, ?, ?, ?)',
+                           ('', 'invalid timestamp', 'invalid role',
                             'invalid file type', 'invalid root path', 'invalid UTF-8'))
+            report_failure = None
+            run(0, expired=0, failed=0)
+            assert not log_requests, 'a previously expired key must not be sent after a timestamp change'
+            assert reports[-1]['expired'] == 1 and reports[-1]['accepted'] == 2
             report_failure = 'partial'
             run(accepted=0, expired=0, failed=1)
             assert not log_requests and reports[-1]['expired'] == 1 and reports[-1]['accepted'] == 2
@@ -800,7 +805,7 @@ def verify_acknowledgements():
         finally:
             server.shutdown()
             thread.join()
-    print('OK: bounded slots, delivery recovery, deferred timestamps and safe observation fields')
+    print('OK: bounded slots, delivery recovery, expiry, deferred timestamps and safe observation fields')
 
 
 def main():

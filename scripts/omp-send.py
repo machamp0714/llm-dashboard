@@ -371,6 +371,9 @@ def main():
                                 'INSERT OR IGNORE INTO expired_records VALUES (?)', (record_key,)
                             ).rowcount
                         continue
+                    # Expiry is recorded for the key, not its current timestamp.
+                    if state.execute('SELECT 1 FROM expired_records WHERE record_key = ?', (record_key,)).fetchone():
+                        continue
                     digest = hashlib.sha256(json.dumps([kind, timestamp, attributes], sort_keys=True).encode()).digest()
                     key = (record_key, digest, timestamp)
                     if state.execute('SELECT 1 FROM delivered WHERE record_key = ? AND digest = ?', key[:2]).fetchone():
