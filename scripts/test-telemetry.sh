@@ -3408,12 +3408,14 @@ run_behavior_loki_query() {
   local ref_id=$3
   local result_file=$4
   local workspace=${5:-behavior-bench}
+  local session=${6:-}
+  local source=${7:-.*}
   local query
 
   query="$(behavior_loki_expression "$dashboard_path" "$title" "$ref_id" "$workspace")"
   if [[ "$query" == *llmd_scope* ]]; then
-    query="${query//\$\{session:percentencode\}/}"
-    query="${query//\$\{source:percentencode\}/.*}"
+    query="${query//\$\{session:percentencode\}/$session}"
+    query="${query//\$\{source:percentencode\}/$source}"
     "${test_compose[@]}" exec -T session-query-test python3 -c '
 import sys
 from urllib.parse import urlencode
@@ -3515,10 +3517,55 @@ assert_behavior_loki_query_parser() {
   echo 'behavior Loki query parser: OK'
 }
 
+assert_confirmed_legacy_actions() {
+  local result="$tmp_dir/confirmed-legacy-actions.json"
+  local session="legacy-action-identity"
+  local workspace="legacy-action-identity"
+  local title ref query_time
+  query_time="$(($(date +%s) - 2))"
+  jq -n --arg time "$query_time" --arg session "$session" --arg workspace "$workspace" '
+    def event($status; $operation; $id):
+      {
+        session_id: $session, workspace: $workspace, model: "legacy",
+        operation: $operation, event_id: ($id | tostring),
+        normalization_status: $status,
+        file_path: ("synthetic/fixture-" + ($id | tostring)),
+        path_scope: "external", reference_confidence: "exact"
+      };
+    {streams: [{
+      stream: {schema_version: "1", agent: "claude_code", client: "cli", event_kind: "tool_activity"},
+      values: [
+        event("complete"; "search"; 1), event("partial"; "search"; 2),
+        event("complete"; "write"; 3), event("partial"; "write"; 4),
+        (event("complete"; "search"; 5) | .session_id = "different-session")
+      ] | to_entries | map([($time + (.key | tostring) + "00000000"), (.value | tojson)])
+    }]}
+  ' | curl -fsS -H 'Content-Type: application/json' --data-binary @- \
+    http://127.0.0.1:13100/loki/api/v1/push >/dev/null
+  while IFS=$'\t' read -r title ref; do
+    run_behavior_loki_query "$investigation_dashboard_path" "$title" "$ref" "$result" \
+      "$workspace" "$session" claude_code
+    if ! jq -e '[.data.result[] | select(.metric.agent == "claude_code") | .value[1] | tonumber] == [1]' \
+      "$result" >/dev/null; then
+      printf 'NG: %s: exactly one identity-confirmed observation must contribute\n' "$title" >&2
+      jq -c '[.data.result[].value[1]]' "$result" >&2
+      return 1
+    fi
+  done <<'EOF'
+Unique Files Lower Bound	A-do-not-chunk
+Search Events	A
+Write Events	A
+External Reference Events	A
+Exact / Heuristic	A
+EOF
+  echo 'OK: unconfirmed legacy identities do not inflate selected-session action counts or file lower bounds'
+}
+
 assert_behavior_dashboard_runtime() {
   local first_edit_file="$tmp_dir/behavior-first-edit.json"
 
   python3 tests/session-query.py --legacy-reference
+  assert_confirmed_legacy_actions
   assert_behavior_agent_value unique-claude "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk claude_code 2
   assert_behavior_agent_value unique-codex "$investigation_dashboard_path" "Unique Files Lower Bound" A-do-not-chunk codex 1
   assert_behavior_agent_value write-claude "$investigation_dashboard_path" "Write Events" A claude_code 1
@@ -4440,6 +4487,10 @@ assert_queue_recovery() {
 wait_for_otlp_endpoint
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
   python3 tests/session-query.py
+  exit 0
+fi
+if [[ "${TELEMETRY_TEST_FOCUS:-}" == "confirmed-legacy-actions" ]]; then
+  assert_confirmed_legacy_actions
   exit 0
 fi
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "measurement-boundaries" ]]; then

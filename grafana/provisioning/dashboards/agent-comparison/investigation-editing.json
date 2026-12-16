@@ -182,7 +182,7 @@
     {
       "id": 4, "type": "stat", "title": "Unique Files Lower Bound", "gridPos": {"h": 5, "w": 4, "x": 4, "y": 5},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: 旧ログの distinct (agent, session_id, file_path)。分母: なし。N/A: file_path未観測。重複排除: session/file_path。単一file_pathだけを数えるためUnique FilesのLower Boundです。omp は取得非対応。",
+      "description": "式: 同一性を確認できる旧ログの distinct (agent, session_id, file_path)。同一性未確認の記録は含めません。分母: なし。N/A: file_path未観測。重複排除: session/file_path。単一file_pathだけを数えるためUnique FilesのLower Boundです。omp は取得非対応。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
@@ -195,7 +195,7 @@
         {"id": "renameByRegex", "options": {"regex": "^value_omp$", "renamePattern": "omp"}}
       ],
       "targets": [
-        {"refId": "A-do-not-chunk", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (count by (agent, session_id, file_path) (sum by (agent, session_id, file_path, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | session_id != \"\" | file_path != \"\" | event_id != \"\" [$__range]))))"},
+        {"refId": "A-do-not-chunk", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (count by (agent, session_id, file_path) (sum by (agent, session_id, file_path, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | session_id != \"\" | file_path != \"\" | event_id != \"\" [$__range]))))"},
         {"refId": "B-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_unique_support\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}
       ]
     },
@@ -326,44 +326,44 @@
     {
       "id": 7, "type": "stat", "title": "Search Events", "gridPos": {"h": 5, "w": 3, "x": 18, "y": 5},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: operation=searchのdistinct event数。分母: なし。N/A: search未観測ならN/A。重複排除: agent/event_id。",
+      "description": "式: 同一性を確認できる operation=search の distinct event数。分母: なし。N/A: search未観測ならN/A。重複排除: agent/event_id。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"search\" | event_id != \"\" [$__range])))"}]
+      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"search\" | event_id != \"\" [$__range])))"}]
     },
     {
       "id": 8, "type": "stat", "title": "Write Events", "gridPos": {"h": 5, "w": 3, "x": 21, "y": 5},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: operation=writeのdistinct event数。分母: なし。N/A: write未観測ならN/A。重複排除: agent/event_id。reference数とは別集計です。",
+      "description": "式: 同一性を確認できる operation=write の distinct event数。分母: なし。N/A: write未観測ならN/A。重複排除: agent/event_id。reference数とは別集計です。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"write\" | event_id != \"\" [$__range])))"}]
+      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"write\" | event_id != \"\" [$__range])))"}]
     },
     {"id": 9, "type": "row", "title": "Reference quality", "gridPos": {"h": 1, "w": 24, "x": 0, "y": 10}, "collapsed": false, "panels": []},
     {
       "id": 10, "type": "stat", "title": "External Reference Events", "gridPos": {"h": 5, "w": 8, "x": 0, "y": 11},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: path_scope=externalのread/search distinct event数。分母: なし。N/A: external reference未観測ならN/A。重複排除: agent/event_id。",
+      "description": "式: 同一性を確認できる path_scope=external の read/search distinct event数。分母: なし。N/A: external reference未観測ならN/A。重複排除: agent/event_id。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
       "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | path_scope=\"external\" | event_id != \"\" [$__range])))"}]
+      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | path_scope=\"external\" | event_id != \"\" [$__range])))"}]
     },
     {
       "id": 11, "type": "bargauge", "title": "Exact / Heuristic", "gridPos": {"h": 5, "w": 16, "x": 8, "y": 11},
       "datasource": {"type": "loki", "uid": "loki-session"},
-      "description": "式: reference_confidence別のread/search distinct event数。分母: confidenceがあるreference event。N/A: confidence未観測ならN/A。重複排除: agent/confidence/event_id。",
+      "description": "式: 同一性を確認できる read/search の reference_confidence 別 distinct event数。分母: confidenceがある同一性確認済みのreference event。N/A: confidence未観測ならN/A。重複排除: agent/confidence/event_id。",
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "N/A"}, "overrides": [
         {"matcher": {"id": "byRegexp", "options": "^Claude Code"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#D97757"}}]},
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]},
@@ -371,7 +371,7 @@
       ]},
       "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "showUnfilled": true, "valueMode": "color"},
       "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}} / {{reference_confidence}}", "expr": "count by (agent, reference_confidence) (sum by (agent, reference_confidence, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | reference_confidence=~\"exact|heuristic\" | event_id != \"\" [$__range])))"}]
+      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}} / {{reference_confidence}}", "expr": "count by (agent, reference_confidence) (sum by (agent, reference_confidence, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | reference_confidence=~\"exact|heuristic\" | event_id != \"\" [$__range])))"}]
     },
     {"id": 12, "type": "row", "title": "Safe evidence", "gridPos": {"h": 1, "w": 24, "x": 0, "y": 16}, "collapsed": false, "panels": []},
     {
