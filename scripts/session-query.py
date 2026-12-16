@@ -1096,19 +1096,47 @@ def tool_observations(events, sessions, start, end, model_selected):
             record[field] = agreement((event.get(field) or 'unknown' for event in copies), 'unknown')
         successes = {event['success'] for event in copies if type(event.get('success')) is bool}
         record['success'] = next(iter(successes)) if len(successes) == 1 else None
-        for field in ('file_path', 'target_paths', 'workspace', 'workspace_basis'):
+        for field in ('file_path', 'target_paths', 'path_scope', 'workspace', 'workspace_basis'):
             record[field] = agreement(event.get(field) for event in copies)
         records.append(record)
     return records, uncertain
 
 
+def legacy_action_counts(records, agent):
+    counts = collections.Counter()
+    files = set()
+    for event in records:
+        operation = event['operation']
+        if operation in ('search', 'write'):
+            counts[f'{operation}_{agent}'] += 1
+        if operation not in ('read', 'search'):
+            continue
+        if event.get('session_id') and event['file_path']:
+            files.add((event['session_id'], event['file_path']))
+        if event['path_scope'] == 'external':
+            counts[f'external_{agent}'] += 1
+        if (confidence := event['reference_confidence']) in ('exact', 'heuristic'):
+            counts[f'confidence_{agent}_{confidence}'] += 1
+    if files:
+        counts[f'unique_{agent}'] = len(files)
+    return counts
+
+
 def tool_views(results, errors, filters, start, end):
     model_selected = bool(filters['provider'] or filters['model'])
-    views = {name: {} for name in ('tool_reference', 'tool_coverage', 'tool_reread', 'tool_failure')}
+    views = {name: {} for name in ('tool_reference', 'tool_coverage', 'tool_reread', 'tool_failure', 'tool_action_counts')}
     rows = []
     for agent, result in results.items():
         partial = bool(errors or result.errors)
-        records, uncertain = tool_observations(result.events, filters['session'], start, end, model_selected)
+        # A partial model query cannot establish which completions belong to its selected model.
+        if partial and model_selected:
+            records, uncertain = (), {}
+        else:
+            records, uncertain = tool_observations(result.events, filters['session'], start, end, model_selected)
+        if agent == 'omp':
+            views['tool_action_counts']['unique_omp'] = '取得非対応'
+        elif not partial and records:
+            views['tool_action_counts'].update(legacy_action_counts(records, agent))
         references = sum(event.get('operation') in ('read', 'search', 'grep', 'glob') for event in records)
         observed = sum(type(event.get('success')) is bool for event in records)
         failed = sum(event.get('success') is False for event in records)
@@ -1163,8 +1191,7 @@ def tool_views(results, errors, filters, start, end):
         if row['time'] is not None:
             row['time'] //= 1_000_000
         row['order'] = order
-    return {**{name:[row] for name,row in views.items()}, 'tool_sequence':rows,
-            'tool_unique_support': [{'value_omp': '取得非対応'}] if 'omp' in results else []}
+    return {**{name: [row] for name, row in views.items()}, 'tool_sequence': rows}
 
 
 def query_window(start, end, now):

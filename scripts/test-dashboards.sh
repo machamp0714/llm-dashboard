@@ -737,12 +737,7 @@ investigation_data_panels.each do |panel|
   assert_contract(panel.dig("fieldConfig", "defaults", "noValue") == "N/A", "欠損表示がN/Aではありません: #{panel['title']}")
 end
 
-reference_titles = [
-  "Unique Files Lower Bound", "External Reference Events", "Exact / Heuristic", "参照ファイル一覧"
-].freeze
-reference_expressions = reference_titles.flat_map do |title|
-  panel_expressions(investigation_panels_by_title.fetch(title)).reject { |query| query.include?('llm_dashboard_view="tool_unique_support"') }
-end
+reference_expressions = panel_expressions(investigation_panels_by_title.fetch("参照ファイル一覧"))
 assert_contract(
   reference_expressions.all? { |query| query.include?('operation=~"read|search"') && query.include?("event_id") },
   "reference queryがread/search限定またはevent_id重複排除ではありません"
@@ -750,14 +745,6 @@ assert_contract(
 assert_contract(
   reference_expressions.none? { |query| query.include?('operation="write"') || query.include?('operation=~"read|search|write"') },
   "reference queryへwriteが混入しています"
-)
-
-unique_panel = investigation_panels_by_title.fetch("Unique Files Lower Bound")
-unique_query = panel_expressions(unique_panel).join("\n")
-assert_contract(
-  unique_panel["description"].to_s.include?("file_path") && unique_panel["description"].to_s.include?("Lower Bound") &&
-    unique_query.include?("session_id, file_path") && unique_query.include?('file_path != ""'),
-  "Unique Files Lower Boundがdistinct session/file_pathの下限ではありません"
 )
 
 session_variables = investigation.dig("templating", "list").map { |variable| variable["name"] }

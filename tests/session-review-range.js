@@ -131,7 +131,7 @@ async page => {
   await toolPicker.click();
   await page.getByRole('option', {name: 'tool-only', exact: true}).waitFor({timeout: 3000});
   await toolPicker.press('Escape');
-  for (const [id, name] of [[3, 'tool_reference'], [4, 'tool_unique_support'], [5, 'tool_coverage'], [6, 'tool_reread'], [18, 'tool_failure']]) {
+  for (const [id, name] of [[3, 'tool_reference'], [4, 'tool_action_counts'], [5, 'tool_coverage'], [6, 'tool_reread'], [18, 'tool_failure']]) {
     assert((await view(panel(linked.path, id), name)).length === 1, `${name}: expected one whole-period result`);
     if (id === 4) await page.getByText('取得非対応', {exact: true}).waitFor({timeout: 3000});
   }

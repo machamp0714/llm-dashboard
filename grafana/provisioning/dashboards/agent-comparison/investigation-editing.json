@@ -189,14 +189,12 @@
       ]},
       "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^(Value|Claude Code|Codex|omp)$/", "values": false}, "textMode": "auto"},
       "transformations": [
-        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}, "filter": {"id": "byRefId", "options": "B-do-not-chunk"}},
-        {"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}},
-        {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}},
-        {"id": "renameByRegex", "options": {"regex": "^value_omp$", "renamePattern": "omp"}}
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^unique_"}}},
+        {"id": "organize", "options": {"renameByName": {"unique_claude_code": "Claude Code", "unique_codex": "Codex", "unique_omp": "omp"}}}
       ],
       "targets": [
-        {"refId": "A-do-not-chunk", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (count by (agent, session_id, file_path) (sum by (agent, session_id, file_path, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | session_id != \"\" | file_path != \"\" | event_id != \"\" [$__range]))))"},
-        {"refId": "B-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_unique_support\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}
+        {"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}
       ]
     },
     {
@@ -332,8 +330,12 @@
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
-      "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"search\" | event_id != \"\" [$__range])))"}]
+      "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^search_"}}},
+        {"id": "organize", "options": {"renameByName": {"search_claude_code": "Claude Code", "search_codex": "Codex"}}}
+      ],
+      "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
     },
     {
       "id": 8, "type": "stat", "title": "Write Events", "gridPos": {"h": 5, "w": 3, "x": 21, "y": 5},
@@ -344,8 +346,12 @@
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
-      "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=\"write\" | event_id != \"\" [$__range])))"}]
+      "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^write_"}}},
+        {"id": "organize", "options": {"renameByName": {"write_claude_code": "Claude Code", "write_codex": "Codex"}}}
+      ],
+      "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
     },
     {"id": 9, "type": "row", "title": "Reference quality", "gridPos": {"h": 1, "w": 24, "x": 0, "y": 10}, "collapsed": false, "panels": []},
     {
@@ -357,8 +363,12 @@
         {"matcher": {"id": "byRegexp", "options": "^Codex"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#4C9BE8"}}]}
       ]},
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
-      "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}}", "expr": "count by (agent) (sum by (agent, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | path_scope=\"external\" | event_id != \"\" [$__range])))"}]
+      "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^external_"}}},
+        {"id": "organize", "options": {"renameByName": {"external_claude_code": "Claude Code", "external_codex": "Codex"}}}
+      ],
+      "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
     },
     {
       "id": 11, "type": "bargauge", "title": "Exact / Heuristic", "gridPos": {"h": 5, "w": 16, "x": 8, "y": 11},
@@ -370,8 +380,13 @@
         {"matcher": {"id": "byRegexp", "options": ".*heuristic.*"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#8A94A6"}}]}
       ]},
       "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "showUnfilled": true, "valueMode": "color"},
-      "transformations": [{"id": "renameByRegex", "options": {"regex": "^claude_code(.*)$", "renamePattern": "Claude Code$1"}}, {"id": "renameByRegex", "options": {"regex": "^codex(.*)$", "renamePattern": "Codex$1"}}],
-      "targets": [{"refId": "A", "queryType": "instant", "instant": true, "legendFormat": "{{agent}} / {{reference_confidence}}", "expr": "count by (agent, reference_confidence) (sum by (agent, reference_confidence, event_id) (count_over_time({schema_version=\"1\",agent=~\"$agent\",client=~\"$client\",event_kind=\"tool_activity\"} | json | normalization_status=\"complete\" | llmd_scope=\"${session:percentencode}\" | llmd_source=\"${source:percentencode}\" | workspace=~\"$workspace\" | model=~\"$model\" | originator=~\"$originator\" | session_source=~\"$session_source\" | operation=~\"read|search\" | reference_confidence=~\"exact|heuristic\" | event_id != \"\" [$__range])))"}]
+      "transformations": [
+        {"id": "extractFields", "options": {"source": "Line", "format": "json", "replace": true}},
+        {"id": "filterFieldsByName", "options": {"include": {"pattern": "^confidence_"}}},
+        {"id": "renameByRegex", "options": {"regex": "^confidence_claude_code_(.*)$", "renamePattern": "Claude Code / $1"}},
+        {"id": "renameByRegex", "options": {"regex": "^confidence_codex_(.*)$", "renamePattern": "Codex / $1"}}
+      ],
+      "targets": [{"refId": "A-do-not-chunk", "queryType": "range", "maxLines": 5000, "expr": "{llm_dashboard_view=\"tool_action_counts\"} | label_format agent=\"${agent:percentencode}\", client=\"${client:percentencode}\", workspace=\"${workspace:percentencode}\", provider=\"${provider:percentencode}\", model=\"${model:percentencode}\", originator=\"${originator:percentencode}\", session_source=\"${session_source:percentencode}\", source=\"${source:percentencode}\", session=\"${session:percentencode}\""}]
     },
     {"id": 12, "type": "row", "title": "Safe evidence", "gridPos": {"h": 1, "w": 24, "x": 0, "y": 16}, "collapsed": false, "panels": []},
     {
