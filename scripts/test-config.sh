@@ -156,20 +156,33 @@ elif [[ "$arguments" == *'/loki/api/v1/query'* && "$arguments" == *'schema_versi
   fixture=''
   case "$scenario" in
     privacy-omp-safe) fixture='{"agent":"omp","schema_version":"2","model":"desk-telemetry","seq":1}' ;;
-    privacy-omp-path) fixture='{"agent":"omp","model":"/fixture/local/path","seq":1}' ;;
-    privacy-omp-title) fixture='{"agent":"omp","title":"fixture","seq":1}' ;;
+    privacy-omp-path) fixture='{"agent":"omp","schema_version":"2","model":"/fixture/local/path","seq":1}' ;;
+    privacy-omp-title) fixture='{"agent":"omp","schema_version":"2","title":"fixture","seq":1}' ;;
   esac
-  if [[ -n "$fixture" ]] && ruby - "$fixture" "$@" <<'RUBY'
-fixture = ARGV.shift
-query = ARGV.find { |arg| arg.start_with?("query=") }
-eval_at = ARGV.find { |arg| arg.start_with?("time=") }
-exit 1 unless eval_at && eval_at.delete_prefix("time=").to_i / 1_000_000_000 >= Time.now.to_i - 86400
-exit 0 if query.include?("[30d]")
+  count=0
+  if [[ -n "$fixture" ]]; then
+    query='' stamp=''
+    for argument in "$@"; do
+      case "$argument" in
+        query=*) query=${argument#query=} ;;
+        time=*000000000) stamp=${argument#time=}; stamp=${stamp%000000000} ;;
+      esac
+    done
+    [[ "$stamp" =~ ^[0-9]+$ && "$query" =~ \ \[([0-9]+)s\]\)\)$ ]] || exit 96
+    range_seconds=${BASH_REMATCH[1]}
+    # Loki evaluates a range as (start, end]; the fixture belongs to one day.
+    if (( stamp - range_seconds < TASK10_OMP_FIXTURE_TIME && TASK10_OMP_FIXTURE_TIME <= stamp )); then
+      count="$(ruby - "$fixture" "$query" <<'RUBY'
+fixture, query = ARGV
+# These fixtures have the same safe dimensions regardless of their body.
+line = query.include?(" | line_format ") ? '"agent":"omp" "schema_version":"2" ' : fixture
 conditions = query.scan(/(!~|\|~)\s*`([^`]*)`/)
-exit 2 if conditions.empty? || !query.end_with?("[3d]))")
-exit(conditions.all? { |operator, pattern| Regexp.new(pattern).match?(fixture) == (operator == "|~") } ? 0 : 1)
+puts conditions.all? { |operator, pattern| Regexp.new(pattern).match?(line) == (operator == "|~") } ? 1 : 0
 RUBY
-  then
+)"
+    fi
+  fi
+  if [[ "$count" == 1 ]]; then
     printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1787440000,"1"]}]}}'
   else
     printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[]}}'
@@ -275,6 +288,7 @@ run_task10_make() {
   PATH="$task10_fake_bin:$PATH" \
     TASK10_FAKE_LOG="$task10_fake_log" \
     TASK10_FAKE_SCENARIO="$scenario" \
+    TASK10_OMP_FIXTURE_TIME="$(date +%s)" \
     make --no-print-directory "$target" >"$output_file" 2>&1
 }
 
@@ -345,9 +359,21 @@ for scenario in "${privacy_failure_scenarios[@]}"; do
   if run_task10_make "$scenario" smoke "$failure_output"; then
     echo "NG: make smokeが${scenario}を失敗として扱いません" >&2
     task10_failures=1
-  elif ! grep -Eq 'privacy.*1件|1件.*privacy' "$failure_output"; then
-    echo "NG: make smokeが${scenario}の件数だけを報告しません" >&2
-    task10_failures=1
+  else
+    case "$scenario" in
+      privacy-omp-path) expected='  本文: 形式=0件、値=1件' ;;
+      privacy-omp-title) expected='  本文: 形式=1件、値=0件' ;;
+      *) expected='' ;;
+    esac
+    if [[ -n "$expected" ]]; then
+      if ! grep -Fxq "$expected" "$failure_output"; then
+        echo "NG: make smokeが${scenario}の違反分類と件数を報告しません" >&2
+        task10_failures=1
+      fi
+    elif ! grep -Eq 'privacy.*1件|1件.*privacy' "$failure_output"; then
+      echo "NG: make smokeが${scenario}の件数だけを報告しません" >&2
+      task10_failures=1
+    fi
   fi
 done
 
@@ -357,7 +383,8 @@ for scenario in privacy-safe privacy-safe-risk-adaptive privacy-safe-tasks-keepe
     echo "NG: make smokeがsafe fieldをprivacy違反として扱います: $scenario" >&2
     sed -n '1,120p' "$privacy_safe_output" >&2
     task10_failures=1
-  elif ! grep -q '禁止key/valueなし' "$privacy_safe_output"; then
+  elif ! grep -q '禁止key/valueなし' "$privacy_safe_output" ||
+       { [[ "$scenario" == privacy-omp-safe ]] && ! grep -Fxq '  本文: 形式=0件、値=0件' "$privacy_safe_output"; }; then
     echo "NG: make smokeがsafe fieldのprivacy監査成功を報告しません: $scenario" >&2
     task10_failures=1
   fi
