@@ -429,6 +429,27 @@ def selected_model_membership():
         1, 40, 1, '所属不明 1件を除く'), row
 
 
+def selected_session_has_only_unknown_model_membership():
+    dash = 'tokens-cache'
+    (at, _), filters = model_conflict_fixture('gamma')
+    bounds = (at, at + 1)  # The selected session's confirmed gamma response is outside the window.
+    other = dict(omp('other-session', 3, 30, model='gamma'), source_key=filters['source'])
+    put([('omp', other)], at)
+
+    row, = query(dash, '期間内のセッション', *bounds, **filters)
+    assert row['session_key'] == filters['session'] and row['scope'] == '参考', row
+    assert (row['membership_unknown'], row['reference_count'], row['missing_reason']) == (
+        1, 1, '所属不明 1件'), row
+    assert all(row[field] is None for field in ('uncached', 'responses', 'cache_ratio', 'coverage')), row
+
+    reference, = query(dash, '提供元・モデル別の応答', *bounds, **filters)
+    assert (reference['scope'], reference['reference_count'], reference['missing_reason']) == (
+        '参考', 1, '所属不明 1件'), reference
+    assert not query(dash, '非キャッシュ入力の上位', *bounds, **filters)
+    counts, = query(dash, '対象と集計の状態', *bounds, **filters)
+    assert (counts['total_count'], counts['ranked_count']) == (1, 0), counts
+
+
 def model_rank_excludes_unattributed():
     dash = 'tokens-cache'
     bounds, filters = model_conflict_fixture('alpha,gamma')
@@ -440,6 +461,31 @@ def model_rank_excludes_unattributed():
     counts, = query(dash, '対象と集計の状態', *bounds, snapshot=snapshot, **filters)
     assert [bar['uncached'] for bar in bars] == [40], bars
     assert (counts['ranked_count'], counts['missing_count']) == (1, 0), counts
+
+
+def capped_span_keeps_verified_model_values():
+    dash = 'tokens-cache'
+    bounds, filters = model_conflict_fixture('gamma')
+    at, end = bounds
+    tools = [dict(omp(filters['session'], key, 0, model='delta'), source_key=filters['source'],
+                  event_kind='tool_activity') for key in range(3, 29)]
+    put([('omp', tool) for tool in tools], end)
+
+    complete, = query(dash, '期間内のセッション', *bounds, **filters)
+    assert (complete['reference_count'], complete['membership_unknown'], complete['rate_scope']) == (
+        1, 1, '所属不明 1件を除く'), complete
+
+    capped = (at, end + len(tools))
+    snapshot, = query_data('/snapshot/loki/api/v1/labels', start=capped[0], end=capped[1])
+    row, = query(dash, '期間内のセッション', *capped, snapshot=snapshot, **filters)
+    model, = query(dash, '提供元・モデル別の応答', *capped, snapshot=snapshot, **filters)
+    for result in (row, model):
+        assert (result['responses'], result['uncached'], result['output'], result['cache_ratio'],
+                result['coverage']) == (1, 40, 4, 1 / 9, 1), result
+        assert result['reference_count'] is None and result['membership_unknown'] is None, result
+        assert '所属の照合：取得分' in result['missing_reason'], result
+    bar, = query(dash, '非キャッシュ入力の上位', *capped, snapshot=snapshot, **filters)
+    assert bar['uncached'] == 40, bar
 
 
 def partial_token_fixture():
@@ -583,6 +629,8 @@ def scoped_empty_is_filter_mismatch():
 
 FINDINGS = {
     'third-model-membership': selected_model_membership,
+    'selected-session-unknown-model-membership': selected_session_has_only_unknown_model_membership,
+    'capped-span-keeps-verified-model-values': capped_span_keeps_verified_model_values,
     'partial-counts-status': partial_counts_status,
     'tool-model-conflict': tool_model_conflict,
     'complete-before-partial': complete_before_partial,

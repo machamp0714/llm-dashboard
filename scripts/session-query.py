@@ -597,6 +597,19 @@ def observe(agent, start, end, filters, kind, deadline, history_start, history_e
         result.received = bool(received)
         if reason:
             result.errors.append('受信の確認: ' + reason)
+        elif (received and kind == 'token_usage' and selection is not None and filters['session']
+              and (filters['model'] or filters['provider'])):
+            # A specifically selected session can have disputed membership
+            # even when none of its responses match the selected model.
+            unfiltered.update(session=filters['session'], source=filters['source'])
+            span_selection = candidate_selection(agent, 'span', unfiltered)
+            selector = candidate_selector(agent, 'span', (), span_selection)
+            span_reads = ((fetch, selector, start, end),)
+            append_reads(result.span_errors, budget, span_reads, result.span, '所属の照合', candidates=True)
+            if result.span and not result.span_errors:
+                audit_observations(agent, 'span', span_selection, (), record_scopes(result.span),
+                                   start, end, history_start, history_end, budget, result.span, result.span_errors)
+            result.errors.extend(result.span_errors)
     return result
 
 
@@ -840,7 +853,7 @@ def token_groups(results, filters, model_selected):
             if '競合' not in pair:
                 continue
             for key in {identity(event) for event in copies if visible_response(event, filters)}:
-                if key in groups:
+                if key[2] and (key in groups or sessions):
                     groups[key].append(Response((None,) * len(TOKEN_FIELDS), None, False, True, '', pair,
                                                 False, True, False))
 
@@ -907,13 +920,14 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False, 
     membership_unknown = sum(record.membership_unknown for record in records)
     attribution_conflicts = sum(record.attribution_conflict for record in records)
     identity_unconfirmed = sum(bool(record.identity_gap) for record in records)
-    reference_count = sum(incomplete or not record.included or bool(record.identity_gap)
-                          or record.conflict or None in record.parts for record in records)
+    reference_count = None if membership_incomplete else sum(
+        incomplete or not record.included or bool(record.identity_gap) or record.conflict or None in record.parts
+        for record in records)
     reasons = []
     if incomplete:
         reasons.append(f'未照合 {len(records)}件')
     if membership_incomplete:
-        reasons.append('所属の照合：取得分')
+        reasons.append('所属の照合：取得分（参考件数は不明）')
     if time_conflicts:
         reasons.append(f'発生時刻の競合 {time_conflicts}件（正しい日は未計測）')
     if membership_unknown:
@@ -953,7 +967,8 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False, 
     rankable = observed and responses == eligible_count
     return dict(**totals, **roles, responses=responses or None, observed=complete_count if responses else None,
                 input_breakdown_complete=input_breakdown_complete,
-                reference_count=reference_count, time_conflicts=time_conflicts, membership_unknown=membership_unknown,
+                reference_count=reference_count, time_conflicts=time_conflicts,
+                membership_unknown=membership_unknown if membership_unknown or not membership_incomplete else None,
                 attribution_conflicts=attribution_conflicts, identity_unconfirmed=identity_unconfirmed,
                 rate_scope=f'所属不明 {membership_unknown}件を除く' if model_selected and membership_unknown and responses else None,
                 cache_ratio=totals['cached'] / denominator if denominator else None,
@@ -977,6 +992,8 @@ def tokens_rows(results, filters, errors, start, end, *, scope_mismatch=False):
         membership_incomplete = model_selected and bool(result.span_errors)
         summary, rankable = summarize_tokens(records, agent, model_selected=model_selected, incomplete=incomplete,
                                              membership_incomplete=membership_incomplete)
+        if not errors and model_selected and summary['membership_unknown'] and not summary['responses']:
+            base['scope'] = '参考'
         span = spans.get(agent)
         summary.update(span_columns(span[agent, source, session] if span is not None else None,
                                     incomplete=span is None))
@@ -999,8 +1016,12 @@ def tokens_rows(results, filters, errors, start, end, *, scope_mismatch=False):
                     pair_summary['rate_scope'] = f'所属不明 {unknown_count}件を除く'
                 model_rows.append(dict(**base, **pair_summary, provider=provider, model=model))
             if summary['membership_unknown']:
-                model_rows.append({**base, 'scope': '参考', 'reference_count': summary['membership_unknown'],
-                                   'missing_reason': f"所属不明 {summary['membership_unknown']}件"})
+                count = summary['membership_unknown']
+                reason = f'所属不明 {count}件'
+                if membership_incomplete:
+                    reason += '（確認できた分。参考件数は不明）'
+                model_rows.append({**base, 'scope': '参考', 'reference_count': None if membership_incomplete else count,
+                                   'missing_reason': reason})
     summaries.sort(key=lambda item: (not item[0]['input_breakdown_complete'], item[0]['uncached'] is None,
                                      -(item[0]['uncached'] or 0), item[0]['source'], item[0]['session_key']))
     rows = [row for row, _ in summaries]
@@ -1350,15 +1371,22 @@ def continuous_scrapes(scrapes, start, end):
     return last is not None and end - last <= OMP_SCRAPE_GAP_MS
 
 
-def reception_counter(scrapes, totals, epochs, start, end):
+def reception_counter(scrapes, totals, epochs, start, end, *, scrape_epochs=False):
     """Return observed increases, latest witnessed increase, and full continuity."""
     previous = None
     complete = False
     observed = 0
     last = -1
     for when, up in scrapes.items():
-        total, epoch = totals.get(when), epochs.get(when)
-        if up != '1' or total is None or epoch in (None, '0'):
+        epoch = epochs.get(when)
+        if up != '1' or epoch in (None, '0'):
+            continue
+        if (total := totals.get(when)) is None:
+            # The target can restart before it emits a new counter for this slot.
+            if scrape_epochs and previous is not None and epoch != previous[2]:
+                previous = None
+                complete = False
+                last = -1
             continue
         count = int(total)
         if when <= start:
@@ -1372,7 +1400,9 @@ def reception_counter(scrapes, totals, epochs, start, end):
                     last = when
             else:
                 complete = False
-                last = -1
+                # Equal totals in the same exporter epoch rule out a later increase across this gap.
+                if not scrape_epochs or epoch != last_epoch or count != last_count:
+                    last = -1
                 # A gap entirely in the selected range can prove the increase, not when it occurred.
                 if last_when >= start and epoch == last_epoch and count > last_count:
                     observed += count - last_count
@@ -1435,7 +1465,7 @@ def omp_reception_rows(start_ns, end_ns):
         if source not in known and source != 'omp_local':
             continue
         count, last, complete = reception_counter(collector_scrapes, samples.get((OMP_SUCCESS_METRIC, source), {}),
-                                                   collector_epochs, start, end)
+                                                   collector_epochs, start, end, scrape_epochs=True)
         reports = samples.get(('omp_delivery_last_report_seconds', source), {})
         statuses = samples.get(('omp_delivery_last_report_status', source), {})
         state = ('受信あり' if count else '未受信') if complete else gap

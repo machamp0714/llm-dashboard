@@ -94,10 +94,11 @@ def print_health_gap_fixture(start_seconds):
     """OpenMetrics input for promtool; skips two scrapes without waiting on wall time."""
     times = (0, 15, 60, 75, 90)
     job = 'job="otel-collector-internal"'
-    for window, source in ((0, 'omp_local'), (120, 'omp_local_2')):
+    for window, source, epochs in ((0, 'omp_local', ('initial', 'initial')),
+                                   (120, 'omp_local_2', ('restarted', 'restarted-again'))):
         for i, (offset, count) in enumerate(zip(times, (10, 10, 14, 14, 14))):
             when = start_seconds + window + offset
-            instance = 'restarted' if window and i >= 2 else 'initial'
+            instance = epochs[i >= 2]
             print(f'up{{{job}}} 1 {when}')
             print(f'target_info{{{job},service_instance_id="{instance}"}} 1 {when}')
             print(f'omp_loki_sent_log_records_total{{{job},source="{source}"}} {count} {when}')
@@ -105,9 +106,18 @@ def print_health_gap_fixture(start_seconds):
         when = start_seconds + offset
         print(f'omp_loki_sent_log_records_total{{{job},source="omp_local_3"}} 8 {when}')
         print(f'up{{job="omp-delivery"}} 1 {when}')
+    for offset, count in ((75, 7), (90, 8)):
+        print(f'omp_loki_sent_log_records_total{{{job},source="omp_local_4"}} {count} {start_seconds + offset}')
+    for offset, count in zip(times, (7, 9, 9, 9, 9)):
+        print(f'omp_loki_sent_log_records_total{{{job},source="omp_local_5"}} {count} {start_seconds + offset}')
     idle = 'job="omp-delivery",source="omp_local_3"'
     print(f'omp_delivery_last_report_seconds{{{idle}}} {start_seconds + 15} {start_seconds + 15}')
     print(f'omp_delivery_last_report_status{{{idle}}} 0 {start_seconds + 15}')
+    for offset in times[2:]:
+        print(f'up{{job="omp-delivery"}} 0 {start_seconds + offset}')
+    for source, count in (('omp_local', 4), ('omp_local_7', 0)):
+        labels = f'job="omp-delivery",source="{source}",outcome="retransmitted",reason="none"'
+        print(f'omp_receiver_records_total{{{labels}}} {count} {start_seconds + 15}')
     print('# EOF')
 
 
@@ -121,7 +131,19 @@ def verify_health_gaps(start_seconds, finding):
         assert (row['received'], row['state'], row['last_reception'], row['last_report']) == (
             None, gap, -1, start + 15_000), 'a prior idle report cannot fill a trailing 75-second gap'
         print('OK: a trailing gap leaves reception indeterminate and preserves the separate successful report')
-    else:
+        before_restart = reception_rows(start + 75_000, start + 90_000)['omp_local_4']
+        assert (before_restart['received'], before_restart['state'], before_restart['last_reception']) == (
+            1, '受信あり', start + 90_000)
+        # The Collector starts a new epoch at 120s, before this slot has a counter again.
+        restart_only = reception_rows(start + 90_001, start + 120_000)['omp_local_4']
+        assert (restart_only['received'], restart_only['state'], restart_only['last_reception']) == (
+            None, gap, -1), 'a scraped restart without a new slot counter cannot prove zero arrivals'
+        spanning_restart = reception_rows(start + 75_000, start + 120_000)['omp_local_4']
+        assert (spanning_restart['received'], spanning_restart['scope'], spanning_restart['state'],
+                spanning_restart['last_reception']) == (
+            1, '観測分', gap, -1), 'a restart invalidates the latest reception but not the observed increase'
+        print('OK: a restart without a slot counter breaks coverage and retains only the observed count')
+    elif finding == 'SP13':
         rows = reception_rows(start, start + 90_000)
         same = rows['omp_local']
         assert (same['received'], same['scope'], same['state'], same['last_reception']) == (
@@ -133,6 +155,25 @@ def verify_health_gaps(start_seconds, finding):
         assert (crossing['received'], crossing['state']) == (
             None, gap), 'a gap crossing the period start cannot prove an in-period count'
         print('OK: a same-epoch gap preserves four observed arrivals without guessing their time or counting a reset')
+        unchanged = rows['omp_local_5']
+        assert (unchanged['received'], unchanged['scope'], unchanged['state'], unchanged['last_reception']) == (
+            2, '観測分', gap, start + 15_000), 'a bracketed gap with the same total cannot conceal a later arrival'
+        print('OK: equal same-epoch totals across a gap preserve the observed reception time, not coverage')
+    elif finding == 'Q14-R2':
+        panel, = (p for p in health_dashboard()['panels'] if p['title'] == 'Accepted / refused records')
+        marked, = (t['expr'] for t in panel['targets'] if '再送の到着（参考）' in t['legendFormat'])
+
+        def marked_arrivals(offset):
+            params = urlencode({'query': marked.replace('$__range', '30s'), 'time': start_seconds + offset})
+            with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
+                return {row['metric']['source']: float(row['value'][1]) for row in json.load(response)['data']['result']}
+
+        observed = marked_arrivals(15)
+        assert observed.get('omp_local') == 4 and observed.get('omp_local_7') == 0
+        assert marked_arrivals(90) == {}, 'Loki successes alone cannot prove zero marked arrivals during an outage'
+        print('OK: marked arrivals show observed values but not zeros inferred from the independent Loki counter')
+    else:
+        raise ValueError(f'unknown Health finding: {finding}')
 
 
 def verify_reception_time():
