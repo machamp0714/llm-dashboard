@@ -1358,13 +1358,17 @@ def reception_counter(samples, source, job, total_name, epoch_name, start, end):
             complete = True
         if when >= start and previous is not None:
             last_when, last_count, last_epoch = previous
-            if when - last_when <= OMP_SCRAPE_GAP_MS and count >= last_count and epoch == last_epoch:
-                if delta := count - last_count:
-                    observed += delta
+            continuous = when - last_when <= OMP_SCRAPE_GAP_MS and epoch == last_epoch and count >= last_count
+            if continuous:
+                if count > last_count:
+                    observed += count - last_count
                     last = when
             else:
                 complete = False
                 last = -1
+                # A gap entirely in the selected range can prove the increase, not when it occurred.
+                if last_when >= start and epoch == last_epoch and count > last_count:
+                    observed += count - last_count
         previous = when, count, epoch
     if previous is None or end - previous[0] > OMP_SCRAPE_GAP_MS:
         last = -1
@@ -1430,8 +1434,11 @@ def omp_reception_rows(start_ns, end_ns):
             report_time = round(float(value) * 1000)
             if start <= report_time <= end:
                 last_report = report_time
-                state = {'0': '利用なし', '1': '報告あり', '2': '期限外', '3': '送ったが拒否された',
-                         '4': '送信前に不正を除外'}.get(statuses.get(when), state)
+                status = statuses.get(when)
+                # A successful idle report does not establish reception coverage.
+                if status != '0' or complete:
+                    state = {'0': '利用なし', '1': '報告あり', '2': '期限外', '3': '送ったが拒否された',
+                             '4': '送信前に不正を除外'}.get(status, state)
                 break
         scope = None if complete else '観測分' if count else gap if state != gap else None
         rows.append({'source': source, 'received': count, 'scope': scope,

@@ -10,12 +10,14 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 LOKI = os.environ.get('OMP_TEST_LOKI', 'http://127.0.0.1:13100')
 OTLP = os.environ.get('OMP_TEST_OTLP', 'http://127.0.0.1:14318')
 METRICS = os.environ.get('OMP_TEST_METRICS', 'http://127.0.0.1:18890')
+LEGACY_METRICS = os.environ.get('OMP_TEST_LEGACY_METRICS', 'http://127.0.0.1:18889')
 PROMETHEUS = os.environ.get('OMP_TEST_PROMETHEUS', 'http://127.0.0.1:13090')
 PARENT = '11111111-1111-4111-8111-111111111111'
 ABSENT = '22222222-2222-4222-8222-222222222222'
@@ -75,12 +77,62 @@ def reception_rows(start_ms, end_ms):
     suffix = '/loki/api/v1/query_range?' + urlencode({
         'query': expr, 'start': start_ms * 1_000_000, 'end': end_ms * 1_000_000,
     })
-    command = ('import sys,urllib.request; '
-               'print(urllib.request.urlopen("http://127.0.0.1:8080"+sys.argv[1],timeout=10).read().decode())')
-    result = subprocess.run(['docker', 'compose', '-p', 'cc-telemetry-test', '-f', 'tests/compose.yml',
-                             'exec', '-T', 'session-query-test', 'python3', '-c', command, suffix],
-                            capture_output=True, check=True, text=True, timeout=12)
-    return {row['source']: row for row in events(json.loads(result.stdout)['data']['result'])}
+    if endpoint := os.environ.get('OMP_TEST_SESSION_QUERY'):
+        with urlopen(endpoint + suffix, timeout=10) as response:
+            data = json.load(response)
+    else:
+        command = ('import sys,urllib.request; '
+                   'print(urllib.request.urlopen("http://127.0.0.1:8080"+sys.argv[1],timeout=10).read().decode())')
+        result = subprocess.run(['docker', 'compose', '-p', 'cc-telemetry-test', '-f', 'tests/compose.yml',
+                                 'exec', '-T', 'session-query-test', 'python3', '-c', command, suffix],
+                                capture_output=True, check=True, text=True, timeout=12)
+        data = json.loads(result.stdout)
+    return {row['source']: row for row in events(data['data']['result'])}
+
+
+def print_health_gap_fixture(start_seconds):
+    """OpenMetrics input for promtool; skips two scrapes without waiting on wall time."""
+    times = (0, 15, 60, 75, 90)
+    job = 'job="omp-delivery"'
+    for offset in times:
+        print(f'up{{{job}}} 1 {start_seconds + offset}')
+    for source, totals, epochs in (
+        ('omp_local', (10, 10, 14, 14, 14), (1, 1, 1, 1, 1)),
+        ('omp_local_2', (10, 10, 14, 14, 14), (1, 1, 2, 2, 2)),
+        ('omp_local_3', (8, 8), (1, 1)),
+    ):
+        labels = f'{job},source="{source}"'
+        for offset, count, epoch in zip(times, totals, epochs):
+            print(f'omp_receiver_events_total{{{labels}}} {count} {start_seconds + offset}')
+            print(f'omp_receiver_events_start_seconds{{{labels}}} {epoch} {start_seconds + offset}')
+    idle = f'{job},source="omp_local_3"'
+    print(f'omp_delivery_last_report_seconds{{{idle}}} {start_seconds + 15} {start_seconds + 15}')
+    print(f'omp_delivery_last_report_status{{{idle}}} 0 {start_seconds + 15}')
+    print('# EOF')
+
+
+def verify_health_gaps(start_seconds, finding):
+    start = start_seconds * 1000
+    gap = '判定不能（監視の欠落あり）'
+    if finding == 'SP08':
+        row = reception_rows(start, start + 15_000)['omp_local_3']
+        assert (row['received'], row['state'], row['last_report']) == (0, '利用なし', start + 15_000)
+        row = reception_rows(start, start + 90_000)['omp_local_3']
+        assert (row['received'], row['state'], row['last_reception'], row['last_report']) == (
+            None, gap, -1, start + 15_000), 'a prior idle report cannot fill a trailing 75-second gap'
+        print('OK: a trailing gap leaves reception indeterminate and preserves the separate successful report')
+    else:
+        rows = reception_rows(start, start + 90_000)
+        same = rows['omp_local']
+        assert (same['received'], same['scope'], same['state'], same['last_reception']) == (
+            4, '観測分', gap, -1), 'the same epoch proves four arrivals, but not their receipt time'
+        reset = rows['omp_local_2']
+        assert (reset['received'], reset['state'], reset['last_reception']) == (
+            None, gap, -1), 'different counter epochs cannot prove an increase'
+        crossing = reception_rows(start + 30_000, start + 90_000)['omp_local']
+        assert (crossing['received'], crossing['state']) == (
+            None, gap), 'a gap crossing the period start cannot prove an in-period count'
+        print('OK: a same-epoch gap preserves four observed arrivals without guessing their time or counting a reset')
 
 
 def verify_reception_time():
@@ -141,7 +193,7 @@ def verify_reception_time():
                                     capture_output=True, text=True, timeout=4, check=True)
             assert f'accepted={accepted}' in result.stdout.split(), 'unexpected receipt fixture delivery'
 
-        with urlopen('http://127.0.0.1:18889/metrics', timeout=2) as response:
+        with urlopen(f'{LEGACY_METRICS}/metrics', timeout=2) as response:
             prefix = 'agent_telemetry_reception_total{agent="claude_code"} '
             previous_legacy_total = next((int(line.removeprefix(prefix)) for line in response.read().decode().splitlines()
                                           if line.startswith(prefix)), None)
@@ -170,6 +222,8 @@ def verify_reception_time():
         observed = reception_rows(when, third + 1)[slot]
         assert third > second and observed['last_report'] == third_report > second_report
         assert observed['last_reception'] == second, 'a later report-only scrape cannot change the reception time'
+        idle = reception_rows(second + 1, third + 1)[slot]
+        assert idle['state'] == '利用なし' and idle['received'] == 0, 'complete monitoring preserves a successful idle report'
         quiet = reception_rows(third + 1, third + 5)[slot]
         assert quiet['state'] == '未受信' and quiet['received'] == 0, 'a verified quiet range is unreceived, not idle'
         legacy_second, _ = legacy_scrape(second_legacy_stamp, legacy_before)
@@ -194,6 +248,11 @@ def verify_health():
         with urlopen(f'{PROMETHEUS}/api/v1/query?{params}', timeout=2) as response:
             return {row['metric'].get('source'): float(row['value'][1]) for row in json.load(response)['data']['result']
                     if reason is None or row['metric'].get('reason') == reason}
+
+    ready_by = time.monotonic() + 22
+    while query_value('up{job="omp-delivery"}', 0).get(None) != 1:
+        assert time.monotonic() < ready_by, 'the isolated omp scrape target did not start'
+        time.sleep(0.3)
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -300,13 +359,12 @@ def verify_health():
         raise AssertionError('the idle report and the receiver retransmissions must both reach Prometheus')
 
     assert received[inactive]['last_report'] < 0, 'a known slot without a report in the window must remain visible'
-    assert received[active]['state'] == '利用なし', 'only the successful idle report establishes no usage'
     assert received['omp_local_3']['state'] == '期限外'
     assert received['omp_local_4']['state'] == '送ったが拒否された'
     assert received[inactive]['state'] == '判定不能（監視の欠落あり）', 'a report outside the window does not establish zero arrivals'
     assert all(received[source]['rejected'] == received[source]['expired'] == '未計測'
                for source in ('claude_code', 'codex')), 'legacy source rejection and expiry are not measured'
-    assert all('利用なし' not in received[source]['state'] for source in ('claude_code', 'codex'))
+    assert all(received[source]['state'] != '利用なし' for source in ('claude_code', 'codex'))
     uncovered = reception_rows(round(end * 1000) + 31_000, round(end * 1000) + 32_000)
     assert uncovered['claude_code']['state'] == uncovered['codex']['state'] == uncovered[inactive]['state'] == '判定不能（監視の欠落あり）'
     assert uncovered[inactive]['last_report'] == -1, 'the missing scrapes cannot establish that no report arrived'
@@ -318,6 +376,101 @@ def verify_health():
     assert inactive not in query_value(targets['M'], start, end), 'an unreceived slot has no observed zero'
     assert inactive not in query_value(targets['M'], start - 60, end), 'a report alone does not observe retries'
     print('OK: actual Health queries distinguish marked arrivals, rejects, unmeasured duplicates and idle reports')
+
+
+def verify_collector_refusals():
+    panel, = (panel for panel in health_dashboard()['panels'] if panel['title'] == 'Accepted / refused records')
+    target, = (target for target in panel['targets'] if target['refId'] == 'B')
+    counter = 'otelcol_receiver_refused_log_records{receiver="otlp",transport="http"}'
+    export_failures = 'otelcol_exporter_send_failed_log_records{exporter="otlphttp/loki"}'
+    legacy_sources = ('claude_code', 'codex')
+
+    def prometheus(query, stamp=None):
+        params = {'query': query}
+        if stamp is not None:
+            params['time'] = stamp
+        with urlopen(f'{PROMETHEUS}/api/v1/query?{urlencode(params)}', timeout=2) as response:
+            return json.load(response)['data']['result']
+
+    def wait_for(predicate):
+        deadline = time.monotonic() + 21
+        while time.monotonic() < deadline:
+            if result := predicate():
+                return result
+            time.sleep(0.3)
+        raise AssertionError('isolated Prometheus did not witness the Collector request and legacy export result')
+
+    def latest(selector):
+        rows = prometheus(selector + '[1m]')
+        return rows[0]['values'][-1] if rows else None
+
+    def send_request(resources):
+        request = Request(f'{OTLP}/v1/logs', json.dumps({'resourceLogs': resources}).encode(),
+                          {'Content-Type': 'application/json'})
+        with urlopen(request, timeout=4) as response:
+            assert response.status == 200
+
+    def attribute(key, value):
+        return {'key': key, 'value': value}
+
+    def omp_log(stamp, key, sequence):
+        return {'resource': {'attributes': [
+            attribute('service.name', {'stringValue': 'llm-dashboard.omp'}),
+            attribute('llmd.omp.slot', {'stringValue': 'omp_local_8'}),
+        ]}, 'scopeLogs': [{'logRecords': [{'timeUnixNano': str(stamp), 'attributes': [
+            attribute('source_key', {'stringValue': PARENT}),
+            attribute('record_key', {'stringValue': key * 64}),
+            attribute('event_kind', {'stringValue': 'tool_activity'}),
+            attribute('agent_role', {'stringValue': 'main'}),
+            attribute('seq', {'intValue': str(sequence)}),
+        ]}]}]}
+
+    now = time.time_ns() - 1_000_000_000
+    # A successful request initializes the receiver's refused counter without adding a refusal.
+    send_request([omp_log(now, '1', 1)])
+    before, old_total = wait_for(lambda: latest(counter))
+    prior_failures = latest(export_failures)
+    legacy_failures_before = int(prior_failures[1]) if prior_failures else 0
+    expired = now - 31 * 24 * 60 * 60 * 10**9
+    old_logs = []
+    for agent in ('claude', 'codex'):
+        payload = json.loads(Path(f'tests/fixtures/{agent}-logs.json').read_text())
+        resource = payload['resourceLogs'][0]
+        scope = resource['scopeLogs'][0]
+        scope['logRecords'] = scope['logRecords'][:1]
+        scope['logRecords'][0]['timeUnixNano'] = str(expired)
+        resource['scopeLogs'] = [scope]
+        old_logs.append(resource)
+    # The same incoming request carries both old sources and one synchronous omp record.
+    # Legacy exports fail asynchronously; the omp rejection makes the receiver refuse the request as a whole.
+    try:
+        send_request([*old_logs, omp_log(expired, '2', 2)])
+    except HTTPError as error:
+        with error:
+            assert error.code == 400, 'isolated Loki must reject the expired OTLP request'
+    else:
+        raise AssertionError('expired OTLP request was not refused')
+
+    def refused():
+        sample = latest(counter)
+        return sample if sample and int(sample[1]) > int(old_total) else None
+
+    after, total = wait_for(refused)
+    assert int(total) - int(old_total) == 3, 'refusal must cover the whole mixed-source request'
+    start_ms, end_ms = round(before * 1000) - 1, round(after * 1000)
+    expr = target['expr'].replace('$__range', f'{end_ms - start_ms}ms')
+    merged, = prometheus(expr, after)
+    assert abs(float(merged['value'][1]) - 3) < 0.001, 'Health target B must return three combined refusals'
+    assert '全観測元の合計' in target['legendFormat']
+
+    def legacy_loki_failures():
+        sample = latest(export_failures)
+        return sample and int(sample[1]) - legacy_failures_before == 2
+
+    wait_for(legacy_loki_failures)
+    rows = reception_rows(start_ms, end_ms)
+    assert all(rows[agent]['rejected'] == rows[agent]['expired'] == '未計測' for agent in legacy_sources)
+    print('OK: Health shows three merged Collector refusals, two legacy export failures, and both old sources unmeasured')
 
 
 def verify_acknowledgements():
@@ -693,6 +846,12 @@ if __name__ == '__main__':
         verify_acknowledgements()
     elif '--receipt-time-only' in sys.argv:
         verify_reception_time()
+    elif '--print-health-gap-fixture' in sys.argv:
+        print_health_gap_fixture(int(sys.argv[2]))
+    elif '--health-gap-only' in sys.argv:
+        verify_health_gaps(int(sys.argv[2]), sys.argv[3])
+    elif '--collector-refusals-only' in sys.argv:
+        verify_collector_refusals()
     else:
         if '--health-only' not in sys.argv:
             verify_acknowledgements()
