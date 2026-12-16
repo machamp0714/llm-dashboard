@@ -433,10 +433,11 @@ if ! jq -e '
 fi
 
 if ! ruby -ryaml -e '
-  pipelines = YAML.safe_load_file("otelcol/config.yaml").dig("service", "pipelines")
+  pipelines = YAML.safe_load_file("otelcol/config.yaml", aliases: true).dig("service", "pipelines")
   expected_native = {
     "receivers" => ["otlp"],
-    "processors" => ["filter/drop_reserved_count_metric", "transform/classify_metrics", "transform/sanitize_metrics", "batch"],
+    "processors" => ["filter/drop_omp", "filter/drop_reserved_count_metric",
+      "transform/classify_metrics", "transform/sanitize_metrics", "batch"],
     "exporters" => ["prometheus"]
   }
   expected_count = {
