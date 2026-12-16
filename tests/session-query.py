@@ -46,7 +46,7 @@ def query_data(path, **parameters):
     return json.loads(result.stdout)['data']
 
 
-def query(dashboard, title, start, end, *, target=0, **filters):
+def query(dashboard, title, start, end, *, target=0, snapshot=None, **filters):
     root = json.loads((DASHBOARDS / f'{dashboard}.json').read_text())
     def panels(document):
         for panel in document.get('panels', []):
@@ -57,8 +57,9 @@ def query(dashboard, title, start, end, *, target=0, **filters):
     for name in ('agent','client','workspace','provider','model','originator','session_source','source','session','session_scope'):
         expr = expr.replace('${'+name+':percentencode}', filters.get(name, '' if name in ('session', 'session_scope') else '.*'))
     if '${llmd_snapshot:raw}' in expr:
-        key, = query_data('/snapshot/loki/api/v1/labels', start=start, end=end)
-        expr = expr.replace('${llmd_snapshot:raw}', key)
+        if snapshot is None:
+            snapshot, = query_data('/snapshot/loki/api/v1/labels', start=start, end=end)
+        expr = expr.replace('${llmd_snapshot:raw}', snapshot)
     streams = query_data('/loki/api/v1/query_range', query=expr, start=start, end=end, limit=5000)['result']
     return [json.loads(line) for stream in streams for _, line, *_ in stream['values']]
 
@@ -269,7 +270,9 @@ def query_boundaries(when):
     ], t + 300)
     budget, = query(tokens, '対象と集計の状態', t + 300, t + 400, agent='omp', model='bounded')
     assert budget['total_count'] is None and '衝突の照合' in budget['state']
-    assert len(query(tokens, '期間内のセッション', t + 300, t + 400, agent='omp', model='bounded')) == 1
+    row, = query(tokens, '期間内のセッション', t + 300, t + 400, agent='omp', model='bounded')
+    assert (row['responses'], row['logical'], row['uncached'], row['output']) == (None, None, None, None)
+    assert '未照合 20件' in row['missing_reason']
 
 
 def main():
@@ -407,6 +410,198 @@ def observed_facts(when):
     assert rate['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 1）')
 
 
+def model_conflict_fixture(selected):
+    at = time.time_ns() - 900 * 10**9
+    bounds = (at, at + 4)
+    session = 'e1c00000-0000-4000-8000-000000000001'
+    source = f'00000000-0000-4000-8000-{at & 0xffffffffffff:012x}'
+    alpha = dict(omp(session, 1, 500, model='alpha'), source_key=source)
+    put([('omp', alpha)], at)
+    put([('omp', dict(alpha, model='beta', record_digest='b'*64))], at)
+    put([('omp', dict(omp(session, 2, 40, model='gamma'), source_key=source))], at + 1)
+    return bounds, dict(agent='omp', source=source, session=session, model=selected)
+
+
+def selected_model_membership():
+    bounds, filters = model_conflict_fixture('gamma')
+    row, = query('tokens-cache', '期間内のセッション', *bounds, **filters)
+    assert (row['responses'], row['uncached'], row['membership_unknown'], row['rate_scope']) == (
+        1, 40, 1, '所属不明 1件を除く'), row
+
+
+def model_rank_excludes_unattributed():
+    dash = 'tokens-cache'
+    bounds, filters = model_conflict_fixture('alpha,gamma')
+    snapshot, = query_data('/snapshot/loki/api/v1/labels', start=bounds[0], end=bounds[1])
+    row, = query(dash, '期間内のセッション', *bounds, snapshot=snapshot, **filters)
+    assert (row['coverage'], row['responses'], row['membership_unknown'], row['rate_scope']) == (
+        1, 1, 1, '所属不明 1件を除く'), row
+    bars = query(dash, '非キャッシュ入力の上位', *bounds, snapshot=snapshot, **filters)
+    counts, = query(dash, '対象と集計の状態', *bounds, snapshot=snapshot, **filters)
+    assert [bar['uncached'] for bar in bars] == [40], bars
+    assert (counts['ranked_count'], counts['missing_count']) == (1, 0), counts
+
+
+def partial_token_fixture():
+    at = time.time_ns() - 910 * 10**9
+    source = f'00000000-0000-4000-8000-{at & 0xffffffffffff:012x}'
+    session = 'verified-response'
+    observed = dict(omp(session, 1, 40), source_key=source, logical_input_tokens=60, cache_read_tokens=20)
+    put([('codex', legacy(f'unreconciled-{i}', i, f'{at}-{i}')) for i in range(25)] + [('omp', observed)], at)
+    return (at, at + 30), session
+
+
+def partial_counts_status():
+    bounds, _ = partial_token_fixture()
+    dash = 'tokens-cache'
+    counts, = query(dash, '対象と集計の状態', *bounds)
+    assert 'ログ行数上限' in counts['state'] and '取得分' in counts['bar_summary'], counts
+    assert '全体順位は不明' in counts['bar_summary'] and '内訳欠損は不明' in counts['bar_summary'], counts
+    assert '対象不明' in counts['table_summary'], counts
+    assert not query(dash, '非キャッシュ入力の上位', *bounds)
+
+
+def partial_keeps_verified_values():
+    bounds, session = partial_token_fixture()
+    dash = 'tokens-cache'
+    rows = query(dash, '期間内のセッション', *bounds)
+    verified, = [row for row in rows if row['session_key'] == session]
+    assert (verified['scope'], verified['responses'], verified['logical'], verified['uncached'], verified['output']) == (
+        '取得分', 1, 60, 40, 4), verified
+    unreconciled = [row for row in rows if row['agent'] == 'codex']
+    assert unreconciled and all(
+        row['responses'] is None and row['uncached'] is None and '未照合' in row['missing_reason']
+        for row in unreconciled), unreconciled
+
+
+def tool_model_conflict():
+    at = time.time_ns() - 920 * 10**9
+    session = 'tool-model-scope'
+    source = f'00000000-0000-4000-8000-{at & 0xffffffffffff:012x}'
+    tool = dict(omp(session, 1, 0, model='alpha'), source_key=source,
+                event_kind='tool_activity', operation='read', success=False)
+    put([('omp', tool)], at)
+    put([('omp', dict(tool, model='beta', record_digest='b'*64))], at)
+    bounds = (at, at + 1)
+    filters = dict(agent='omp', source=source, session=session)
+    dash, title = 'investigation-editing', 'ツール失敗率と成否不明'
+    all_models, = query(dash, title, *bounds, **filters)
+    assert all_models['value_omp'] == confirmed_rate('100.0%（失敗 1／分母 1）'), all_models
+    for model in ('alpha', 'beta', 'gamma', 'alpha,beta'):
+        selected, = query(dash, title, *bounds, model=model, **filters)
+        assert '失敗 1' not in selected['value_omp'], (model, selected)
+        assert not query(dash, 'ツール実行順序', *bounds, model=model, **filters), model
+
+
+def legacy_read_fixture(at):
+    return dict(event_kind='tool_activity', session_id=f'legacy-read-{at}', event_id=f'read-{at}',
+                source_event='codex.tool_result:read_file', operation='read', success=True,
+                normalization_status='complete', file_path='safe/read.txt', workspace='repo',
+                workspace_basis='repo', reference_confidence='exact')
+
+
+def partial_colliding_keys():
+    at = time.time_ns() - 930 * 10**9
+    read = legacy_read_fixture(at)
+    partial = dict(read, normalization_status='partial', event_id_basis='derived', event_id=f'guess-{at}',
+                   reference_confidence='unknown')
+    put([('codex', read), ('codex', dict(partial, success=False)), ('codex', partial)], at)
+    dash, bounds = 'investigation-editing', (at, at + 3)
+    filters = dict(agent='codex', session=read['session_id'])
+    failure, = query(dash, 'ツール失敗率と成否不明', *bounds, **filters)
+    assert failure['value_codex'] == confirmed_rate('0.0%（失敗 0／分母 1）').replace(
+        '同一性未確認 0件', '同一性未確認 2件'), failure
+    coverage, = query(dash, 'Reference Coverage Ratio', *bounds, **filters)
+    only, = query(dash, 'ツール実行順序', *bounds, **filters)
+    assert coverage['value_codex'] == '100.0%' and only['outcome'] == '成功', (coverage, only)
+
+
+def partial_does_not_extend_span():
+    at = time.time_ns() - 940 * 10**9
+    later = at + 60 * 10**9
+    read = legacy_read_fixture(at)
+    put([('codex', dict(read, event_id=f'guess-{at}', normalization_status='partial',
+                        event_id_basis='derived', event_timestamp=at))], at)
+    put([('codex', dict(read, event_timestamp=later))], later)
+    span, = query('investigation-editing', '最初と最後の観測時刻', at, later + 1,
+                  agent='codex', session=read['session_id'])
+    assert (span['first_seen'], span['last_seen'], span['time_observed']) == (
+        later // 1_000_000, later // 1_000_000, 1), span
+
+
+def unset_old_timestamp():
+    at = time.time_ns() - 950 * 10**9
+    read = legacy_read_fixture(at)
+    put([('codex', dict(read, event_timestamp=0))], at)
+    dash, filters = 'investigation-editing', dict(agent='codex', session=read['session_id'])
+    only, = query(dash, 'ツール実行順序', at, at + 1, **filters)
+    span, = query(dash, '最初と最後の観測時刻', at, at + 1, **filters)
+    assert (only['time'], span['first_seen'], span['last_seen']) == (at // 1_000_000,) * 3, (only, span)
+
+
+def complete_before_partial():
+    at = time.time_ns() - 960 * 10**9
+    complete = dict(legacy('complete-keys-unconfirmed', 200, f'key-unknown-{at}'), normalization_status='partial')
+    part = [legacy('larger-part', 500, f'part-observed-{at}'),
+            dict(legacy('larger-part', 40, f'part-missing-{at}'), cached_input_tokens=None)]
+    put([('codex', row) for row in [complete, *part]], at)
+    dash = 'tokens-cache'
+    rows = sorted(query(dash, '期間内のセッション', at, at + 3, agent='codex'), key=lambda row: row['order'])
+    assert [(row['session_key'], row['uncached']) for row in rows] == [
+        ('complete-keys-unconfirmed', None), ('larger-part', 500)], rows
+    assert not query(dash, '非キャッシュ入力の上位', at, at + 3, agent='codex')
+
+
+def top_ten_full_session_tie():
+    at = time.time_ns() - 970 * 10**9
+    source = f'00000000-0000-4000-8000-{at & 0xffffffffffff:012x}'
+    ninth_then_tie = [('codex', legacy(f'larger-{i}', 60 + i, f'larger-{at}-{i}')) for i in range(9)]
+    tied = [('codex', legacy('tied-codex', 40, f'tied-{at}')),
+            ('omp', dict(omp('tied-omp', 1, 40), source_key=source))]
+    put(ninth_then_tie + tied, at)
+    bars = sorted(query('tokens-cache', '非キャッシュ入力の上位', at, at + 11), key=lambda row: row['order'])
+    assert len(bars) == 10 and (bars[-1]['source'], bars[-1]['session_key']) == (source, 'tied-omp'), bars
+
+
+def scoped_empty_is_filter_mismatch():
+    at = time.time_ns() - 980 * 10**9
+    source = f'00000000-0000-4000-8000-{at & 0xffffffffffff:012x}'
+    session = 'scope-link-session'
+    dash, bounds = 'tokens-cache', (at, at + 2)
+    put([('omp', dict(omp(session, 1, 40), source_key=source)),
+         ('codex', legacy('other-visible-session', 5, f'other-session-{at}'))], at)
+    row, = query(dash, '期間内のセッション', *bounds, agent='omp')
+    url = parse_qs(urlsplit(row['model_url']).query)
+    linked = {name[4:]: quote(values[0], safe='') for name, values in url.items() if name.startswith('var-')}
+    for field in ('agent', 'source'):
+        visible = dict(session=linked['session'], **{field: 'codex'})
+        plain, = query(dash, '対象と集計の状態', *bounds, **visible)
+        scoped, = query(dash, '対象と集計の状態', *bounds, **visible, session_scope=linked['session_scope'])
+        assert (plain['state'], plain['table_summary']) == ('条件の不一致', '表：対象0件'), plain
+        assert scoped == plain and scoped['session_filter'] == 'セッションで絞り込み中', scoped
+
+
+FINDINGS = {
+    'third-model-membership': selected_model_membership,
+    'partial-counts-status': partial_counts_status,
+    'tool-model-conflict': tool_model_conflict,
+    'complete-before-partial': complete_before_partial,
+    'model-rank-excludes-unattributed': model_rank_excludes_unattributed,
+    'partial-keeps-verified-values': partial_keeps_verified_values,
+    'partial-does-not-extend-span': partial_does_not_extend_span,
+    'partial-colliding-keys': partial_colliding_keys,
+    'unset-old-timestamp': unset_old_timestamp,
+    'top-ten-full-session-tie': top_ten_full_session_tie,
+    'scoped-empty-is-filter-mismatch': scoped_empty_is_filter_mismatch,
+}
+
+
+def review_findings(names):
+    for name in names:
+        FINDINGS[name]()
+        print(f'OK: {name}')
+
+
 def measurement_boundaries():
     now = time.time_ns()
     day, second = 86_400 * 10**9, 10**9
@@ -513,7 +708,8 @@ def ranking_boundaries():
     assert total['bar_summary'] == '棒：表示2／順位対象2、内訳欠損2、順位対象外（キー未確認）1', total
     assert total['table_summary'] == '表：対象5'
     rows = sorted(query(dash, '期間内のセッション', a, b), key=lambda row: row['order'])
-    assert [row['uncached'] for row in rows] == [7, 5, 500, None, None]
+    assert [(row['session_key'], row['uncached']) for row in rows[2:]] == [
+        ('not-proven', None), ('larger-proven-part', 500), ('missing', None)]
     assert len({(row['source_display'], row['session']) for row in rows[:2]}) == 2
     assert all(len(row['source_display']) > 8 and row['source'].startswith(row['source_display']) for row in rows[:2])
     for row in rows[:2]:
@@ -612,6 +808,8 @@ if __name__ == '__main__':
         observed_facts(time.time_ns() - 4 * 86_400 * 10**9)
     elif sys.argv[1:] == ['--large-audit']:
         large_audit()
+    elif sys.argv[1:2] == ['--review-findings']:
+        review_findings(sys.argv[2:] or FINDINGS)
     elif sys.argv[1:] == ['--measurement-boundaries']:
         measurement_boundaries()
     elif sys.argv[1:] == ['--completion-boundaries']:
@@ -621,6 +819,7 @@ if __name__ == '__main__':
     else:
         main()
         collector_identity()
+        review_findings(FINDINGS)
         measurement_boundaries()
         completion_boundaries()
         ranking_boundaries()

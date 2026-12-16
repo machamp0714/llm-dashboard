@@ -35,7 +35,6 @@ OMP_SOURCES = ('omp_local', *(f'omp_local_{n}' for n in range(2, 9)))
 ROW_LIMIT = min(5000, int(os.environ.get('SESSION_QUERY_ROW_LIMIT', '5000')))
 MAX_RANGE = 30 * 24 * 60 * 60 * 10**9
 QUERY_TIMEOUT = 7
-KEY = ('agent', 'source', 'session_key')
 TOKEN_FIELDS = ('logical', 'cached', 'uncached', 'output')
 ROLES = ('main', 'subagent', 'advisor')
 KINDS = ('token_usage', 'tool_activity')
@@ -195,7 +194,7 @@ def session_scope_filters(filters):
         return filters
     agent, source, _ = parts
     if (filters['agent'] and agent not in filters['agent']) or (filters['source'] and source not in filters['source']):
-        return dict(filters, agent=('',))
+        return None
     return dict(filters, agent=(agent,), source=(source,))
 
 
@@ -249,9 +248,10 @@ def candidate_selector(agent, kind, clients, selection):
 
 
 def record_scope(event):
+    if identity_gap(event):
+        return None
     agent, source, _ = identity(event)
-    key = event.get('record_key' if agent == 'omp' else 'event_id')
-    return (source, key) if key else None
+    return source, event['record_key' if agent == 'omp' else 'event_id']
 
 
 def sequence_scope(event):
@@ -743,9 +743,10 @@ def agreement(values, disagree=None):
 
 
 def identity_gap(event):
-    if not record_scope(event):
+    agent = event['agent']
+    if not event.get('record_key' if agent == 'omp' else 'event_id'):
         return '記録キー未観測'
-    if event['agent'] == 'omp':
+    if agent == 'omp':
         return ''
     basis = event.get('event_id_basis')
     if basis == 'derived':
@@ -776,17 +777,34 @@ class Response:
 
 
 def occurrence(event):
-    return event['time'] if event['agent'] == 'omp' else event.get('event_timestamp')
+    # Legacy normalization writes zero when the occurrence time is missing.
+    return event['time'] if event['agent'] == 'omp' else event.get('event_timestamp') or None
 
 
-def token_groups(results, sessions, model_selected):
+def reconciled_model_pair(copies):
+    return tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies)))
+
+
+def visible_response(event, filters):
+    return (event['candidate'] and event['event_kind'] == 'token_usage'
+            and (event['agent'] == 'omp' or event.get('usage_scope') == 'model_response')
+            and all(not filters[name] or event.get(name, '') in filters[name]
+                    for name in ('client', 'workspace', 'originator', 'session_source')))
+
+
+def token_groups(results, filters, model_selected):
     groups = collections.defaultdict(list)
+    spans = {}
     unattributed = 0
-    for result in results.values():
+    sessions = filters['session']
+    for agent, result in results.items():
+        selected_keys = set() if model_selected else None
         for copies, sequence_conflict in unique(result.events, sessions):
             candidates = [event for event in copies if event['candidate'] and event['event_kind'] == 'token_usage']
             if not candidates:
                 continue
+            if selected_keys is not None:
+                selected_keys.add(record_scope(candidates[0]))
             all_selected = len(candidates) == len(copies)
             session_keys = {identity(event) for event in candidates}
             if all_selected and all(not key[2] for key in session_keys):
@@ -794,7 +812,7 @@ def token_groups(results, sessions, model_selected):
             attribution_conflict = any(identity(event) not in session_keys for event in copies) or len(session_keys) > 1
             occurrence_times = {stamp for event in copies if (stamp := occurrence(event)) is not None}
             time_conflict = len(occurrence_times) > 1
-            pair = tuple(agreement(values, '競合') for values in zip(*(model_pair(event) for event in copies)))
+            pair = reconciled_model_pair(copies)
             membership_unknown = '競合' in pair
             included = all_selected and not (sequence_conflict or attribution_conflict or time_conflict
                                              or (model_selected and membership_unknown))
@@ -807,7 +825,24 @@ def token_groups(results, sessions, model_selected):
                                                 sequence_conflict or len(copies) > 1, gap, pair,
                                                 time_conflict, membership_unknown, attribution_conflict))
 
-    return groups, unattributed
+        if result.errors or result.span_errors:
+            continue
+        spans[agent] = span = collections.defaultdict(SessionSpan)
+        for copies, _ in span_records(result, sessions):
+            collect_span(span, copies)
+            # Include disputed model membership from the same session's
+            # reconciled records even if none of their variants matched.
+            if selected_keys is None or len(copies) < 2 or record_scope(copies[0]) in selected_keys:
+                continue
+            pair = reconciled_model_pair(copies)
+            if '競合' not in pair:
+                continue
+            for key in {identity(event) for event in copies if visible_response(event, filters)}:
+                if key in groups:
+                    groups[key].append(Response((None,) * len(TOKEN_FIELDS), None, False, True, '', pair,
+                                                False, True, False))
+
+    return groups, spans, unattributed
 
 
 @dataclass
@@ -818,28 +853,37 @@ class SessionSpan:
     attribution_conflicts: int = 0
 
 
-def session_spans(result, sessions):
-    spans = collections.defaultdict(SessionSpan)
+def span_records(result, sessions):
     # In a Tokens query, the span's unfiltered candidates must come before
     # audit copies of the very same record, which cannot add membership.
-    events = itertools.chain(result.span, result.events)
-    for copies, _ in unique(events, sessions):
-        candidates = [event for event in copies if event['candidate']]
-        keys = {key for event in candidates if (key := identity(event))[2]}
-        if not keys:
-            continue
-        if len(keys) != 1 or any(identity(event) not in keys for event in copies):
-            for key in keys:
-                spans[key].attribution_conflicts += 1
-            continue
-        span = spans[next(iter(keys))]
-        times = {stamp for event in copies if (stamp := occurrence(event)) is not None}
-        if len(times) > 1:
-            continue
-        stamp = (next(iter(times)) if times else candidates[0]['time']) // 1_000_000
-        span.first = min(span.first, stamp) if span.first is not None else stamp
-        span.last = max(span.last, stamp) if span.last is not None else stamp
-        span.count += 1
+    return unique(itertools.chain(result.span, result.events), sessions)
+
+
+def collect_span(spans, copies):
+    if any(identity_gap(event) for event in copies):
+        return
+    candidates = [event for event in copies if event['candidate']]
+    keys = {key for event in candidates if (key := identity(event))[2]}
+    if not keys:
+        return
+    if len(keys) != 1 or any(identity(event) not in keys for event in copies):
+        for key in keys:
+            spans[key].attribution_conflicts += 1
+        return
+    span = spans[next(iter(keys))]
+    times = {stamp for event in copies if (stamp := occurrence(event)) is not None}
+    if len(times) > 1:
+        return
+    stamp = (next(iter(times)) if times else candidates[0]['time']) // 1_000_000
+    span.first = min(span.first, stamp) if span.first is not None else stamp
+    span.last = max(span.last, stamp) if span.last is not None else stamp
+    span.count += 1
+
+
+def session_spans(result, sessions):
+    spans = collections.defaultdict(SessionSpan)
+    for copies, _ in span_records(result, sessions):
+        collect_span(spans, copies)
     return spans
 
 
@@ -852,7 +896,7 @@ def span_columns(span, incomplete=False):
                 terminal_times='未計測', span_attribution_conflicts=span.attribution_conflicts)
 
 
-def summarize_tokens(records, agent, *, model_selected=False, incomplete=False):
+def summarize_tokens(records, agent, *, model_selected=False, incomplete=False, membership_incomplete=False):
     included = [record for record in records if record.included and not record.identity_gap] if not incomplete else []
     responses = len(included)
     complete_count = sum(None not in record.parts[:3] for record in included)
@@ -866,6 +910,8 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False):
     reasons = []
     if incomplete:
         reasons.append(f'未照合 {len(records)}件')
+    if membership_incomplete:
+        reasons.append('所属の照合：取得分')
     if time_conflicts:
         reasons.append(f'発生時刻の競合 {time_conflicts}件（正しい日は未計測）')
     if membership_unknown:
@@ -898,8 +944,11 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False):
             values = [record.parts[2] for record in included if record.role == role and record.parts[2] is not None]
             roles[role] = sum(values) if values or (known_roles and observed) else None
             roles[role + '_observed'] = len(values) if responses else None
-    input_breakdown_complete = not incomplete and all(record.included and None not in record.parts[:3] for record in records)
-    rankable = observed and responses == len(records)
+    eligible_count = len(records) - (membership_unknown if model_selected else 0)
+    input_breakdown_complete = (not incomplete and bool(eligible_count)
+                                and all(record.included and None not in record.parts[:3] for record in records
+                                        if not (model_selected and record.membership_unknown)))
+    rankable = observed and responses == eligible_count
     return dict(**totals, **roles, responses=responses or None, observed=complete_count if responses else None,
                 input_breakdown_complete=input_breakdown_complete,
                 reference_count=reference_count, time_conflicts=time_conflicts, membership_unknown=membership_unknown,
@@ -910,11 +959,9 @@ def summarize_tokens(records, agent, *, model_selected=False, incomplete=False):
                 missing_reason='、'.join(reasons) or 'なし', complete=rankable and known_roles), rankable
 
 
-def tokens_rows(results, filters, errors, start, end):
+def tokens_rows(results, filters, errors, start, end, *, scope_mismatch=False):
     model_selected = bool(filters['provider'] or filters['model'])
-    groups, unattributed = token_groups(results, filters['session'], model_selected)
-    spans = {agent: session_spans(result, filters['session']) for agent, result in results.items()
-             if not result.errors and not result.span_errors}
+    groups, spans, unattributed = token_groups(results, filters, model_selected)
     names = session_labels(groups)
     summaries = []
     model_rows = []
@@ -923,10 +970,14 @@ def tokens_rows(results, filters, errors, start, end):
         source_display, session_display = names[agent, source, session]
         base = dict(agent=agent, source=source, source_display=source_display,
                     session_key=session, session=session_display, scope=scope)
-        summary, rankable = summarize_tokens(records, agent, model_selected=model_selected, incomplete=bool(errors))
+        result = results[agent]
+        incomplete = bool(result.errors)
+        membership_incomplete = model_selected and bool(result.span_errors)
+        summary, rankable = summarize_tokens(records, agent, model_selected=model_selected, incomplete=incomplete,
+                                             membership_incomplete=membership_incomplete)
         span = spans.get(agent)
         summary.update(span_columns(span[agent, source, session] if span is not None else None,
-                                    incomplete=bool(errors or span is None)))
+                                    incomplete=span is None))
         params = session_link_values(start, end, filters, agent, source, session)
         detail = session_link_values(start, end, filters, agent, source, session, detail=True)
         summaries.append((dict(**base, **summary, model_breakdown='内訳',
@@ -939,7 +990,8 @@ def tokens_rows(results, filters, errors, start, end):
                 if not record.membership_unknown:
                     by_pair[record.pair].append(record)
             for (provider, model), response_set in sorted(by_pair.items()):
-                pair_summary, _ = summarize_tokens(response_set, agent, model_selected=True, incomplete=bool(errors))
+                pair_summary, _ = summarize_tokens(response_set, agent, model_selected=True, incomplete=incomplete,
+                                                   membership_incomplete=membership_incomplete)
                 unknown_count = summary['membership_unknown']
                 if unknown_count and pair_summary['responses']:
                     pair_summary['rate_scope'] = f'所属不明 {unknown_count}件を除く'
@@ -947,24 +999,25 @@ def tokens_rows(results, filters, errors, start, end):
             if summary['membership_unknown']:
                 model_rows.append({**base, 'scope': '参考', 'reference_count': summary['membership_unknown'],
                                    'missing_reason': f"所属不明 {summary['membership_unknown']}件"})
-    summaries.sort(key=lambda item: (not item[1], item[0]['uncached'] is None,
-                                     -(item[0]['uncached'] or 0), *(item[0][key] for key in KEY)))
+    summaries.sort(key=lambda item: (not item[0]['input_breakdown_complete'], item[0]['uncached'] is None,
+                                     -(item[0]['uncached'] or 0), item[0]['source'], item[0]['session_key']))
     rows = [row for row, _ in summaries]
     for order, row in enumerate(rows):
         row['order'] = order
     ranked = sum(rankable for _, rankable in summaries)
     missing = sum(not row['input_breakdown_complete'] for row in rows)
     unverified = len(rows) - ranked - missing
-    bars = [dict(row, bar_label=f"{row['session']} ({row['source_display']})") for row in rows[:min(ranked, 10)]]
+    bars = [] if errors else [dict(row, bar_label=f"{row['session']} ({row['source_display']})")
+                              for row in itertools.islice((row for row, rankable in summaries if rankable), 10)]
     if errors:
         state = '取得分: ' + '、'.join(errors)
     elif not rows:
         state = 'セッションキー未観測' if unattributed else (
-            '条件の不一致' if any(result.received for result in results.values()) else '未受信')
+            '条件の不一致' if scope_mismatch or any(result.received for result in results.values()) else '未受信')
     else:
         state = '期間内の観測分' if ranked else '内訳のそろうセッションなし'
     table_summary = f'表：取得分 {len(rows)}、対象不明' if errors else f'表：対象{len(rows)}' if rows else '表：対象0件'
-    bar_summary = ('棒：全体順位は不明（取得分）' if errors else
+    bar_summary = ('棒：全体順位は不明、内訳欠損は不明（取得分）' if errors else
                    f'棒：表示{len(bars)}／順位対象{ranked}、内訳欠損{missing}、順位対象外（キー未確認）{unverified}')
     counts = {'state': state, 'unattributed': None if errors else unattributed,
               'ranked_count': None if errors else ranked, 'missing_count': None if errors else missing,
@@ -985,7 +1038,7 @@ def completion(event):
     return False if NON_COMPLETION.fullmatch(source_event) else None
 
 
-def tool_observations(events, sessions, start, end):
+def tool_observations(events, sessions, start, end, model_selected):
     records = []
     uncertain = collections.Counter()
     for copies, sequence_conflict in unique(events, sessions):
@@ -1003,6 +1056,9 @@ def tool_observations(events, sessions, start, end):
             continue
         if sequence_conflict or any(identity_gap(event) for event in copies):
             uncertain['identity'] += 1
+            continue
+        if model_selected and len(copies) > 1 and '競合' in reconciled_model_pair(copies):
+            uncertain['membership'] += 1
             continue
         times = {stamp for event in copies if (stamp := occurrence(event)) is not None}
         if len(times) > 1:
@@ -1023,12 +1079,13 @@ def tool_observations(events, sessions, start, end):
     return records, uncertain
 
 
-def tool_views(results, errors, sessions, start, end):
+def tool_views(results, errors, filters, start, end):
+    model_selected = bool(filters['provider'] or filters['model'])
     views = {name: {} for name in ('tool_reference', 'tool_coverage', 'tool_reread', 'tool_failure')}
     rows = []
     for agent, result in results.items():
         partial = bool(errors or result.errors)
-        records, uncertain = tool_observations(result.events, sessions, start, end)
+        records, uncertain = tool_observations(result.events, filters['session'], start, end, model_selected)
         references = sum(event.get('operation') in ('read', 'search', 'grep', 'glob') for event in records)
         observed = sum(type(event.get('success')) is bool for event in records)
         failed = sum(event.get('success') is False for event in records)
@@ -1065,6 +1122,8 @@ def tool_views(results, errors, sessions, start, end):
                       f' / 同一性未確認 {uncertain["identity"]}件 / 帰属競合 {uncertain["attribution"]}件')
             if uncertain['time']:
                 detail += f' / 発生時刻の競合 {uncertain["time"]}件'
+            if uncertain['membership']:
+                detail += f' / 所属不明 {uncertain["membership"]}件を除く'
             views['tool_failure'][column] = detail
         else:
             views['tool_failure'][column] = no_results
@@ -1095,7 +1154,7 @@ def query_window(start, end, now):
 
 def project(results, filters, errors, start, end, kind):
     if kind == 'tool_activity':
-        return tool_views(results, errors, filters['session'], start, end)
+        return tool_views(results, errors, filters, start, end)
     if kind == 'span':
         rows = []
         for agent, result in results.items():
@@ -1122,6 +1181,8 @@ def dataset(start, end, selections, kind):
     errors = ['保持期間外を含む'] if start < cutoff else []
     window_end = min(end, now)
     effective = session_scope_filters(filters) if kind == 'token_usage' else filters
+    if effective is None:
+        return tokens_rows({}, filters, errors, start, end, scope_mismatch=True)
     results = (observations(window_start, window_end, effective, kind, time.monotonic() + QUERY_TIMEOUT, max(cutoff, 0), now)
                if window_start < window_end else {agent: Observation() for agent in selected_agents(effective)})
     return project(results, filters, errors, start, end, kind)
