@@ -146,13 +146,19 @@ make omp-schedule-uninstall   # 定期送信を止めるとき
 - logical input、cached/uncached input、cache write、output、reasoningなどのtoken count
 - tool category、operation、confidence、安全なrelative pathやplain search pattern
 - 最大256文字のopaqueな`session_id`
+- `event_id_basis`（`source_id` / `derived`）。event idの由来を示す
+
+pathの正規化は次の2段階になる。
+
+- workspace root（Codexの`workdir`、`repo.root`、`cwd`）が分かる場合はroot相対path（`path_scope=workspace`）
+- root不明の絶対pathは**末尾2セグメントだけ**を残す（`path_scope=relative_tail`）。Claude Codeはcwdを一切送らないため、参照対象の比較はこの経路で行う。`/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になり、home配下のdirectory構造は出さない
 
 `session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
 
 次は保存しない。
 
 - raw user prompt、tool output、args、arguments、parameters
-- raw command、patch本文、absolute path、home/cwd
+- raw command、patch本文、absolute path、home/cwd（`arguments` / `tool_input`から取り出すのはcommand category判定と末尾pathだけで、command本文は保存しない）
 - API key、token、passwordなどのsecret
 - user、account、organization、tenantのID・名前・email
 - raw request/response bodyやerror detail
@@ -239,6 +245,41 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 
 0は「観測済みで問題なし」、N/Aは「series/event未観測」、Downは「観測済みで停止」を表す。Collector内部metric名は0.116.1で確認した値でversion依存のため、更新時はDocker network内部の`:8888/metrics`を再確認する。
 
+## 対応しているagent schema
+
+正規化はagent側の実送信schemaに追従する。検証時点の対象は Codex CLI 0.149.0 と Claude Code 2.1.x。
+
+### Codex 0.149.0
+
+| 送信内容 | 正規化 |
+| --- | --- |
+| `event.name=codex.sse_event` + `event.kind=response.completed` | `source_event=codex.sse_event:response.completed`、`event_kind=token_usage` |
+| `input_token_count` / `output_token_count` / `tool_token_count`（Display整形の文字列） | 整数へ変換。`tool_token_count`がtoken合計 |
+| `cached_token_count` / `cache_write_token_count` / `reasoning_token_count`（整数） | そのまま |
+| `conversation.id`（`session.id`は送られない） | `session_id` |
+| LogRecord.timestampが未設定（`observed_time`のみ） | `observed_time`へfallback |
+| `originator=codex-tui` | `client=cli` |
+| `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、対象path、patch対象 |
+| `tool_name=exec`（code mode） | `tool_category=code_mode`。内側の`exec_command`と二重計上しない |
+| `duration_ms` / `success`（文字列） | 数値 / 真偽値 |
+| native metric `codex.turn.token_usage`（Histogram + `token_type`） | `token_type`をlabelとして保持する |
+
+`token_type`を落とすとprometheus exporterが `Dropped misaligned histogram datapoint` でdatapointを捨てるため、closed allowlistへ含めている。
+
+### Claude Code 2.1.x
+
+| 送信内容 | 正規化 |
+| --- | --- |
+| `duration_ms` / `success`（文字列） | 数値 / 真偽値 |
+| `tool_use_id` / `request_id` | source identifier |
+| `tool_input` / `tool_parameters`（`file_path` / `path` / `pattern` / `command`） | 参照path、search pattern、command category |
+| `hook_execution_start` / `hook_execution_complete` | 既知event |
+| cwd / repo rootを送らない | 絶対pathは`path_scope=relative_tail` |
+
+### 正規化品質の見方
+
+`normalization_status=partial` は「入力はあるが安全に正規化できなかった」場合だけを指す。source identifierの**不在**はpartialにせず、`event_id_basis=derived` で表す。
+
 ## 制約と移行期間
 
 - Codexのcostを推測せず、agent間のcost比較を行わない。既存Cost & TokensはClaude Code固有dashboardとして残す。
@@ -294,4 +335,7 @@ repository側のTask 10変更を戻す場合は、対象commitを`git revert <co
 - **Collectorへ届かない**: Claude/Codex processを完全に再起動したか、OTLP endpointが`http://localhost:4317`か確認する。次に`docker compose logs otelcol`とTelemetry Healthを見る。
 - **port競合**: `.env`の各`*_PORT`を変更し、`make reload`する。`smoke`と`names`は`docker compose port`へ追従する。
 - **Grafana loginが401**: `data/grafana`の既存DBと`.env`のpasswordが異なる可能性がある。`docker compose exec grafana grafana-cli admin reset-admin-password admin`でresetする。
+- **Loki queryが`maximum of series (500) reached`**: dashboardのevent_id重複排除はevent 1件につき1 seriesを作るため、既定の500では実運用データ量で上限に当たる。`loki/config.yaml`の`limits_config.max_query_series`で調整する。
+- **Codexのtoken panelが空**: Codex CLIのversionを確認する。0.149.0は`event.name=codex.sse_event` + `event.kind=response.completed`で送るため、旧`codex.sse_event:response.completed`前提の正規化では取得できない。「対応しているagent schema」を参照する。
+- **全eventが`normalization_status=partial`**: agent側schemaが正規化の前提とずれている。`docker compose logs otelcol`ではなくLokiのbodyを直接見て、どのfieldが欠落しているかを確認する。
 - **古いClaude cumulative metricが空/0**: session終了後にseriesがstale化するため、既存dashboardはsession系列の最終plateauを`max_over_time`してからsumする。custom panelでも素のinstant `sum`や短い`increase`だけで判断しない。

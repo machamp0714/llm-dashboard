@@ -1582,6 +1582,248 @@
                   }
                 }
               ]
+            },
+            {
+              "timeUnixNano": "0",
+              "observedTimeUnixNano": "__TIME_UNIX_NANO__",
+              "severityNumber": 9,
+              "attributes": [
+                {
+                  "key": "event.name",
+                  "value": {
+                    "stringValue": "codex.tool_result"
+                  }
+                },
+                {
+                  "key": "tool_name",
+                  "value": {
+                    "stringValue": "exec_command"
+                  }
+                },
+                {
+                  "key": "call_id",
+                  "value": {
+                    "stringValue": "exec-v0149-long"
+                  }
+                },
+                {
+                  "key": "arguments",
+                  "value": {
+                    "stringValue": "{\"cmd\": \"git log --oneline --graph --decorate --grep=pattern0000 --grep=pattern0001 --grep=pattern0002 --grep=pattern0003 --grep=pattern0004 --grep=pattern0005 --grep=pattern0006 --grep=pattern0007 --grep=pattern0008 --grep=pattern0009 --grep=pattern0010 --grep=pattern0011 --grep=pattern0012 --grep=pattern0013 --grep=pattern0014 --grep=pattern0015 --grep=pattern0016 --grep=pattern0017 --grep=pattern0018 --grep=pattern0019 --grep=pattern0020 --grep=pattern0021 --grep=pattern0022 --grep=pattern0023 --grep=pattern0024 --grep=pattern0025 --grep=pattern0026 --grep=pattern0027 --grep=pattern0028 --grep=pattern0029 --grep=pattern0030 --grep=pattern0031 --grep=pattern0032 --grep=pattern0033 --grep=pattern0034 --grep=pattern0035 --grep=pattern0036 --grep=pattern0037 --grep=pattern0038 --grep=pattern0039 --grep=pattern0040 --grep=pattern0041 --grep=pattern0042 --grep=pattern0043 --grep=pattern0044 --grep=pattern0045 --grep=pattern0046 --grep=pattern0047 --grep=pattern0048 --grep=pattern0049 --grep=pattern0050 --grep=pattern0051 --grep=pattern0052 --grep=pattern0053 --grep=pattern0054 --grep=pattern0055 --grep=pattern0056 --grep=pattern0057 --grep=pattern0058 --grep=pattern0059 --grep=pattern0060 --grep=pattern0061 --grep=pattern0062 --grep=pattern0063 --grep=pattern0064 --grep=pattern0065 --grep=pattern0066 --grep=pattern0067 --grep=pattern0068 --grep=pattern0069 --grep=pattern0070 --grep=pattern0071 --grep=pattern0072 --grep=pattern0073 --grep=pattern0074 --grep=pattern0075 --grep=pattern0076 --grep=pattern0077 --grep=pattern0078 --grep=pattern0079 --grep=pattern0080 --grep=pattern0081 --grep=pattern0082 --grep=pattern0083 --grep=pattern0084 --grep=pattern0085 --grep=pattern0086 --grep=pattern0087 --grep=pattern0088 --grep=pattern0089 --grep=pattern0090 --grep=pattern0091 --grep=pattern0092 --grep=pattern0093 --grep=pattern0094 --grep=pattern0095 --grep=pattern0096 --grep=pattern0097 --grep=pattern0098 --grep=pattern0099 --grep=pattern0100 --grep=pattern0101 --grep=pattern0102 --grep=pattern0103 --grep=pattern0104 --grep=pattern0105 --grep=pattern0106 --grep=pattern0107 --grep=pattern0108 --grep=pattern0109 --grep=pattern0110 --grep=pattern0111 --grep=pattern0112 --grep=pattern0113 --grep=pattern0114 --grep=pattern0115 --grep=pattern0116 --grep=pattern0117 --grep=pattern0118 --grep=pattern0119\", \"workdir\": \"/tmp/codex-v0149-workspace\"}"
+                  }
+                },
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "stringValue": "9"
+                  }
+                },
+                {
+                  "key": "success",
+                  "value": {
+                    "stringValue": "true"
+                  }
+                },
+                {
+                  "key": "output",
+                  "value": {
+                    "stringValue": "OUTPUT_SHOULD_NOT_SURVIVE"
+                  }
+                },
+                {
+                  "key": "mcp_server",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "mcp_server_origin",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "event.timestamp",
+                  "value": {
+                    "stringValue": "2026-08-23T06:12:53.286Z"
+                  }
+                },
+                {
+                  "key": "conversation.id",
+                  "value": {
+                    "stringValue": "01a02cb7-20b2-71a2-b5d1-49fc04a49399"
+                  }
+                },
+                {
+                  "key": "app.version",
+                  "value": {
+                    "stringValue": "0.149.0"
+                  }
+                },
+                {
+                  "key": "auth_mode",
+                  "value": {
+                    "stringValue": "Chatgpt"
+                  }
+                },
+                {
+                  "key": "originator",
+                  "value": {
+                    "stringValue": "codex-tui"
+                  }
+                },
+                {
+                  "key": "user.account_id",
+                  "value": {
+                    "stringValue": "acct-should-not-survive"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "fixture-user@example.invalid"
+                  }
+                },
+                {
+                  "key": "terminal.type",
+                  "value": {
+                    "stringValue": "ghostty/1.3.2-HEAD-_6143bac"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "gpt-5.6-sol"
+                  }
+                },
+                {
+                  "key": "slug",
+                  "value": {
+                    "stringValue": "gpt-5.6-sol"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano": "0",
+              "observedTimeUnixNano": "__TIME_UNIX_NANO__",
+              "severityNumber": 9,
+              "attributes": [
+                {
+                  "key": "event.name",
+                  "value": {
+                    "stringValue": "codex.tool_result"
+                  }
+                },
+                {
+                  "key": "tool_name",
+                  "value": {
+                    "stringValue": "exec_command"
+                  }
+                },
+                {
+                  "key": "call_id",
+                  "value": {
+                    "stringValue": "exec-v0149-read"
+                  }
+                },
+                {
+                  "key": "arguments",
+                  "value": {
+                    "stringValue": "{\"cmd\": \"sed -n '1,200p' /tmp/codex-v0149-workspace/docs/design.md\", \"workdir\": \"/tmp/codex-v0149-workspace\"}"
+                  }
+                },
+                {
+                  "key": "duration_ms",
+                  "value": {
+                    "stringValue": "5"
+                  }
+                },
+                {
+                  "key": "success",
+                  "value": {
+                    "stringValue": "true"
+                  }
+                },
+                {
+                  "key": "output",
+                  "value": {
+                    "stringValue": "OUTPUT_SHOULD_NOT_SURVIVE"
+                  }
+                },
+                {
+                  "key": "mcp_server",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "mcp_server_origin",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "event.timestamp",
+                  "value": {
+                    "stringValue": "2026-08-23T06:12:53.286Z"
+                  }
+                },
+                {
+                  "key": "conversation.id",
+                  "value": {
+                    "stringValue": "01a02cb7-20b2-71a2-b5d1-49fc04a49399"
+                  }
+                },
+                {
+                  "key": "app.version",
+                  "value": {
+                    "stringValue": "0.149.0"
+                  }
+                },
+                {
+                  "key": "auth_mode",
+                  "value": {
+                    "stringValue": "Chatgpt"
+                  }
+                },
+                {
+                  "key": "originator",
+                  "value": {
+                    "stringValue": "codex-tui"
+                  }
+                },
+                {
+                  "key": "user.account_id",
+                  "value": {
+                    "stringValue": "acct-should-not-survive"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "fixture-user@example.invalid"
+                  }
+                },
+                {
+                  "key": "terminal.type",
+                  "value": {
+                    "stringValue": "ghostty/1.3.2-HEAD-_6143bac"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "gpt-5.6-sol"
+                  }
+                },
+                {
+                  "key": "slug",
+                  "value": {
+                    "stringValue": "gpt-5.6-sol"
+                  }
+                }
+              ]
             }
           ]
         }

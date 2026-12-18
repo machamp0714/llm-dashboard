@@ -4536,7 +4536,7 @@ assert_codex_v0149_log_contract() {
 
   # 2. event_kind label が token_usage になり、event_timestamp が observed_time から入ること。
   if ! jq -e '
-    [.data.result[] as $r | $r.values[]?[1] | fromjson | . + {_kind: $r.stream.event_kind}] as $lines
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind}] as $lines
     | any($lines[];
         .source_event == "codex.sse_event:response.completed"
         and ._kind == "token_usage"
@@ -4562,7 +4562,7 @@ assert_codex_v0149_log_contract() {
 
   # 4. exec_command の arguments から search 分類と workspace 相対 path を取り出すこと。
   if ! jq -e '
-    [.data.result[] as $r | $r.values[]?[1] | fromjson | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
     | any($lines[];
         .tool_native == "exec_command"
         and .command_category == "search"
@@ -4574,7 +4574,15 @@ assert_codex_v0149_log_contract() {
         and .workspace_basis == "cwd"
         and .reference_confidence == "heuristic"
       )
-    and any($lines[]; .tool_native == "exec_command" and .command_category == "git" and ._cat == "vcs")
+    and ([$lines[] | select(.tool_native == "exec_command" and .command_category == "git" and ._cat == "vcs")] | length) == 2
+    and any($lines[];
+        .tool_native == "exec_command"
+        and .command_category == "read"
+        and ._cat == "file"
+        and .operation == "read"
+        and .file_path == "docs/design.md"
+        and .path_scope == "workspace"
+      )
   ' "$result_file" >/dev/null; then
     echo 'NG: exec_commandのargumentsからcommand_category/pathを正規化できていません' >&2
     jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "exec_command") | tostring' "$result_file" >&2 || true
@@ -4583,7 +4591,7 @@ assert_codex_v0149_log_contract() {
 
   # 5. apply_patch / multi-agent / MCP の分類。
   if ! jq -e '
-    [.data.result[] as $r | $r.values[]?[1] | fromjson | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
     | any($lines[];
         .tool_native == "apply_patch"
         and ._cat == "edit"
@@ -4600,7 +4608,7 @@ assert_codex_v0149_log_contract() {
   # 6. 新規eventをunknown_eventにしないこと。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4")] as $lines
-    | ($lines | length) == 15
+    | ($lines | length) == 17
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "codex.websocket_request")] | length) >= 1
     and ([$lines[] | select(.source_event == "codex.startup_phase")] | length) >= 1
@@ -4615,7 +4623,7 @@ assert_codex_v0149_log_contract() {
 
   # 7. 文字列で届く duration_ms / success を数値・真偽値へ寄せること。
   if ! jq -e '
-    [.data.result[] as $r | $r.values[]?[1] | fromjson | . + {_success: $r.stream.success}] as $lines
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_success: $r.stream.success}] as $lines
     | any($lines[]; .source_event == "codex.api_request" and .success == false and .duration_ms == 2100 and ._success == "false")
     and any($lines[]; .tool_native == "exec_command" and .success == true and .duration_ms == 42)
   ' "$result_file" >/dev/null; then
@@ -4627,7 +4635,7 @@ assert_codex_v0149_log_contract() {
   # 8. event_id が record ごとに一意であること（timestamp=0 による衝突の回帰）。
   if ! jq -e '
     [.data.result[].values[][1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | .event_id] as $ids
-    | ($ids | length) == 15 and ($ids | length) == ($ids | unique | length)
+    | ($ids | length) == 17 and ($ids | length) == ($ids | unique | length)
   ' "$result_file" >/dev/null; then
     echo 'NG: event_idが重複しています（event_timestamp=0の回帰）' >&2
     return 1
@@ -4726,7 +4734,7 @@ run_codex_v0149_test() {
     http://127.0.0.1:14318/v1/metrics
 
   wait_for_ingestion
-  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 14 || return 1
+  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 16 || return 1
   wait_for_fixture_session "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4" 1 || return 1
 
   if [[ -n "${TELEMETRY_DUMP:-}" ]]; then
@@ -4808,6 +4816,14 @@ assert_claude_current_log_contract() {
         and .reference_confidence == "heuristic"
       )
     and any($lines[]; .tool_native == "Bash" and .command_category == "git" and ._cat == "vcs" and .success == false)
+    and ([$lines[] | select(.tool_native == "Bash" and .command_category == "search")] | length) == 2
+    and any($lines[];
+        .tool_native == "Bash"
+        and .command_category == "list_files"
+        and ._cat == "file"
+        and .operation == "read"
+        and .file_path == "grafana/provisioning"
+      )
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude CodeのBashでtool_input由来のcommand_categoryが正規化されません' >&2
     jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Bash") | tostring' "$result_file" >&2 || true
@@ -4839,11 +4855,11 @@ assert_claude_current_log_contract() {
   # 6. hook event を unknown_event にしない。
   if ! jq -e --arg s "$session_id" '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s)] as $lines
-    | ($lines | length) == 8
+    | ($lines | length) == 10
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_start")] | length) == 1
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_complete")] | length) == 1
-    and ([$lines[].event_id] | unique | length) == 8
+    and ([$lines[].event_id] | unique | length) == 10
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude Codeのhook eventがunknown_eventのままか、event_idが重複しています' >&2
     jq -r '[.data.result[].values[][1] | fromjson | {source_event, unknown_event, event_id}] | tostring' "$result_file" >&2 || true
@@ -4882,7 +4898,7 @@ run_claude_current_test() {
     http://127.0.0.1:14318/v1/logs
 
   wait_for_ingestion
-  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 8 || return 1
+  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 10 || return 1
   assert_claude_current_log_contract
 }
 
