@@ -1104,29 +1104,21 @@ def tool_observations(events, sessions, start, end, model_selected):
 
 def legacy_action_counts(records, agent):
     counts = collections.Counter()
-    files = collections.defaultdict(set)
+    files = set()
     for event in records:
         operation = event['operation']
         if operation in ('search', 'write'):
             counts[f'{operation}_{agent}'] += 1
         if operation not in ('read', 'search'):
             continue
-        if (session := event.get('session_id')) and (path := event['file_path']):
-            # Relative paths represented from different roots can identify the
-            # same file only if one sequence of path components ends in the other.
-            # Reverse the components so possible aliases form adjacent prefixes.
-            suffix = '/'.join(part for part in reversed(path.split('/')) if part not in ('', '.'))
-            if suffix:
-                files[session].add(suffix + '/')
+        if event.get('session_id') and event['file_path']:
+            files.add((event['session_id'], event['file_path']))
         if event['path_scope'] == 'external':
             counts[f'external_{agent}'] += 1
         if (confidence := event['reference_confidence']) in ('exact', 'heuristic'):
             counts[f'confidence_{agent}_{confidence}'] += 1
     if files:
-        counts[f'unique_{agent}'] = sum(
-            1 + sum(not longer.startswith(shorter) for shorter, longer in itertools.pairwise(sorted(paths)))
-            for paths in files.values()
-        )
+        counts[f'unique_{agent}'] = len(files)
     return counts
 
 

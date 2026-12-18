@@ -155,15 +155,14 @@ pathの正規化は次の2段階になる。
 - 作業ディレクトリが不明な絶対パスは、利用者を特定する要素を除ける場合に末尾の最大2要素を残す（`path_scope=relative_tail`）。
   たとえば `/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になる。
   ホーム付近のパスや、作業ディレクトリを符号化した Claude Code のプロジェクト保存先は保存しない。
-- ファイル数は下限を表示する。
-  同一セッションで `src/app/main.ts` と `app/main.ts` を観測した場合、後者が同じファイルを指す可能性があるため、別の1件としては足さない。
+- `apply_patch` は変更先と移動先を同じ安全条件で確認し、区切りに見える先頭・末尾の空白を拒否する。ファイル名の内側の空白は保持する。
 
 `session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
 
 次は保存しない。
 
 - raw user prompt、tool output、args、arguments、parameters
-- raw command、patch本文、absolute path、home/cwd（`arguments` / `tool_input`から取り出すのはcommand category判定と末尾pathだけで、command本文は保存しない）
+- raw command、patch本文、absolute path、home/cwd。構造化されたシェル入力はコマンドの分類に使うが、新たなファイル参照の根拠にはしない
 - API key、token、passwordなどのsecret
 - user、account、organization、tenantのID・名前・email
 - raw request/response bodyやerror detail
@@ -287,9 +286,7 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 ### 既知の制限
 
 - `search_pattern` は Claude Code の Grep と Glob が送る専用フィールドだけから取る。
-  シェルコマンドでは、検索語やスクリプトと区別できるファイル引数だけを残す。
-  コマンドやオプションの意味を判定できない場合、参照パスは保存しない。
-- `;` や `|` を含む複合commandはpathを取り出さない（先頭commandのcategoryのみ）
+  シェルの引数から検索語を推定しない。
 - `path_scope=workspace`にはworkspace root不明の相対pathも含まれる。実際にroot相対かどうかは`workspace_basis`（`repo` / `cwd` / `unknown`）で判別する
 
 ### 正規化品質の見方

@@ -44,22 +44,6 @@ def action_counts():
     print('OK: legacy action counts and file lower bounds exclude unknown identity, model and operation')
 
 
-def mixed_path_scopes():
-    now = time.time_ns() - 2_000_000_000
-    session = uuid.uuid4().hex
-    reads = [
-        dict(legacy(session, now + 1, 'tail', 'read', 'alpha'), file_path='app/main.ts', path_scope='relative_tail'),
-        dict(legacy(session, now + 2, 'full', 'read', 'alpha'), file_path='src/app/main.ts', path_scope='workspace'),
-        dict(legacy(session, now + 3, 'child-cwd', 'read', 'alpha'), file_path='main.ts', path_scope='workspace'),
-        dict(legacy(session, now + 4, 'distinct-tail', 'read', 'alpha'), file_path='app/other.ts', path_scope='relative_tail'),
-        dict(legacy(session, now + 5, 'distinct-same-name', 'read', 'alpha'), file_path='tests/main.ts', path_scope='workspace'),
-    ]
-    put([('codex', event) for event in reads], now + 1)
-    files, = query(DASHBOARD, 'Unique Files Lower Bound', now, now + 20, agent='codex', session=session)
-    assert files['unique_codex'] == 3, files
-    print('OK: overlapping suffixes are not double counted; incompatible suffixes establish distinct files')
-
-
 def capped_actions():
     now = time.time_ns() - 2_000_000_000
     session, source = str(uuid.uuid4()), str(uuid.uuid4())
@@ -101,6 +85,5 @@ if __name__ == '__main__':
     else:
         if sys.argv[1:] != ['--capped-only']:
             action_counts()
-            mixed_path_scopes()
         if sys.argv[1:] != ['--counts-only']:
             capped_actions()

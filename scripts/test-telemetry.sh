@@ -2188,7 +2188,7 @@ assert_normalized_logs() {
         and ((.target_paths // []) | length <= 20)
         and all((.target_paths // [])[];
           length <= 512
-          and test("^[A-Za-z0-9._/-]+$")
+          and test("^[A-Za-z0-9._/-]([A-Za-z0-9._/ -]*[A-Za-z0-9._/-])?$")
           and (test("^/|(^|/)\\.\\.(/|$)") | not)
         )
       )
@@ -4561,7 +4561,7 @@ assert_codex_v0149_log_contract() {
     return 1
   fi
 
-  # 4. exec_command の arguments から search 分類と workspace 相対 path を取り出すこと。
+  # 4. exec_command の arguments からカテゴリと workspace を認定し、ファイル参照にはしない。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
     | any($lines[];
@@ -4569,45 +4569,16 @@ assert_codex_v0149_log_contract() {
         and .command_category == "search"
         and ._cat == "search"
         and .operation == "search"
-        and .file_path == "otelcol"
-        and .path_scope == "workspace"
+        and .file_path == null
         and .workspace == "codex-v0149-workspace"
         and .workspace_basis == "cwd"
         and .reference_confidence == "heuristic"
       )
     and ([$lines[] | select(.tool_native == "exec_command" and .command_category == "git" and ._cat == "vcs")] | length) == 2
-    and any($lines[];
-        .tool_native == "exec_command"
-        and .command_category == "read"
-        and ._cat == "file"
-        and .operation == "read"
-        and .file_path == "docs/design.md"
-        and .path_scope == "workspace"
-      )
-    and any($lines[];
-        .tool_native == "exec_command"
-        and .command_category == "read"
-        and .file_path == ".agents/skills/executing-tasks/SKILL.md"
-      )
-    and any($lines[];
-        .tool_native == "exec_command"
-        and .command_category == "search"
-        and .file_path == "otelcol/config.yaml"
-      )
-    and any($lines[];
-        .tool_native == "exec_command"
-        and .command_category == "search"
-        and (.file_path // null) == null
-        and .normalization_status == "partial"
-      )
-    and any($lines[];
-        .tool_native == "exec_command"
-        and .command_category == "read"
-        and (.file_path // null) == null
-        and .normalization_status == "partial"
-      )
+    and any($lines[]; .tool_native == "exec_command" and .command_category == "execute" and .tool_args_shape == "json")
+    and all($lines[] | select(.tool_native == "exec_command"); .file_path == null and .search_pattern == null)
   ' "$result_file" >/dev/null; then
-    echo 'NG: exec_commandのargumentsからcommand_category/pathを正規化できていません' >&2
+    echo 'NG: exec_commandのカテゴリ、workspace、または参照パスの境界が想定と異なります' >&2
     jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "exec_command") | tostring' "$result_file" >&2 || true
     return 1
   fi
@@ -4910,41 +4881,20 @@ assert_claude_current_log_contract() {
     return 1
   fi
 
-  # 4. Bash の command_category と検索path。
+  # 4. Bash の command_category。構造化 tool_input の command はパスにしない。
   if ! jq -e --arg s "$session_id" '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_cat: $r.stream.tool_category}] as $lines
     | any($lines[];
         .tool_native == "Bash"
         and .command_category == "search"
         and ._cat == "search"
-        and .file_path == "otelcol"
+        and .file_path == null
         and .reference_confidence == "heuristic"
       )
     and any($lines[]; .tool_native == "Bash" and .command_category == "git" and ._cat == "vcs" and .success == false)
     and ([$lines[] | select(.tool_native == "Bash" and .command_category == "search")] | length) == 3
-    and any($lines[];
-        .tool_native == "Bash"
-        and .command_category == "list_files"
-        and ._cat == "file"
-        and .operation == "read"
-        and .file_path == "grafana/provisioning"
-        and .tool_args_shape == "json"
-      )
-    and any($lines[];
-        .tool_native == "Bash"
-        and .command_category == "read"
-        and .file_path == "README.md"
-      )
-    and any($lines[];
-        .tool_native == "Bash"
-        and .command_category == "search"
-        and .file_path == "otelcol/config.yaml"
-      )
-    and any($lines[];
-        .tool_native == "Bash"
-        and .command_category == "read"
-        and .file_path == "docs/design.md"
-      )
+    and any($lines[]; .tool_native == "Bash" and .command_category == "execute" and .tool_args_shape == "json")
+    and all($lines[] | select(.tool_native == "Bash"); .file_path == null and .search_pattern == null)
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude CodeのBashでtool_input由来のcommand_categoryが正規化されません' >&2
     jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Bash") | tostring' "$result_file" >&2 || true

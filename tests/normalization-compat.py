@@ -17,10 +17,10 @@ def log_attributes(**fields):
             for key, value in fields.items()]
 
 
-def send(service, *events):
+def send(service, *events, resource=None):
     now = time.time_ns() - 1_000_000_000
     body = {'resourceLogs': [{
-        'resource': {'attributes': log_attributes(**{'service.name': service})},
+        'resource': {'attributes': log_attributes(**{'service.name': service, **(resource or {})})},
         'scopeLogs': [{'logRecords': [{
             'timeUnixNano': str(now + i), 'attributes': log_attributes(**event),
         } for i, event in enumerate(events)]}],
@@ -57,78 +57,70 @@ def paths(start, prefix):
     def command(case, cmd, workdir='/tmp/compat-workspace', **fields):
         return tool(case, 'exec_command', arguments=json.dumps({'cmd': cmd, 'workdir': workdir}), **fields)
 
+    def patch(case, headers, **fields):
+        return tool(case, 'apply_patch', arguments=f'*** Begin Patch\n{headers}\n*** End Patch\n', **fields)
+
+    patch_paths = [f'src/path-{i}.ts' for i in range(21)]
+    patch_headers = '\n'.join(f'*** Update File: {path}' for path in patch_paths)
     send('codex_cli_rs',
-         command('pattern', 'rg origin/main'),
-         command('pattern-redirect', 'rg -n origin/main 2> /dev/null'),
-         command('compound', 'ls\npython3 tools/run.py data/customers.csv'),
-         command('in-place', "sed -i '' 's/old/new/g' src/app.ts"),
-         command('bsd-edit', "sed -I '' 's/old/new/g' src/app.ts"),
-         command('awk-edit', "awk -i inplace '{print}' src/app.ts"),
-         command('sed-expression', "sed -n '/foo -i/p' src/app.ts"),
-         command('sed-stdin', "sed -n '1p'"),
-         command('jq-expression', "jq '.items[]'"),
-         command('quoted', 'cat "src/main file.ts" 2> /dev/null'),
-         command('quoted-output', 'cat src/app.py > "build log.txt"'),
-         command('glob-option', "rg -g '*.py' needle src/app.py"),
-         command('recursive', 'grep -rn needle ./src'),
-         command('search-expression', 'grep -e needle src/main.py'),
-         command('file-list', 'rg --files ./src'),
-         command('fd-option', 'fd -e ts needle ./src'),
-         command('dotfile', 'cat .gitignore'),
-         command('dotfile-extension', 'cat .prettierrc.json'),
-         command('versioned', 'cat docs/v1..v2.md'),
-         command('git-range', 'cat origin/main..release.1'),
-         command('child', 'cat /tmp/compat-workspace/src/app.ts', cwd='/tmp/parent-workspace'),
+         command('structured-search', 'rg -n needle ./src'),
+         tool('legacy-search', 'exec_command', **{'tool.command': 'rg -n needle ./src'}),
+         command('child', 'git status', cwd='/tmp/parent-workspace'),
          command('home', 'ls Documents/taxes', workdir='/Users/compat-user'),
          command('account-volume', 'ls Documents/taxes', workdir='/System/Volumes/Data/Users/compat-user'),
-         command('account-root', 'cat compat-user/notes.md', workdir='/mnt/c/Users'),
-         command('mount-root', 'cat Users/compat-user/notes.md', workdir='/mnt/c'),
+         command('account-root', 'git status', workdir='/mnt/c/Users'),
          tool('bad-json', 'exec_command', arguments='{"cmd":"ls","workdir":"/tmp/work",}'),
          {'event.name': 'codex.tool_result', 'session.id': f'{prefix}-code-mode', 'tool_name': 'exec',
           'call_id': 'code-mode', 'arguments': '{ const r = await tools.exec_command({"workdir":"/tmp/work"}); }'},
-         tool('move', 'apply_patch', arguments='*** Begin Patch\n*** Update File: old.ts\n'
-              '*** Move to: new.ts\n@@\n+{"workdir":"/tmp/not-the-workspace"}\n*** End Patch\n'))
-    send('claude-code', *(tool(case, 'Read', tool_input=json.dumps({'file_path': path})) for case, path in (
-        ('shallow', '/home/compat-user/file.md'),
-        ('mounted-home', '/mnt/c/Users/compat-user/file.md'),
-        ('volume-home', '/System/Volumes/Data/Users/compat-user/file.md'),
-        ('project-path', '/Users/compat-user/.claude/projects/-Users-compat-user-repo/record.jsonl'),
-        ('drive', 'C:/README.md'),
+         patch('move', '*** Update File: docs/release notes.md\n*** Move to: docs/new notes.md\n@@'
+               '\n+{"workdir":"/tmp/not-the-workspace"}'),
+         patch('account-patch', '*** Update File: Users/compat-user/notes.md\n@@\n+example',
+               cwd='/mnt/c'),
+         patch('account-move', '*** Update File: src/index.ts\n*** Move to: home/compat-user/notes.md',
+               cwd='/System/Volumes/Data'),
+         patch('ordinary-users-patch', '*** Update File: src/users/index.ts\n@@\n+example',
+               **{'repo.root': '/work/project'}),
+         patch('capped-patch', patch_headers),
+         patch('late-account', patch_headers + '\n*** Move to: ./home/compat-user/notes.md', cwd='/mnt/c'),
+         patch('malformed-patch', '*** Update File: src/index.ts\n*** Move to:  docs/leading space.md'))
+    send('claude-code', *(tool(case, 'Read', tool_input=json.dumps({'file_path': path}), **fields)
+                          for case, path, fields in (
+        ('shallow', '/home/compat-user/file.md', {}),
+        ('mounted-home', '/mnt/c/Users/compat-user/file.md', {}),
+        ('volume-home', '/System/Volumes/Data/Users/compat-user/file.md', {}),
+        ('project-path', '/Users/compat-user/.claude/projects/-Users-compat-user-repo/record.jsonl', {}),
+        ('drive', 'C:/README.md', {}),
+        ('account-read', '/mnt/c/Users/compat-user/notes.md', {'cwd': '/mnt/c'}),
+        ('account-read-relative', './Users/compat-user/notes.md', {'cwd': '/mnt/c'}),
+        ('ordinary-users-read', '/work/project/src/users/index.ts', {'repo.root': '/work/project'}),
+        ('ordinary-root-read', '/work/packages/root/module/index.ts', {'repo.root': '/work/packages/root/module'}),
     )))
     expected = {
-        'pattern': {'operation': 'search', 'file_path': None, 'search_pattern': None},
-        'pattern-redirect': {'operation': 'search', 'file_path': None, 'search_pattern': None},
-        'compound': {'file_path': None},
-        'in-place': {'operation': 'execute', 'file_path': None},
-        'bsd-edit': {'operation': 'execute', 'file_path': None},
-        'awk-edit': {'operation': 'execute', 'file_path': None},
-        'sed-expression': {'operation': 'read', 'file_path': 'src/app.ts'},
-        'sed-stdin': {'file_path': None},
-        'jq-expression': {'file_path': None},
-        'quoted': {'file_path': 'src/main file.ts'},
-        'quoted-output': {'file_path': 'src/app.py'},
-        'glob-option': {'file_path': 'src/app.py'},
-        'recursive': {'file_path': 'src'},
-        'search-expression': {'file_path': 'src/main.py'},
-        'file-list': {'file_path': 'src'},
-        'fd-option': {'file_path': 'src'},
-        'dotfile': {'file_path': '.gitignore'},
-        'dotfile-extension': {'file_path': '.prettierrc.json'},
-        'versioned': {'file_path': 'docs/v1..v2.md'},
-        'git-range': {'file_path': None},
-        'child': {'file_path': 'src/app.ts', 'workspace': 'compat-workspace', 'path_scope': 'workspace'},
+        'structured-search': {'operation': 'search', 'file_path': None, 'search_pattern': None},
+        'legacy-search': {'operation': 'search', 'file_path': 'src', 'search_pattern': None},
+        'child': {'file_path': None, 'workspace': 'compat-workspace', 'workspace_basis': 'cwd'},
         'home': {'workspace': None, 'file_path': None},
         'account-volume': {'workspace': None, 'file_path': None},
         'account-root': {'workspace': None, 'file_path': None},
-        'mount-root': {'file_path': None, 'path_scope': 'unknown'},
         'bad-json': {'workspace': None, 'file_path': None, 'normalization_status': 'partial'},
         'code-mode': {'workspace': None, 'operation': 'execute'},
-        'move': {'target_paths': ['old.ts', 'new.ts'], 'workspace': None, 'workspace_basis': 'unknown'},
+        'move': {'target_paths': ['docs/release notes.md', 'docs/new notes.md'], 'workspace': None,
+                 'workspace_basis': 'unknown'},
+        'account-patch': {'target_paths': None, 'normalization_status': 'partial'},
+        'account-move': {'target_paths': None, 'normalization_status': 'partial'},
+        'ordinary-users-patch': {'target_paths': ['src/users/index.ts'], 'workspace': 'project'},
+        'capped-patch': {'target_paths': patch_paths[:20], 'targets_truncated': True, 'normalization_status': 'partial'},
+        'late-account': {'target_paths': None, 'normalization_status': 'partial'},
+        'malformed-patch': {'target_paths': None, 'normalization_status': 'partial'},
         'shallow': {'file_path': None},
         'mounted-home': {'file_path': None},
         'volume-home': {'file_path': None},
         'project-path': {'file_path': None},
         'drive': {'file_path': 'README.md', 'path_scope': 'relative_tail'},
+        'account-read': {'file_path': None, 'path_scope': 'unknown'},
+        'account-read-relative': {'file_path': None, 'path_scope': 'unknown'},
+        'ordinary-users-read': {'file_path': 'src/users/index.ts', 'path_scope': 'workspace'},
+        'ordinary-root-read': {'file_path': 'index.ts', 'workspace': 'module', 'path_scope': 'workspace'},
     }
     rows = observe(start, prefix, expected)
     for case, fields in expected.items():
@@ -154,7 +146,7 @@ def retries(start, prefix):
         expr = expr.replace('${' + agent + '_session_fallback:regex}', 'a^')
         return [float(item['value'][1]) for item in loki('query', query=expr, time=time.time_ns())]
 
-    def cases(service, event, scenarios):
+    def cases(service, event, scenarios, resource=None):
         expected = {}
         events = []
         for label, attempts, version in scenarios:
@@ -168,13 +160,15 @@ def retries(start, prefix):
                 events.append(event_fields)
                 if label == 'two' and attempt == '2':
                     events.append(event_fields)
-        send(service, *events)
+        send(service, *events, resource=resource)
         rows = observe(start, prefix, expected)
         assert {case: rows[f'{prefix}-{case}']['attempt'] for case in expected} == expected
 
     known = [('first', ['0'], 0), ('one', ['0', '1'], 1), ('two', ['0', '1', '2'], 2)]
     cases('codex_cli_rs', 'codex.api_request', [(label, attempts, '0.149.0') for label, attempts, _ in known] +
           [('legacy', [3], None), ('unknown', ['0', '2'], None)])
+    cases('codex_cli_rs', 'codex.api_request', [('models', [0, 1, 2], None)],
+          resource={'service.version': '0.149.0'})
     cases('claude-code', 'api_error', [('claude-known', ['3'], None), ('claude-zero', ['0', '3'], None)])
 
     # Before the new normalizer derives retry_count, stored legacy events
@@ -185,7 +179,7 @@ def retries(start, prefix):
         time.time_ns() - 1_000_000_000)
     observe(start, prefix, ['stored-0'])
 
-    for label, _, count in known + [('legacy', [], 2), ('stored', [], 3)]:
+    for label, _, count in known + [('legacy', [], 2), ('stored', [], 3), ('models', [], 2)]:
         assert values(fleet['B'], label, 'codex') == [count], label
         assert values(selected['B'], label, 'codex') == [count], label
     assert values(fleet['B'], 'unknown', 'codex') == []
@@ -199,4 +193,4 @@ if __name__ == '__main__':
     prefix = 'normalization-compat-' + uuid.uuid4().hex
     paths(start, prefix)
     retries(start, prefix)
-    print('OK: command operands, private paths, record-local argument errors, and producer-specific retries')
+    print('OK: legacy references, safe path projection, isolated argument errors, and producer-specific retries')
