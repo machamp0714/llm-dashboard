@@ -261,7 +261,8 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 | `originator=codex-tui` | `client=cli` |
 | `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、対象path、patch対象 |
 | `tool_name=exec`（code mode） | `tool_category=code_mode`。内側の`exec_command`と二重計上しない |
-| `duration_ms` / `success`（文字列） | 数値 / 真偽値 |
+| `codex.tool_decision` / `codex.sandbox_outcome`（`tool_name`を持つ） | tool分類は`codex.tool_result`だけに限定する。tool_decisionは`event_kind=approval` |
+| `duration_ms` / `success` / `attempt`（文字列） | 数値 / 真偽値。`/models` endpointの`attempt`は0始まり |
 | native metric `codex.turn.token_usage`（Histogram + `token_type`） | `token_type`をlabelとして保持する |
 
 `token_type`を落とすとprometheus exporterが `Dropped misaligned histogram datapoint` でdatapointを捨てるため、closed allowlistへ含めている。
@@ -275,6 +276,12 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 | `tool_input` / `tool_parameters`（`file_path` / `path` / `pattern` / `command`） | 参照path、search pattern、command category |
 | `hook_execution_start` / `hook_execution_complete` | 既知event |
 | cwd / repo rootを送らない | 絶対pathは`path_scope=relative_tail` |
+
+### 既知の制限
+
+- `search_pattern`はClaude CodeのGrep / Globだけ。shell経由の検索（Codex全般、Claude CodeのBash `rg`）はcommand categoryと対象pathまでで、検索patternは保存しない
+- `;` や `|` を含む複合commandはpathを取り出さない（先頭commandのcategoryのみ）
+- `path_scope=workspace`にはworkspace root不明の相対pathも含まれる。実際にroot相対かどうかは`workspace_basis`（`repo` / `cwd` / `unknown`）で判別する
 
 ### 正規化品質の見方
 

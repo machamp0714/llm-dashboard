@@ -1731,6 +1731,7 @@ assert_normalized_logs() {
         or .stream.tool_category == "mcp"
         or .stream.tool_category == "skill"
         or .stream.tool_category == "subagent"
+        or .stream.tool_category == "code_mode"
         or .stream.tool_category == "other"
       )
       and (
@@ -4616,6 +4617,30 @@ assert_codex_v0149_log_contract() {
     return 1
   fi
 
+  # 4c. code mode（tool_name=exec）は内側の exec_command と二重計上しない。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "exec"
+        and ._cat == "code_mode"
+        and ._kind == "tool_activity"
+        and .operation == "execute"
+        and .detection_source == "code_mode"
+        and (.file_path // null) == null
+        and (.command_category // null) == null
+      )
+    and any($lines[];
+        .source_event == "codex.sandbox_outcome"
+        and (._kind // null) == null
+        and (.tool_native // null) == null
+        and .unknown_event != true
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: code mode / sandbox_outcome の分類が想定と異なります' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "exec" or .source_event == "codex.sandbox_outcome") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
   # 5. apply_patch / multi-agent / MCP の分類。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
@@ -4635,7 +4660,7 @@ assert_codex_v0149_log_contract() {
   # 6. 新規eventをunknown_eventにしないこと。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4")] as $lines
-    | ($lines | length) == 19
+    | ($lines | length) == 21
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "codex.websocket_request")] | length) >= 1
     and ([$lines[] | select(.source_event == "codex.startup_phase")] | length) >= 1
@@ -4680,7 +4705,7 @@ assert_codex_v0149_log_contract() {
   # 8. event_id が record ごとに一意であること（timestamp=0 による衝突の回帰）。
   if ! jq -e '
     [.data.result[].values[][1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | .event_id] as $ids
-    | ($ids | length) == 19 and ($ids | length) == ($ids | unique | length)
+    | ($ids | length) == 21 and ($ids | length) == ($ids | unique | length)
   ' "$result_file" >/dev/null; then
     echo 'NG: event_idが重複しています（event_timestamp=0の回帰）' >&2
     return 1
@@ -4779,7 +4804,7 @@ run_codex_v0149_test() {
     http://127.0.0.1:14318/v1/metrics
 
   wait_for_ingestion
-  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 18 || return 1
+  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 20 || return 1
   wait_for_fixture_session "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4" 1 || return 1
 
   if [[ -n "${TELEMETRY_DUMP:-}" ]]; then
