@@ -2108,9 +2108,9 @@ assert_normalized_logs() {
       and ($external.line.path_scope == "external"
         and ($external.line | has("file_path") | not)
         and ($external.line | has("target_paths") | not))
-      and ($unknown.line.path_scope == "relative_tail"
-        and $unknown.line.normalization_status == "complete"
-        and $unknown.line.file_path == "private/root-unknown-tail.ts"
+      and ($unknown.line.path_scope == "unknown"
+        and $unknown.line.normalization_status == "partial"
+        and ($unknown.line | has("file_path") | not)
         and ($unknown.line | has("workspace") | not))
       and ($cwd.line.file_path == "src/cwd.ts"
         and $cwd.line.workspace == "sample"
@@ -5028,6 +5028,18 @@ run_claude_current_test() {
 
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+case "${TELEMETRY_TEST_FOCUS:-}" in
+  claude-current) run_claude_current_test; exit $? ;;
+  codex-v0149) run_codex_v0149_test; exit $? ;;
+  normalization-compat)
+    # Query the retry panel before sending broader schema fixtures into Loki.
+    python3 -IB tests/normalization-compat.py
+    python3 -IB tests/scoped-tool-actions.py --counts-only
+    run_claude_current_test
+    run_codex_v0149_test
+    exit 0
+    ;;
+esac
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
   python3 tests/session-query.py
   exit 0
@@ -5083,16 +5095,7 @@ python3 tests/session-query.py
 python3 -IB tests/scoped-tool-actions.py
 python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
-
-if [[ "${TELEMETRY_TEST_FOCUS:-}" == "claude-current" ]]; then
-  run_claude_current_test
-  exit $?
-fi
-
-if [[ "${TELEMETRY_TEST_FOCUS:-}" == "codex-v0149" ]]; then
-  run_codex_v0149_test
-  exit $?
-fi
+python3 -IB tests/normalization-compat.py
 
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then
   run_tokens_cache_runtime_test

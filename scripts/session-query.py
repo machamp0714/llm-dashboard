@@ -1104,21 +1104,22 @@ def tool_observations(events, sessions, start, end, model_selected):
 
 def legacy_action_counts(records, agent):
     counts = collections.Counter()
-    files = set()
+    files = collections.defaultdict(lambda: collections.defaultdict(set))
     for event in records:
         operation = event['operation']
         if operation in ('search', 'write'):
             counts[f'{operation}_{agent}'] += 1
         if operation not in ('read', 'search'):
             continue
-        if event.get('session_id') and event['file_path']:
-            files.add((event['session_id'], event['file_path']))
+        if (session := event.get('session_id')) and (path := event['file_path']):
+            files[session][event['path_scope'] == 'relative_tail'].add(path)
         if event['path_scope'] == 'external':
             counts[f'external_{agent}'] += 1
         if (confidence := event['reference_confidence']) in ('exact', 'heuristic'):
             counts[f'confidence_{agent}_{confidence}'] += 1
     if files:
-        counts[f'unique_{agent}'] = len(files)
+        # A workspace path and a short tail may refer to the same file.
+        counts[f'unique_{agent}'] = sum(max(map(len, scopes.values())) for scopes in files.values())
     return counts
 
 

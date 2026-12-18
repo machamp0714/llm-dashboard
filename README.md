@@ -152,7 +152,7 @@ make omp-schedule-uninstall   # 定期送信を止めるとき
 pathの正規化は次の2段階になる。
 
 - workspace root（Codexの`workdir`、`repo.root`、`cwd`）が分かる場合はroot相対path（`path_scope=workspace`）
-- root不明の絶対pathは**末尾2セグメントだけ**を残す（`path_scope=relative_tail`）。Claude Codeはcwdを一切送らないため、参照対象の比較はこの経路で行う。`/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になり、home配下のdirectory構造は出さない
+- `tool_input` などで届く root 不明の絶対パスは、安全な場合に末尾の最大 2 要素だけを残す（`path_scope=relative_tail`）。`/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になる。ホーム直下のパスや、cwd を符号化した Claude Code のプロジェクト保存先は保存しない。短縮したパスと作業ディレクトリ相対のパスは、別ファイルとはみなさない。
 
 `session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
 
