@@ -3,29 +3,20 @@
     {
       "resource": {
         "attributes": [
-          {"key": "service.name", "value": {"stringValue": "codex"}}
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "codex"
+            }
+          }
         ]
       },
       "scopeMetrics": [
         {
-          "scope": {"name": "codex-fixture"},
+          "scope": {
+            "name": "codex-fixture"
+          },
           "metrics": [
-            {
-              "name": "codex.turn.token_usage",
-              "sum": {
-                "aggregationTemporality": 2,
-                "isMonotonic": false,
-                "dataPoints": [
-                  {
-                    "timeUnixNano": "__TIME_UNIX_NANO__",
-                    "asInt": "1000",
-                    "attributes": [
-                      {"key": "type", "value": {"stringValue": "input"}}
-                    ]
-                  }
-                ]
-              }
-            },
             {
               "name": "codex.api_request",
               "sum": {
@@ -37,8 +28,18 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "2",
                     "attributes": [
-                      {"key": "status", "value": {"stringValue": "200"}},
-                      {"key": "success", "value": {"boolValue": true}}
+                      {
+                        "key": "status",
+                        "value": {
+                          "stringValue": "200"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "boolValue": true
+                        }
+                      }
                     ]
                   }
                 ]
@@ -55,11 +56,28 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "2",
                     "sum": 2400,
-                    "bucketCounts": ["0", "1", "1"],
-                    "explicitBounds": [1000, 2000],
+                    "bucketCounts": [
+                      "0",
+                      "1",
+                      "1"
+                    ],
+                    "explicitBounds": [
+                      1000,
+                      2000
+                    ],
                     "attributes": [
-                      {"key": "status", "value": {"stringValue": "200"}},
-                      {"key": "success", "value": {"boolValue": true}}
+                      {
+                        "key": "status",
+                        "value": {
+                          "stringValue": "200"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "boolValue": true
+                        }
+                      }
                     ]
                   }
                 ]
@@ -76,8 +94,18 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "3",
                     "attributes": [
-                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
-                      {"key": "success", "value": {"boolValue": true}}
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "apply_patch"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "boolValue": true
+                        }
+                      }
                     ]
                   }
                 ]
@@ -94,11 +122,26 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "2",
                     "sum": 800,
-                    "bucketCounts": ["1", "1"],
-                    "explicitBounds": [500],
+                    "bucketCounts": [
+                      "1",
+                      "1"
+                    ],
+                    "explicitBounds": [
+                      500
+                    ],
                     "attributes": [
-                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
-                      {"key": "success", "value": {"boolValue": true}}
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "apply_patch"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "boolValue": true
+                        }
+                      }
                     ]
                   }
                 ]
@@ -115,8 +158,18 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "1",
                     "attributes": [
-                      {"key": "tool", "value": {"stringValue": "apply_patch"}},
-                      {"key": "approved", "value": {"stringValue": "approved"}}
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "apply_patch"
+                        }
+                      },
+                      {
+                        "key": "approved",
+                        "value": {
+                          "stringValue": "approved"
+                        }
+                      }
                     ]
                   }
                 ]
@@ -133,8 +186,18 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "1",
                     "attributes": [
-                      {"key": "status", "value": {"stringValue": "ok"}},
-                      {"key": "tool", "value": {"stringValue": "example"}}
+                      {
+                        "key": "status",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "example"
+                        }
+                      }
                     ]
                   }
                 ]
@@ -151,11 +214,26 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "1",
                     "sum": 250,
-                    "bucketCounts": ["1", "0"],
-                    "explicitBounds": [500],
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      500
+                    ],
                     "attributes": [
-                      {"key": "status", "value": {"stringValue": "ok"}},
-                      {"key": "tool", "value": {"stringValue": "example"}}
+                      {
+                        "key": "status",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "example"
+                        }
+                      }
                     ]
                   }
                 ]
@@ -172,8 +250,13 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "2",
                     "sum": 6000,
-                    "bucketCounts": ["0", "2"],
-                    "explicitBounds": [5000],
+                    "bucketCounts": [
+                      "0",
+                      "2"
+                    ],
+                    "explicitBounds": [
+                      5000
+                    ],
                     "attributes": []
                   }
                 ]
@@ -190,8 +273,13 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "2",
                     "sum": 1400,
-                    "bucketCounts": ["1", "1"],
-                    "explicitBounds": [1000],
+                    "bucketCounts": [
+                      "1",
+                      "1"
+                    ],
+                    "explicitBounds": [
+                      1000
+                    ],
                     "attributes": []
                   }
                 ]
@@ -208,8 +296,13 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "count": "2",
                     "sum": 1800,
-                    "bucketCounts": ["1", "1"],
-                    "explicitBounds": [1000],
+                    "bucketCounts": [
+                      "1",
+                      "1"
+                    ],
+                    "explicitBounds": [
+                      1000
+                    ],
                     "attributes": []
                   }
                 ]
@@ -226,7 +319,12 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "1",
                     "attributes": [
-                      {"key": "type", "value": {"stringValue": "local"}}
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "local"
+                        }
+                      }
                     ]
                   }
                 ]
@@ -243,8 +341,18 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "1",
                     "attributes": [
-                      {"key": "status", "value": {"stringValue": "success"}},
-                      {"key": "skill", "value": {"stringValue": "fixture-skill"}}
+                      {
+                        "key": "status",
+                        "value": {
+                          "stringValue": "success"
+                        }
+                      },
+                      {
+                        "key": "skill",
+                        "value": {
+                          "stringValue": "fixture-skill"
+                        }
+                      }
                     ]
                   }
                 ]
@@ -261,7 +369,12 @@
                     "timeUnixNano": "__TIME_UNIX_NANO__",
                     "asInt": "1",
                     "attributes": [
-                      {"key": "role", "value": {"stringValue": "worker"}}
+                      {
+                        "key": "role",
+                        "value": {
+                          "stringValue": "worker"
+                        }
+                      }
                     ]
                   }
                 ]

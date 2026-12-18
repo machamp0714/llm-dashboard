@@ -140,6 +140,7 @@ service:
       processors:
         - filter/drop_omp
         - filter/drop_sensitive_events
+        - transform/read_tool_arguments
         - transform/normalize_logs
         - filter/drop_unsafe
         - transform/finalize_logs
@@ -151,6 +152,7 @@ service:
       processors:
         - filter/drop_omp
         - filter/drop_sensitive_events
+        - transform/read_tool_arguments
         - transform/normalize_logs
         - filter/drop_unsafe
         - transform/finalize_logs

@@ -330,7 +330,7 @@
                 {"key": "input_token_count", "value": {"intValue": "2"}},
                 {"key": "cached_token_count", "value": {"intValue": "1"}},
                 {"key": "output_token_count", "value": {"intValue": "1"}},
-                {"key": "success", "value": {"stringValue": "true"}},
+                {"key": "success", "value": {"stringValue": "yes"}},
                 {"key": "duration_ms", "value": {"intValue": "-1"}},
                 {"key": "duration", "value": {"intValue": "99"}},
                 {"key": "model", "value": {"stringValue": "api-key"}},

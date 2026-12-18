@@ -287,14 +287,9 @@ add_metric_boundary_attributes() {
           ]
       else . end
     | if $agent == "codex" then
-        .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0] as $first_point
-        | .resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints += [
-            ($first_point
-              | .asInt = "1001"
-              | (.attributes[] | select(.key == "type").value.stringValue) = "output"
-              | (.attributes[] | select(.key == "safe_label").value.stringValue) = "safe-second-datapoint")
-          ]
-        | (.resourceMetrics[0] | .scopeMetrics[0].metrics = [.scopeMetrics[0].metrics[0]]) as $source
+        (.resourceMetrics[0]
+          | .scopeMetrics[0].metrics = [.scopeMetrics[0].metrics[0]]
+          | .scopeMetrics[0].metrics[0].sum.isMonotonic = false) as $source
         | $source.scopeMetrics[0].metrics[0].sum.dataPoints[0] as $source_point
         | .resourceMetrics += [
             ($source
@@ -1507,13 +1502,13 @@ assert_normalized_logs() {
     "event_id", "source_event", "normalization_status", "session_id", "turn_id", "success",
     "event_timestamp", "model", "workspace", "workspace_basis", "originator",
     "session_source", "duration_ms", "app_version", "approval_policy", "sandbox_policy",
-    "approval_decision", "attempt",
+    "approval_decision", "attempt", "retry_count",
     "usage_scope", "input_tokens", "cached_input_tokens", "cache_write_input_tokens",
     "output_tokens", "reasoning_output_tokens", "reported_total_tokens",
     "logical_input_tokens", "uncached_input_tokens", "derived_total_tokens",
     "operation", "tool_native", "file_path", "target_paths", "path_scope",
     "reference_confidence", "search_pattern", "command_category", "detection_source",
-    "targets_truncated", "unknown_event"
+    "targets_truncated", "unknown_event", "event_id_basis", "tool_args_shape"
   ]'
   allowed_label_keys='[
     "agent", "client", "event_kind", "tool_category", "success", "schema_version"
@@ -1736,6 +1731,7 @@ assert_normalized_logs() {
         or .stream.tool_category == "mcp"
         or .stream.tool_category == "skill"
         or .stream.tool_category == "subagent"
+        or .stream.tool_category == "code_mode"
         or .stream.tool_category == "other"
       )
       and (
@@ -1936,7 +1932,7 @@ assert_normalized_logs() {
     codex.user_prompt unsafe.fixture not-a-number \
     '*** Begin Patch' '*** Add File:' 'rg password' 'pytest tests/test_app.py' \
     'git status' 'npm run build' 'printf safe' \
-    EXTERNAL_PATH_SHOULD_NOT_SURVIVE ROOT_UNKNOWN_PATH_SHOULD_NOT_SURVIVE \
+    EXTERNAL_PATH_SHOULD_NOT_SURVIVE ROOT_UNKNOWN_PREFIX_SHOULD_NOT_SURVIVE \
     PARENT_PATH_SHOULD_NOT_SURVIVE TILDE_PATH_SHOULD_NOT_SURVIVE \
     ABSOLUTE_TRAVERSAL_SHOULD_NOT_SURVIVE \
     BEHAVIOR_RAW_START_SHOULD_NOT_SURVIVE BEHAVIOR_RAW_READ_SHOULD_NOT_SURVIVE \
@@ -1957,7 +1953,7 @@ assert_normalized_logs() {
     fixture-user@example.invalid /Users/fixture-user/ /Users/a/x '~/private' 'user_id=alice' \
     'account_id=alice' 'user_account_id=alice' 'user_account_uuid=alice' \
     'organization_id=acme' \
-    /private/outside/ /opt/private/; do
+    /private/outside/ /opt/ROOT_UNKNOWN_PREFIX_SHOULD_NOT_SURVIVE/; do
     if grep -Fq "$forbidden" "$result_file"; then
       echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
       return 1
@@ -2114,7 +2110,8 @@ assert_normalized_logs() {
         and ($external.line | has("target_paths") | not))
       and ($unknown.line.path_scope == "unknown"
         and $unknown.line.normalization_status == "partial"
-        and ($unknown.line | has("file_path") | not))
+        and ($unknown.line | has("file_path") | not)
+        and ($unknown.line | has("workspace") | not))
       and ($cwd.line.file_path == "src/cwd.ts"
         and $cwd.line.workspace == "sample"
         and $cwd.line.workspace_basis == "cwd")
@@ -2191,7 +2188,7 @@ assert_normalized_logs() {
         and ((.target_paths // []) | length <= 20)
         and all((.target_paths // [])[];
           length <= 512
-          and test("^[A-Za-z0-9._/-]+$")
+          and test("^[A-Za-z0-9._/-]([A-Za-z0-9._/ -]*[A-Za-z0-9._/-])?$")
           and (test("^/|(^|/)\\.\\.(/|$)") | not)
         )
       )
@@ -3963,8 +3960,8 @@ assert_native_metric_contract() {
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
   claude_line="$(grep '^claude_code_token_usage{' "$metrics_file" | head -n 1 || true)"
-  codex_lines="$(grep '^codex_turn_token_usage{' "$metrics_file" || true)"
-  codex_line="$(printf '%s\n' "$codex_lines" | grep 'type="input"' | head -n 1 || true)"
+  codex_lines="$(grep '^codex_turn_token_usage_sum{' "$metrics_file" || true)"
+  codex_line="$(printf '%s\n' "$codex_lines" | grep 'token_type="input"' | head -n 1 || true)"
   unknown_line="$(grep '^custom_metric{' "$metrics_file" | head -n 1 || true)"
   count_lines="$(grep '^agent_telemetry_events_total{' "$metrics_file" || true)"
 
@@ -3991,7 +3988,7 @@ assert_native_metric_contract() {
 
   if [[ "$codex_line" != *'agent="codex"'* \
     || "$codex_line" != *'client="desktop"'* \
-    || "$codex_line" != *'type="input"'* ]]; then
+    || "$codex_line" != *'token_type="input"'* ]]; then
     echo 'NG: Codex native metricのclosed allowlist labelが維持されません' >&2
     printf '%s\n' "$codex_line" >&2
     return 1
@@ -4021,7 +4018,7 @@ assert_native_metric_contract() {
   fi
 
   if ! printf '%s\n%s\n%s\n' "$claude_line" "$codex_lines" "$unknown_line" | ruby -e '
-    allowed = %w[agent client model type query_source skill_name agent_name decision session_id]
+    allowed = %w[agent client model type token_type tool command_category query_source skill_name agent_name decision session_id]
     invalid = STDIN.each_line.filter_map do |line|
       keys = line.scan(/(?:\{|,)([A-Za-z_][A-Za-z0-9_]*)="/).flatten
       extra = keys - allowed
@@ -4172,17 +4169,17 @@ assert_codex_multi_datapoint_classification() {
   local output_line
 
   curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
-  codex_lines="$(grep '^codex_turn_token_usage{' "$metrics_file" || true)"
-  input_line="$(printf '%s\n' "$codex_lines" | grep 'type="input"' | head -n 1 || true)"
-  output_line="$(printf '%s\n' "$codex_lines" | grep 'type="output"' | head -n 1 || true)"
+  codex_lines="$(grep '^codex_turn_token_usage_sum{' "$metrics_file" || true)"
+  input_line="$(printf '%s\n' "$codex_lines" | grep 'token_type="input"' | head -n 1 || true)"
+  output_line="$(printf '%s\n' "$codex_lines" | grep 'token_type="output"' | head -n 1 || true)"
 
-  if [[ "$(printf '%s\n' "$codex_lines" | grep -c '^codex_turn_token_usage{' || true)" != "2" \
+  if [[ "$(printf '%s\n' "$codex_lines" | grep -c '^codex_turn_token_usage_sum{' || true)" -lt 6 \
     || "$input_line" != *'agent="codex"'* \
     || "$input_line" != *'client="desktop"'* \
     || "$output_line" != *'agent="codex"'* \
     || "$output_line" != *'client="desktop"'* \
-    || "$input_line" != *'type="input"'* \
-    || "$output_line" != *'type="output"'* ]]; then
+    || "$input_line" != *'token_type="input"'* \
+    || "$output_line" != *'token_type="output"'* ]]; then
     echo 'NG: 同一Codex resourceの2 datapointがともdesktopへ分類されません' >&2
     printf '%s\n' "$codex_lines" >&2
     return 1
@@ -4474,8 +4471,525 @@ assert_queue_recovery() {
   fi
 }
 
+wait_for_fixture_session() {
+  local session_id=$1
+  local expected=$2
+  local deadline=$((SECONDS + 40))
+  local count
+
+  while (( SECONDS < deadline )); do
+    count="$(curl -fsS -G \
+      --data-urlencode 'query={schema_version="1"}' \
+      --data-urlencode "start=$query_start" \
+      --data-urlencode 'limit=5000' \
+      http://127.0.0.1:13100/loki/api/v1/query_range \
+      | jq --arg s "$session_id" '[.data.result[].values[][1] | fromjson | select(.session_id == $s)] | length' 2>/dev/null || echo 0)"
+    if [[ -n "$count" ]] && (( count >= expected )); then
+      return 0
+    fi
+    sleep 1
+  done
+
+  printf 'NG: fixture session %s のevent が %s 件に達しません（現在 %s 件）\n' \
+    "$session_id" "$expected" "${count:-0}" >&2
+  return 1
+}
+
+# --- Codex v0.149.0 スキーマ回帰 -------------------------------------------
+codex_v0149_logs() {
+  local result_file="$tmp_dir/codex-v0149-loki.json"
+
+  curl -fsS -G \
+    --data-urlencode 'query={agent="codex"}' \
+    --data-urlencode "start=$query_start" \
+    --data-urlencode 'direction=forward' \
+    --data-urlencode 'limit=1000' \
+    http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file"
+  printf '%s' "$result_file"
+}
+
+assert_codex_v0149_log_contract() {
+  local result_file
+  result_file="$(codex_v0149_logs)"
+
+  # 1. event.kind を合成した source_event と token 正規化。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399")] as $lines
+    | any($lines[];
+        .source_event == "codex.sse_event:response.completed"
+        and .usage_scope == "model_response"
+        and .input_tokens == 1000
+        and .output_tokens == 200
+        and .cached_input_tokens == 700
+        and .cache_write_input_tokens == 100
+        and .reasoning_output_tokens == 50
+        and .reported_total_tokens == 1200
+        and .logical_input_tokens == 1000
+        and .uncached_input_tokens == 300
+        and .derived_total_tokens == 1200
+        and .normalization_status == "complete"
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: v0.149.0のresponse.completedがtoken_usageへ正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event | startswith("codex.sse_event")) | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 2. event_kind label が token_usage になり、event_timestamp が observed_time から入ること。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind}] as $lines
+    | any($lines[];
+        .source_event == "codex.sse_event:response.completed"
+        and ._kind == "token_usage"
+        and (.event_timestamp | type) == "number"
+        and .event_timestamp > 0
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: token_usage labelまたはobserved_time由来のevent_timestampが欠落しています' >&2
+    return 1
+  fi
+
+  # 3. conversation.id が session_id へ入り、client が cli になること。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_client: $r.stream.client}] as $lines
+    | ([$lines[] | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399")] | length) >= 10
+    and ([$lines[] | select(.session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4")] | length) == 1
+    and all($lines[]; ._client == "cli")
+  ' "$result_file" >/dev/null; then
+    echo 'NG: conversation.idのsession_id正規化またはcodex-tui originatorのclient判定が失敗しています' >&2
+    jq -r '[.data.result[] | {client: .stream.client, n: (.values | length)}] | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 4. exec_command の arguments からカテゴリと workspace を認定し、ファイル参照にはしない。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "exec_command"
+        and .command_category == "search"
+        and ._cat == "search"
+        and .operation == "search"
+        and .file_path == null
+        and .workspace == "codex-v0149-workspace"
+        and .workspace_basis == "cwd"
+        and .reference_confidence == "heuristic"
+      )
+    and ([$lines[] | select(.tool_native == "exec_command" and .command_category == "git" and ._cat == "vcs")] | length) == 2
+    and any($lines[]; .tool_native == "exec_command" and .command_category == "execute" and .tool_args_shape == "json")
+    and all($lines[] | select(.tool_native == "exec_command"); .file_path == null and .search_pattern == null)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: exec_commandのカテゴリ、workspace、または参照パスの境界が想定と異なります' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "exec_command") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 4b. tool_decision は tool_result ではないので approval のまま扱うこと。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .source_event == "codex.tool_decision"
+        and ._kind == "approval"
+        and .approval_decision == "approved"
+        and (._cat // null) == null
+        and (.tool_native // null) == null
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: codex.tool_decisionがapproval以外へ分類されています' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.tool_decision") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 4c. code mode（tool_name=exec）は内側の exec_command と二重計上しない。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "exec"
+        and ._cat == "code_mode"
+        and ._kind == "tool_activity"
+        and .operation == "execute"
+        and .detection_source == "code_mode"
+        and (.file_path // null) == null
+        and (.command_category // null) == null
+      )
+    and any($lines[];
+        .source_event == "codex.sandbox_outcome"
+        and (._kind // null) == null
+        and (.tool_native // null) == null
+        and .unknown_event != true
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: code mode / sandbox_outcome の分類が想定と異なります' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "exec" or .source_event == "codex.sandbox_outcome") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 5. apply_patch / multi-agent / MCP の分類。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "apply_patch"
+        and ._cat == "edit"
+        and (.target_paths // []) == ["otelcol/normalization.yaml"]
+      )
+    and any($lines[];
+        .tool_native == "apply_patch"
+        and (.target_paths // []) == ["docs/freeform-note.md"]
+        and .tool_args_shape == "plain"
+        and .normalization_status == "complete"
+      )
+    and any($lines[];
+        .tool_native == "apply_patch"
+        and (.target_paths // []) == ["docs/big-note.md"]
+      )
+    and any($lines[]; .tool_native == "exec_command" and .tool_args_shape == "json")
+    and any($lines[]; .tool_native == "subagent" and .tool_args_shape == "json")
+    and any($lines[];
+        .tool_native == "update_plan"
+        and ._cat == "other"
+        and ._kind == "tool_activity"
+        and .operation == "execute"
+        and .normalization_status == "complete"
+      )
+    and any($lines[];
+        ._cat == "other"
+        and (.tool_native // null) == null
+        and .normalization_status == "partial"
+      )
+    and any($lines[]; .tool_native == "subagent" and ._cat == "subagent")
+    and any($lines[]; .tool_native == "mcp" and ._cat == "mcp" and .detection_source == "mcp")
+  ' "$result_file" >/dev/null; then
+    echo 'NG: apply_patch/multi-agent/MCPのtool分類がv0.149.0で機能していません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native != null) | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 6. 新規eventをunknown_eventにしないこと。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4")] as $lines
+    | ($lines | length) == 27
+    and all($lines[]; .unknown_event != true)
+    and ([$lines[] | select(.source_event == "codex.websocket_request")] | length) >= 1
+    and ([$lines[] | select(.source_event == "codex.startup_phase")] | length) >= 1
+    and ([$lines[] | select(.source_event == "codex.agent_communication")] | length) >= 1
+    and ([$lines[] | select(.source_event == "codex.turn_ttft")] | length) >= 1
+    and ([$lines[] | select(.source_event == "codex.websocket_connect")] | length) >= 1
+  ' "$result_file" >/dev/null; then
+    echo 'NG: v0.149.0の新規eventがunknown_eventのままです' >&2
+    jq -r '[.data.result[].values[][1] | fromjson | select(.unknown_event == true) | .source_event] | unique | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 7. 文字列で届く duration_ms / success を数値・真偽値へ寄せること。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_success: $r.stream.success}] as $lines
+    | any($lines[]; .source_event == "codex.api_request" and .success == false and .duration_ms == 2100 and .attempt == 2 and .normalization_status == "complete" and ._success == "false")
+
+    and any($lines[]; .tool_native == "exec_command" and .success == true and .duration_ms == 42)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: 文字列型のduration_ms/successが正規化されていません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.api_request") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 7b. session を持たない /models event（attempt=0）も complete にすること。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson] as $lines
+    | any($lines[];
+        .source_event == "codex.api_request"
+        and .duration_ms == 349
+        and .attempt == 0
+        and .success == true
+        and .normalization_status == "complete"
+        and (.session_id // null) == null
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: sessionを持たないcodex.api_request（attempt=0）がcompleteになりません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.api_request") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 8. event_id が record ごとに一意であること（timestamp=0 による衝突の回帰）。
+  if ! jq -e '
+    [.data.result[].values[][1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | .event_id] as $ids
+    | ($ids | length) == 27 and ($ids | length) == ($ids | unique | length)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: event_idが重複しています（event_timestamp=0の回帰）' >&2
+    return 1
+  fi
+
+  # 9. 秘匿値・生の内容がLokiへ出ないこと。
+  local forbidden
+  for forbidden in \
+    OUTPUT_SHOULD_NOT_SURVIVE \
+    sk-fixture-secret-should-not-survive \
+    acct-should-not-survive \
+    fixture-user@example.invalid \
+    ghostty \
+    'rg -n normalization' \
+    'git status' \
+    '/tmp/codex-v0149-workspace'
+  do
+    if grep -qF -- "$forbidden" "$result_file"; then
+      echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
+      return 1
+    fi
+  done
+}
+
+assert_codex_v0149_metric_contract() {
+  local metrics_file="$tmp_dir/codex-v0149-metrics.txt"
+  local token_lines
+  local tool_lines
+
+  curl -fsS http://127.0.0.1:18889/metrics >"$metrics_file"
+  token_lines="$(grep '^codex_turn_token_usage_sum{' "$metrics_file" || true)"
+  tool_lines="$(grep '^codex_tool_call_total{' "$metrics_file" || true)"
+
+  if [[ -z "$token_lines" ]]; then
+    echo 'NG: Histogram形式のcodex.turn.token_usageがPrometheusへ出ていません' >&2
+    grep -E '^codex_turn_token_usage' "$metrics_file" >&2 || true
+    "${test_compose[@]}" logs --no-color otelcol-test 2>&1 | grep -i 'misaligned\|histogram' >&2 || true
+    return 1
+  fi
+
+  local token_type
+  for token_type in total input cached_input cache_write_input output reasoning_output; do
+    if ! printf '%s\n' "$token_lines" | grep -q "token_type=\"$token_type\""; then
+      echo "NG: token_type=$token_type の内訳が失われています" >&2
+      printf '%s\n' "$token_lines" >&2
+      return 1
+    fi
+  done
+
+  if printf '%s\n' "$token_lines" | grep -q 'token_type="sk-should-not-survive"'; then
+    echo 'NG: allowlist外のtoken_typeが残りました' >&2
+    return 1
+  fi
+
+  if [[ -z "$tool_lines" ]] \
+    || ! printf '%s\n' "$tool_lines" | grep -q 'tool="exec_command"' \
+    || ! printf '%s\n' "$tool_lines" | grep -q 'command_category="search"' \
+    || ! printf '%s\n' "$tool_lines" | grep -q 'command_category="read"' \
+    || ! printf '%s\n' "$tool_lines" | grep -q 'tool="apply_patch"'; then
+    echo 'NG: codex.tool.callのtool/command_category labelが維持されていません' >&2
+    printf '%s\n' "$tool_lines" >&2
+    return 1
+  fi
+
+  if printf '%s\n' "$tool_lines" | grep -Eq 'tool="sk-|command_category="password'; then
+    echo 'NG: allowlist外のtool/command_category値が残りました' >&2
+    printf '%s\n' "$tool_lines" >&2
+    return 1
+  fi
+
+  if ! printf '%s\n%s\n' "$token_lines" "$tool_lines" | ruby -e '
+    allowed = %w[agent client model type query_source skill_name agent_name decision session_id token_type tool command_category]
+    invalid = STDIN.each_line.filter_map do |line|
+      next if line.strip.empty?
+      keys = line.scan(/(?:\{|,)([A-Za-z_][A-Za-z0-9_]*)="/).flatten
+      extra = keys - allowed
+      [line.strip, extra] unless extra.empty?
+    end
+    abort invalid.map { |line, extra| "#{extra.join(",")}: #{line}" }.join("\n") unless invalid.empty?
+  '; then
+    echo 'NG: v0.149.0 native metricへclosed allowlist外labelがあります' >&2
+    return 1
+  fi
+}
+
+run_codex_v0149_test() {
+  query_start="$(( $(date +%s) - 120 ))000000000"
+  render_fixture tests/fixtures/codex-v0149-logs.json "$tmp_dir/codex-v0149-logs.json"
+  render_fixture tests/fixtures/codex-v0149-metrics.json "$tmp_dir/codex-v0149-metrics.json"
+
+  curl -fsS -H 'Content-Type: application/json' \
+    --data-binary @"$tmp_dir/codex-v0149-logs.json" \
+    http://127.0.0.1:14318/v1/logs
+  curl -fsS -H 'Content-Type: application/json' \
+    --data-binary @"$tmp_dir/codex-v0149-metrics.json" \
+    http://127.0.0.1:14318/v1/metrics
+
+  wait_for_ingestion
+  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 26 || return 1
+  wait_for_fixture_session "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4" 1 || return 1
+
+  if [[ -n "${TELEMETRY_DUMP:-}" ]]; then
+    jq -r '.data.result[] as $r | $r.values[][1] | fromjson | ($r.stream | tostring) + "  " + tostring' "$(codex_v0149_logs)"
+    grep -E '^codex_(turn_token_usage_sum|tool_call_total)\{' "$tmp_dir/codex-v0149-metrics.txt" 2>/dev/null || curl -fsS http://127.0.0.1:18889/metrics | grep -E '^codex_(turn_token_usage_sum|tool_call_total)\{'
+  fi
+
+  local failures=0
+  assert_codex_v0149_log_contract || failures=1
+  assert_codex_v0149_metric_contract || failures=1
+  return "$failures"
+}
+
+# --- Claude Code 2.1.x スキーマ回帰 -----------------------------------------
+assert_claude_current_log_contract() {
+  local result_file="$tmp_dir/claude-current-loki.json"
+  local session_id="c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4"
+
+  curl -fsS -G \
+    --data-urlencode 'query={agent="claude_code"}' \
+    --data-urlencode "start=$query_start" \
+    --data-urlencode 'direction=forward' \
+    --data-urlencode 'limit=1000' \
+    http://127.0.0.1:13100/loki/api/v1/query_range >"$result_file"
+
+  # 1. tool_input から file_path を取り出し、root不明の絶対pathは末尾2セグメントへ落とす。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "Read"
+        and .file_path == "app/main.ts"
+        and .path_scope == "relative_tail"
+        and .operation == "read"
+        and ._cat == "file"
+        and .duration_ms == 1693
+        and .success == true
+        and .normalization_status == "complete"
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude CodeのReadでtool_input由来のfile_pathが正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Read") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 2. Grep の pattern と path。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "Grep"
+        and .search_pattern == "normalization"
+        and .file_path == "cappa/src"
+        and .path_scope == "relative_tail"
+        and ._cat == "search"
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude CodeのGrepでsearch_pattern/pathが正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Grep") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 3. Edit の target_paths。old_string / new_string は取り込まない。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_cat: $r.stream.tool_category}] as $lines
+    | any($lines[]; .tool_native == "Edit" and ._cat == "edit" and (.target_paths // []) == ["app/main.ts"])
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude CodeのEditでtarget_pathsが正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Edit") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 4. Bash の command_category。構造化 tool_input の command はパスにしない。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .tool_native == "Bash"
+        and .command_category == "search"
+        and ._cat == "search"
+        and .file_path == null
+        and .reference_confidence == "heuristic"
+      )
+    and any($lines[]; .tool_native == "Bash" and .command_category == "git" and ._cat == "vcs" and .success == false)
+    and ([$lines[] | select(.tool_native == "Bash" and .command_category == "search")] | length) == 3
+    and any($lines[]; .tool_native == "Bash" and .command_category == "execute" and .tool_args_shape == "json")
+    and all($lines[] | select(.tool_native == "Bash"); .file_path == null and .search_pattern == null)
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude CodeのBashでtool_input由来のcommand_categoryが正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.tool_native == "Bash") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 5. api_request の token。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s) | . + {_kind: $r.stream.event_kind}] as $lines
+    | any($lines[];
+        .source_event == "claude_code.api_request"
+        and ._kind == "token_usage"
+        and .input_tokens == 2
+        and .output_tokens == 1144
+        and .cached_input_tokens == 159396
+        and .cache_write_input_tokens == 2253
+        and .logical_input_tokens == 161651
+        and .uncached_input_tokens == 2255
+        and .derived_total_tokens == 162795
+        and .duration_ms == 17363
+        and .normalization_status == "complete"
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude Codeのapi_request tokenが正規化されません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "claude_code.api_request") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 6. hook event を unknown_event にしない。
+  if ! jq -e --arg s "$session_id" '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s)] as $lines
+    | ($lines | length) == 16
+    and all($lines[]; .unknown_event != true)
+    and ([$lines[] | select(.source_event == "claude_code.hook_execution_start")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.hook_execution_complete")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.assistant_response")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.mcp_server_connection")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.retention_sweep")] | length) == 1
+    and ([$lines[].event_id] | unique | length) == 16
+  ' "$result_file" >/dev/null; then
+    echo 'NG: Claude Codeのhook eventがunknown_eventのままか、event_idが重複しています' >&2
+    jq -r '[.data.result[].values[][1] | fromjson | {source_event, unknown_event, event_id}] | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 7. 秘匿値・生の内容がLokiへ出ないこと。
+  local forbidden
+  for forbidden in \
+    CONTENT_SHOULD_NOT_SURVIVE \
+    sk-fixture-secret-should-not-survive \
+    acct-should-not-survive \
+    fixture-user@example.invalid \
+    b608074f-ffae-4461-aca7-0e353ee77a56 \
+    66513436-e0eb-4e0c-b01d-2b34ca8186cd \
+    3d1f11a8409e714740773dec90985772a2ac15df4a8d1f57a55aebfab69de396 \
+    'rg -n normalization' \
+    'git status' \
+    '/Users/fixture-user' \
+    cost_usd \
+    ghostty
+  do
+    if grep -qF -- "$forbidden" "$result_file"; then
+      echo "NG: 禁止値がLokiへ到達しました: $forbidden" >&2
+      return 1
+    fi
+  done
+}
+
+run_claude_current_test() {
+  query_start="$(( $(date +%s) - 120 ))000000000"
+  render_fixture tests/fixtures/claude-current-logs.json "$tmp_dir/claude-current-logs.json"
+
+  curl -fsS -H 'Content-Type: application/json' \
+    --data-binary @"$tmp_dir/claude-current-logs.json" \
+    http://127.0.0.1:14318/v1/logs
+
+  wait_for_ingestion
+  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 16 || return 1
+  assert_claude_current_log_contract
+}
+
 "${test_compose[@]}" up -d
 wait_for_otlp_endpoint
+case "${TELEMETRY_TEST_FOCUS:-}" in
+  claude-current) run_claude_current_test; exit $? ;;
+  codex-v0149) run_codex_v0149_test; exit $? ;;
+  normalization-compat)
+    # Query the retry panel before sending broader schema fixtures into Loki.
+    python3 -IB tests/normalization-compat.py
+    python3 -IB tests/scoped-tool-actions.py --counts-only
+    run_claude_current_test
+    run_codex_v0149_test
+    exit 0
+    ;;
+esac
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "session-query" ]]; then
   python3 tests/session-query.py
   exit 0
@@ -4531,6 +5045,7 @@ python3 tests/session-query.py
 python3 -IB tests/scoped-tool-actions.py
 python3 tests/omp-ingestion.py
 assert_collector_runtime_and_storage_scope
+python3 -IB tests/normalization-compat.py
 
 if [[ "${TELEMETRY_TEST_FOCUS:-}" == "tokens-cache" ]]; then
   run_tokens_cache_runtime_test
@@ -4674,6 +5189,9 @@ assert_behavior_promql_parser
 assert_behavior_prometheus_runtime
 assert_behavior_grafana_provisioning
 run_session_health_runtime_test
+
+run_codex_v0149_test || exit 1
+run_claude_current_test || exit 1
 
 task5_failures=0
 assert_native_metric_contract || task5_failures=1
