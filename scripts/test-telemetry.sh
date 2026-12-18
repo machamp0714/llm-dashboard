@@ -1508,7 +1508,7 @@ assert_normalized_logs() {
     "logical_input_tokens", "uncached_input_tokens", "derived_total_tokens",
     "operation", "tool_native", "file_path", "target_paths", "path_scope",
     "reference_confidence", "search_pattern", "command_category", "detection_source",
-    "targets_truncated", "unknown_event", "event_id_basis"
+    "targets_truncated", "unknown_event", "event_id_basis", "tool_args_shape"
   ]'
   allowed_label_keys='[
     "agent", "client", "event_kind", "tool_category", "success", "schema_version"
@@ -4649,6 +4649,14 @@ assert_codex_v0149_log_contract() {
         and ._cat == "edit"
         and (.target_paths // []) == ["otelcol/normalization.yaml"]
       )
+    and any($lines[];
+        .tool_native == "apply_patch"
+        and (.target_paths // []) == ["docs/freeform-note.md"]
+        and .tool_args_shape == "plain"
+        and .normalization_status == "complete"
+      )
+    and any($lines[]; .tool_native == "exec_command" and .tool_args_shape == "json")
+    and any($lines[]; .tool_native == "subagent" and .tool_args_shape == "json")
     and any($lines[]; .tool_native == "subagent" and ._cat == "subagent")
     and any($lines[]; .tool_native == "mcp" and ._cat == "mcp" and .detection_source == "mcp")
   ' "$result_file" >/dev/null; then
@@ -4660,7 +4668,7 @@ assert_codex_v0149_log_contract() {
   # 6. 新規eventをunknown_eventにしないこと。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4")] as $lines
-    | ($lines | length) == 21
+    | ($lines | length) == 22
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "codex.websocket_request")] | length) >= 1
     and ([$lines[] | select(.source_event == "codex.startup_phase")] | length) >= 1
@@ -4705,7 +4713,7 @@ assert_codex_v0149_log_contract() {
   # 8. event_id が record ごとに一意であること（timestamp=0 による衝突の回帰）。
   if ! jq -e '
     [.data.result[].values[][1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | .event_id] as $ids
-    | ($ids | length) == 21 and ($ids | length) == ($ids | unique | length)
+    | ($ids | length) == 22 and ($ids | length) == ($ids | unique | length)
   ' "$result_file" >/dev/null; then
     echo 'NG: event_idが重複しています（event_timestamp=0の回帰）' >&2
     return 1
@@ -4804,7 +4812,7 @@ run_codex_v0149_test() {
     http://127.0.0.1:14318/v1/metrics
 
   wait_for_ingestion
-  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 20 || return 1
+  wait_for_fixture_session "01a02cb7-20b2-71a2-b5d1-49fc04a49399" 21 || return 1
   wait_for_fixture_session "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4" 1 || return 1
 
   if [[ -n "${TELEMETRY_DUMP:-}" ]]; then
@@ -4893,6 +4901,7 @@ assert_claude_current_log_contract() {
         and ._cat == "file"
         and .operation == "read"
         and .file_path == "grafana/provisioning"
+        and .tool_args_shape == "json"
       )
     and any($lines[];
         .tool_native == "Bash"

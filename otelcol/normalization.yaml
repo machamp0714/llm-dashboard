@@ -347,6 +347,12 @@ processors:
           - set(cache["tool_category"], "code_mode") where cache["tool_is_code_mode"] == true
           - set(cache["safe"]["operation"], "execute") where cache["tool_is_code_mode"] == true
           - set(cache["safe"]["tool_native"], "exec") where cache["tool_is_code_mode"] == true
+          - set(cache["tool_args_raw"], attributes["arguments"]) where IsString(attributes["arguments"])
+          - set(cache["tool_args_raw"], attributes["tool_input"]) where cache["tool_args_raw"] == nil and IsString(attributes["tool_input"])
+          - set(cache["tool_args_raw"], attributes["tool_parameters"]) where cache["tool_args_raw"] == nil and IsString(attributes["tool_parameters"])
+          - set(cache["safe"]["tool_args_shape"], "absent") where cache["event_kind"] == "tool_activity" and cache["tool_args_raw"] == nil
+          - set(cache["safe"]["tool_args_shape"], "json") where cache["event_kind"] == "tool_activity" and cache["tool_args_raw"] != nil and IsMatch(cache["tool_args_raw"], "^[[:space:]]*[{[]")
+          - set(cache["safe"]["tool_args_shape"], "plain") where cache["event_kind"] == "tool_activity" and cache["tool_args_raw"] != nil and not IsMatch(cache["tool_args_raw"], "^[[:space:]]*[{[]")
           - set(cache["safe"]["reference_confidence"], "exact") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true and cache["tool_is_code_mode"] != true
           - set(cache["safe"]["detection_source"], "code_mode") where cache["tool_is_code_mode"] == true
           - set(cache["safe"]["detection_source"], "dedicated_tool") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true and cache["tool_is_code_mode"] != true and cache["tool_is_mcp"] != true and cache["tool_is_web"] != true and cache["tool_is_skill"] != true and cache["tool_is_subagent"] != true
@@ -476,6 +482,7 @@ processors:
           - set(cache["safe"]["search_pattern"], cache["search_pattern_input"]) where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] != true
 
           - set(cache["patch_input"], attributes["tool.patch"]) where cache["tool_is_patch"] == true and IsString(attributes["tool.patch"])
+          - set(cache["patch_input"], cache["codex_arguments"]) where cache["tool_is_patch"] == true and cache["patch_input"] == nil and cache["codex_arguments"] != nil and IsMatch(cache["codex_arguments"], "^[[:space:]]*\\*\\*\\* (Begin Patch|Add File:|Update File:|Delete File:)")
           - set(cache["codex_patch_match"], ExtractPatterns(cache["codex_arguments"], "(?:^|[{,])[[:space:]]*\"input\"[[:space:]]*:[[:space:]]*\"(?P<patch>(?:[^\"\\\\]|\\\\.)*)\"")) where cache["tool_is_patch"] == true and cache["patch_input"] == nil and cache["codex_arguments"] != nil
           - set(cache["patch_input"], cache["codex_patch_match"]["patch"]) where cache["codex_patch_match"] != nil and IsString(cache["codex_patch_match"]["patch"]) and cache["codex_patch_match"]["patch"] != ""
           - replace_pattern(cache["patch_input"], "\\\\n", "\n") where cache["codex_patch_match"] != nil and cache["patch_input"] != nil

@@ -147,6 +147,7 @@ make omp-schedule-uninstall   # 定期送信を止めるとき
 - tool category、operation、confidence、安全なrelative pathやplain search pattern
 - 最大256文字のopaqueな`session_id`
 - `event_id_basis`（`source_id` / `derived`）。event idの由来を示す
+- `tool_args_shape`（`json` / `plain` / `absent`）。引数の**形だけ**を示す。内容は保存しない。path抽出が空だったときに、agent側の引数形が変わったのか抽出regexの問題なのかを切り分けるために使う
 
 pathの正規化は次の2段階になる。
 
@@ -260,6 +261,7 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 | LogRecord.timestampが未設定（`observed_time`のみ） | `observed_time`へfallback |
 | `originator=codex-tui` | `client=cli` |
 | `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、対象path、patch対象 |
+| freeform tool（`ToolPayload::Custom`）の`arguments`はJSONではなく生の入力 | `apply_patch`はpatch本文がそのまま届くため、そのまま対象path抽出へ渡す |
 | `tool_name=exec`（code mode） | `tool_category=code_mode`。内側の`exec_command`と二重計上しない |
 | `codex.tool_decision` / `codex.sandbox_outcome`（`tool_name`を持つ） | tool分類は`codex.tool_result`だけに限定する。tool_decisionは`event_kind=approval` |
 | `duration_ms` / `success` / `attempt`（文字列） | 数値 / 真偽値。`/models` endpointの`attempt`は0始まり |
