@@ -4600,6 +4600,22 @@ assert_codex_v0149_log_contract() {
     return 1
   fi
 
+  # 4b. tool_decision は tool_result ではないので approval のまま扱うこと。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
+    | any($lines[];
+        .source_event == "codex.tool_decision"
+        and ._kind == "approval"
+        and .approval_decision == "approved"
+        and (._cat // null) == null
+        and (.tool_native // null) == null
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: codex.tool_decisionがapproval以外へ分類されています' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.tool_decision") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
   # 5. apply_patch / multi-agent / MCP の分類。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_kind: $r.stream.event_kind, _cat: $r.stream.tool_category}] as $lines
