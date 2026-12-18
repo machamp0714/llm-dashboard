@@ -4940,11 +4940,14 @@ assert_claude_current_log_contract() {
   # 6. hook event を unknown_event にしない。
   if ! jq -e --arg s "$session_id" '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s)] as $lines
-    | ($lines | length) == 13
+    | ($lines | length) == 16
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_start")] | length) == 1
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_complete")] | length) == 1
-    and ([$lines[].event_id] | unique | length) == 13
+    and ([$lines[] | select(.source_event == "claude_code.assistant_response")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.mcp_server_connection")] | length) == 1
+    and ([$lines[] | select(.source_event == "claude_code.retention_sweep")] | length) == 1
+    and ([$lines[].event_id] | unique | length) == 16
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude Codeのhook eventがunknown_eventのままか、event_idが重複しています' >&2
     jq -r '[.data.result[].values[][1] | fromjson | {source_event, unknown_event, event_id}] | tostring' "$result_file" >&2 || true
@@ -4983,7 +4986,7 @@ run_claude_current_test() {
     http://127.0.0.1:14318/v1/logs
 
   wait_for_ingestion
-  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 13 || return 1
+  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 16 || return 1
   assert_claude_current_log_contract
 }
 
