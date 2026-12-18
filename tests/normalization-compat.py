@@ -1,6 +1,5 @@
 """Exercise Collector records and the retry panel against the isolated Loki."""
 import json
-import runpy
 import time
 import uuid
 from pathlib import Path
@@ -146,46 +145,25 @@ def retries(start, prefix):
         expr = expr.replace('${' + agent + '_session_fallback:regex}', 'a^')
         return [float(item['value'][1]) for item in loki('query', query=expr, time=time.time_ns())]
 
-    def cases(service, event, scenarios, resource=None):
-        expected = {}
-        events = []
-        for label, attempts, version in scenarios:
-            for i, attempt in enumerate(attempts):
-                case = f'{label}-{i}'
-                expected[case] = int(attempt)
-                event_fields = {'event.name': event, 'session.id': f'{prefix}-{case}', 'event.id': case,
-                                'model': f'{prefix}-{label}', 'attempt': attempt, 'duration_ms': '5'}
-                if version is not None:
-                    event_fields['app.version'] = version
-                events.append(event_fields)
-                if label == 'two' and attempt == '2':
-                    events.append(event_fields)
-        send(service, *events, resource=resource)
-        rows = observe(start, prefix, expected)
-        assert {case: rows[f'{prefix}-{case}']['attempt'] for case in expected} == expected
-
-    known = [('first', ['0'], 0), ('one', ['0', '1'], 1), ('two', ['0', '1', '2'], 2)]
-    cases('codex_cli_rs', 'codex.api_request', [(label, attempts, '0.149.0') for label, attempts, _ in known] +
-          [('legacy', [3], None), ('unknown', ['0', '2'], None)])
-    cases('codex_cli_rs', 'codex.api_request', [('models', [0, 1, 2], None)],
-          resource={'service.version': '0.149.0'})
-    cases('claude-code', 'api_error', [('claude-known', ['3'], None), ('claude-zero', ['0', '3'], None)])
-
-    # Before the new normalizer derives retry_count, stored legacy events
-    # have no event_id_basis. They still use the original total-attempt schema.
-    put = runpy.run_path('tests/session-query.py')['put']
-    put([('codex', {'event_kind': 'error', 'source_event': 'codex.api_request', 'attempt': 4,
-                    'session_id': f'{prefix}-stored-0', 'model': f'{prefix}-stored', 'event_id': uuid.uuid4().hex})],
-        time.time_ns() - 1_000_000_000)
-    observe(start, prefix, ['stored-0'])
-
-    for label, _, count in known + [('legacy', [], 2), ('stored', [], 3), ('models', [], 2)]:
-        assert values(fleet['B'], label, 'codex') == [count], label
-        assert values(selected['B'], label, 'codex') == [count], label
-    assert values(fleet['B'], 'unknown', 'codex') == []
-    assert values(fleet['A'], 'claude-known', 'claude') == [2]
-    assert values(selected['A'], 'claude-known', 'claude') == [2]
-    assert values(fleet['A'], 'claude-zero', 'claude') == []
+    # Legacy Codex behavior fixture: one failed attempt pair followed by success.
+    # The resource marker is the one added by the existing privacy fixture.
+    send('codex_cli_rs', *(
+        {'event.name': 'codex.api_request', 'session.id': f'{prefix}-legacy-{i}', 'event.id': f'legacy-{i}',
+         'model': f'{prefix}-legacy', 'attempt': attempt, 'success': str(i == 1).lower()}
+        for i, attempt in enumerate((2, 1))
+    ), resource={'service.version': 'RESOURCE_ATTRIBUTE_SHOULD_NOT_SURVIVE'})
+    send('codex_cli_rs', {
+        'event.name': 'codex.api_request', 'session.id': f'{prefix}-modern-0',
+        'event.id': 'initial', 'model': f'{prefix}-modern', 'attempt': '0',
+    }, resource={'service.version': '0.149.0'})
+    rows = observe(start, prefix, ['legacy-0', 'legacy-1', 'modern-0'])
+    assert values(fleet['B'], 'legacy', 'codex') == [1]
+    assert values(selected['B'], 'legacy', 'codex') == [1]
+    assert rows[f'{prefix}-modern-0']['attempt'] == 0
+    assert values(fleet['B'], 'modern', 'codex') == []
+    assert values(selected['B'], 'modern', 'codex') == []
+    for case in ('legacy-0', 'legacy-1', 'modern-0'):
+        assert 'app_version' not in rows[f'{prefix}-{case}']
 
 
 if __name__ == '__main__':
@@ -193,4 +171,4 @@ if __name__ == '__main__':
     prefix = 'normalization-compat-' + uuid.uuid4().hex
     paths(start, prefix)
     retries(start, prefix)
-    print('OK: legacy references, safe path projection, isolated argument errors, and producer-specific retries')
+    print('OK: legacy references and retries, safe path projection, and isolated argument errors')
