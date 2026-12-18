@@ -317,7 +317,8 @@ processors:
           - set(cache["tool_is_skill"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.skill_activated"
           - set(cache["tool_is_subagent"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.subagent_completed"
 
-          - set(cache["event_kind"], "tool_activity") where cache["tool_is_code_mode"] == true or cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true or cache["tool_is_shell"] == true or cache["tool_is_patch"] == true or cache["tool_is_mcp"] == true or cache["tool_is_web"] == true or cache["tool_is_skill"] == true or cache["tool_is_subagent"] == true
+          - set(cache["tool_is_other"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["safe"]["source_event"], "^codex[.:]tool_result(?::[A-Za-z0-9_.-]+)?$") and cache["tool_is_shell"] != true and cache["tool_is_code_mode"] != true and cache["tool_is_patch"] != true and cache["tool_is_mcp"] != true and cache["tool_is_web"] != true and cache["tool_is_skill"] != true and cache["tool_is_subagent"] != true
+          - set(cache["event_kind"], "tool_activity") where cache["tool_is_other"] == true or cache["tool_is_code_mode"] == true or cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true or cache["tool_is_shell"] == true or cache["tool_is_patch"] == true or cache["tool_is_mcp"] == true or cache["tool_is_web"] == true or cache["tool_is_skill"] == true or cache["tool_is_subagent"] == true
 
           - set(cache["tool_category"], "file") where cache["tool_is_read"] == true
           - set(cache["safe"]["operation"], "read") where cache["tool_is_read"] == true
@@ -344,6 +345,11 @@ processors:
           - set(cache["safe"]["operation"], "execute") where cache["tool_is_subagent"] == true
           - set(cache["safe"]["tool_native"], "subagent") where cache["tool_is_subagent"] == true
 
+          - set(cache["tool_category"], "other") where cache["tool_is_other"] == true
+          - set(cache["safe"]["operation"], "execute") where cache["tool_is_other"] == true
+          - set(cache["safe"]["detection_source"], "dedicated_tool") where cache["tool_is_other"] == true
+          - set(cache["safe"]["tool_native"], cache["tool_native_input"]) where cache["tool_is_other"] == true and Len(cache["tool_native_input"]) >= 1 and Len(cache["tool_native_input"]) <= 64 and IsMatch(cache["tool_native_input"], "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$") and not IsMatch(cache["tool_native_input"], "(?i)(^|[._-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._-]|$)") and not IsMatch(cache["tool_native_input"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["tool_is_other"] == true and cache["safe"]["tool_native"] == nil
           - set(cache["tool_category"], "code_mode") where cache["tool_is_code_mode"] == true
           - set(cache["safe"]["operation"], "execute") where cache["tool_is_code_mode"] == true
           - set(cache["safe"]["tool_native"], "exec") where cache["tool_is_code_mode"] == true

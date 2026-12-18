@@ -263,6 +263,7 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 | `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、対象path、patch対象 |
 | freeform tool（`ToolPayload::Custom`）の`arguments`はJSONではなく生の入力 | `apply_patch`はpatch本文がそのまま届くため、そのまま対象path抽出へ渡す |
 | `tool_name=exec`（code mode） | `tool_category=code_mode`。内側の`exec_command`と二重計上しない |
+| 分類対象外のtool（`update_plan`等）の`codex.tool_result` | `tool_category=other`。tool名は`skill_name`と同じ境界で検証して残す |
 | `codex.tool_decision` / `codex.sandbox_outcome`（`tool_name`を持つ） | tool分類は`codex.tool_result`だけに限定する。tool_decisionは`event_kind=approval` |
 | `duration_ms` / `success` / `attempt`（文字列） | 数値 / 真偽値。`/models` endpointの`attempt`は0始まり |
 | native metric `codex.turn.token_usage`（Histogram + `token_type`） | `token_type`をlabelとして保持する |
