@@ -79,6 +79,12 @@ def paths(start, prefix):
                cwd='/System/Volumes/Data'),
          patch('ordinary-users-patch', '*** Update File: src/users/index.ts\n@@\n+example',
                **{'repo.root': '/work/project'}),
+         patch('absolute-patch', '*** Update File: /work/project/users/tokenizer notes.md\n'
+               '*** Move to: /work/project/home/new notes.md\n@@\n+new\rline', cwd='/work/project'),
+         patch('external-patch', '*** Update File: /work/project-other/docs/notes.md', cwd='/work/project'),
+         patch('parent-mount', '*** Update File: src/index.ts\n*** Move to: c/Users/compat-user/notes.md',
+               cwd='/mnt'),
+         patch('alternate-home', '*** Update File: notes.md', **{'repo.root': '/var/home/compat-user'}),
          patch('capped-patch', patch_headers),
          patch('late-account', patch_headers + '\n*** Move to: ./home/compat-user/notes.md', cwd='/mnt/c'),
          patch('malformed-patch', '*** Update File: src/index.ts\n*** Move to:  docs/leading space.md'))
@@ -92,8 +98,20 @@ def paths(start, prefix):
         ('account-read', '/mnt/c/Users/compat-user/notes.md', {'cwd': '/mnt/c'}),
         ('account-read-relative', './Users/compat-user/notes.md', {'cwd': '/mnt/c'}),
         ('ordinary-users-read', '/work/project/src/users/index.ts', {'repo.root': '/work/project'}),
+        ('ordinary-users-cwd', '/work/project/src/users/index.ts', {'cwd': '/work/project/src/users'}),
+        ('ordinary-home-dir', '/work/project/home/index.ts', {'cwd': '/work/project'}),
         ('ordinary-root-read', '/work/packages/root/module/index.ts', {'repo.root': '/work/packages/root/module'}),
+        ('root-project', '/root/project/index.ts', {'cwd': '/root/project'}),
+        ('parent-mount-read', '/System/Volumes/Data/Users/compat-user/notes.md', {'cwd': '/System/Volumes'}),
+        ('alternate-volume', '/Volumes/Local Disk/Users/compat-user/notes.md',
+         {'repo.root': '/Volumes/Local Disk/Users/compat-user'}),
+        ('encoded-home', '/tmp/-Users-compat-user-project/scratch.md', {}),
     )))
+    send('claude-code',
+         tool('before-slash', 'Read', **{'tool.path': 'src/before.ts'}),
+         tool('trailing-slash', 'Grep', cwd='/work/project',
+              tool_input=json.dumps({'path': '/work/project/', 'pattern': 'needle'})),
+         tool('after-slash', 'Read', **{'tool.path': 'src/after.ts'}))
     expected = {
         'structured-search': {'operation': 'search', 'file_path': None, 'search_pattern': None},
         'legacy-search': {'operation': 'search', 'file_path': 'src', 'search_pattern': None},
@@ -108,6 +126,10 @@ def paths(start, prefix):
         'account-patch': {'target_paths': None, 'normalization_status': 'partial'},
         'account-move': {'target_paths': None, 'normalization_status': 'partial'},
         'ordinary-users-patch': {'target_paths': ['src/users/index.ts'], 'workspace': 'project'},
+        'absolute-patch': {'target_paths': ['users/tokenizer notes.md', 'home/new notes.md']},
+        'external-patch': {'target_paths': None, 'normalization_status': 'partial'},
+        'parent-mount': {'target_paths': None, 'normalization_status': 'partial'},
+        'alternate-home': {'workspace': None, 'target_paths': None},
         'capped-patch': {'target_paths': patch_paths[:20], 'targets_truncated': True, 'normalization_status': 'partial'},
         'late-account': {'target_paths': None, 'normalization_status': 'partial'},
         'malformed-patch': {'target_paths': None, 'normalization_status': 'partial'},
@@ -119,7 +141,16 @@ def paths(start, prefix):
         'account-read': {'file_path': None, 'path_scope': 'unknown'},
         'account-read-relative': {'file_path': None, 'path_scope': 'unknown'},
         'ordinary-users-read': {'file_path': 'src/users/index.ts', 'path_scope': 'workspace'},
+        'ordinary-users-cwd': {'file_path': 'index.ts', 'workspace': 'users', 'path_scope': 'workspace'},
+        'ordinary-home-dir': {'file_path': 'home/index.ts', 'path_scope': 'workspace'},
         'ordinary-root-read': {'file_path': 'index.ts', 'workspace': 'module', 'path_scope': 'workspace'},
+        'root-project': {'file_path': 'index.ts', 'workspace': 'project'},
+        'parent-mount-read': {'file_path': None, 'path_scope': 'unknown'},
+        'alternate-volume': {'file_path': None, 'workspace': None},
+        'encoded-home': {'file_path': None},
+        'before-slash': {'file_path': 'src/before.ts'},
+        'trailing-slash': {'file_path': '.', 'workspace': 'project', 'path_scope': 'workspace'},
+        'after-slash': {'file_path': 'src/after.ts'},
     }
     rows = observe(start, prefix, expected)
     for case, fields in expected.items():

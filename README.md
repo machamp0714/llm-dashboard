@@ -155,7 +155,9 @@ pathの正規化は次の2段階になる。
 - 作業ディレクトリが不明な絶対パスは、利用者を特定する要素を除ける場合に末尾の最大2要素を残す（`path_scope=relative_tail`）。
   たとえば `/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になる。
   ホーム付近のパスや、作業ディレクトリを符号化した Claude Code のプロジェクト保存先は保存しない。
-- `apply_patch` は変更先と移動先を同じ安全条件で確認し、区切りに見える先頭・末尾の空白を拒否する。ファイル名の内側の空白は保持する。
+- `apply_patch` は本文から対象ヘッダだけを取り出し、変更先と移動先を読み取りと同じ基点で相対化する。
+  絶対パスは基点の内側を確認できるものだけを残す。
+  ファイル名の内側の空白は保持するが、ヘッダの先頭・末尾の空白は拒否する。
 
 `session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
 
@@ -263,7 +265,7 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 | `conversation.id`（`session.id`は送られない） | `session_id` |
 | LogRecord.timestampが未設定（`observed_time`のみ） | `observed_time`へfallback |
 | `originator=codex-tui` | `client=cli` |
-| `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、対象path、patch対象 |
+| `codex.tool_result`の`arguments`（`cmd` / `workdir` / `input`） | command category、workspace、patch対象 |
 | freeform tool（`ToolPayload::Custom`）の`arguments`はJSONではなく生の入力 | `apply_patch`はpatch本文がそのまま届くため、そのまま対象path抽出へ渡す |
 | `tool_name=exec`（code mode） | `tool_category=code_mode`。内側の`exec_command`と二重計上しない |
 | 分類対象外のtool（`update_plan`等）の`codex.tool_result` | `tool_category=other`。tool名は`skill_name`と同じ境界で検証して残す |

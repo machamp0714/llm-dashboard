@@ -426,9 +426,9 @@ processors:
           - set(cache["safe"]["workspace_basis"], "repo") where cache["repo_root"] != nil
           - set(cache["safe"]["workspace_basis"], "cwd") where cache["repo_root"] == nil and cache["cwd_root"] != nil
           - set(cache["safe"]["workspace_basis"], "unknown") where cache["event_kind"] == "tool_activity" and cache["path_root"] == nil
-          # Account directories can be below a mounted volume, not just /Users
-          # and /home. Such roots cannot establish a safe relative namespace.
-          - set(cache["path_root_private"], true) where cache["path_root"] != nil and (IsMatch(cache["path_root"], "(?i)^/(?:$|root(?:/|$)|(?:(?:mnt/[^/]+|System/Volumes/Data)/)?(?:users|home)(?:/[^/]+)?/?$)|/\\.claude/projects(?:/|$)|//|(?:^|/)\\.{1,2}(?:/|$)") or (cache["repo_root"] == nil and IsMatch(cache["path_root"], "(?i)/(?:users|home)(?:/[^/]+)?/?$")))
+          # A project beneath a home can be a root; the account directory itself cannot.
+          - set(cache["home_root"], ExtractPatterns(cache["path_root"], "(?i)^/(?:(?:var|System/Volumes/Data|(?:mnt|media|Volumes)/[^/]+|run/media/[^/]+/[^/]+)/)?(?:users|home)(?:/[^/]+)?(?P<project>/[^/].*)?$")) where cache["path_root"] != nil
+          - set(cache["path_root_private"], true) where cache["path_root"] != nil and (IsMatch(cache["path_root"], "(?i)^/(?:$|root$)|(?:^|/)(?:\\.claude/projects|-(?:home|users)-[^/]+)(?:/|$)|//|(?:^|/)\\.{1,2}(?:/|$)|[[:cntrl:]\\\\]") or cache["home_root"]["project"] == "")
           - set(cache["safe"]["workspace_basis"], "unknown") where cache["path_root_private"] == true
           - set(cache["workspace_match"], ExtractPatterns(cache["path_root"], "(?P<workspace>[^/]+)$")) where cache["path_root"] != nil and cache["path_root_private"] != true
           - set(cache["safe"]["workspace"], cache["workspace_match"]["workspace"]) where cache["workspace_match"] != nil and IsString(cache["workspace_match"]["workspace"]) and IsMatch(cache["workspace_match"]["workspace"], "^[A-Za-z0-9._-]{1,128}$") and not IsMatch(cache["workspace_match"]["workspace"], "(?i)(^|[._-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._-]|$)") and not IsMatch(cache["workspace_match"]["workspace"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
@@ -448,48 +448,40 @@ processors:
           - set(cache["path_input"], cache["shell_path_match"]["path"]) where cache["shell_path_match"] != nil and IsString(cache["shell_path_match"]["path"])
           - set(cache["safe"]["normalization_status"], "partial") where cache["command_category"] == "search" and cache["path_input"] == nil
 
-          - set(cache["path_is_absolute"], false) where cache["path_input"] != nil
-          - set(cache["path_is_absolute"], true) where cache["path_input"] != nil and IsMatch(cache["path_input"], "^/|^[A-Za-z]:[\\\\/]|^\\\\|(?i)^file:")
-          - set(cache["path_is_unsafe"], true) where cache["path_input"] != nil and (IsMatch(cache["path_input"], "^\\\\|(?i)^file:") or IsMatch(cache["path_input"], "(?i)(^|[/\\\\._-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([/\\\\._-]|$)") or IsMatch(cache["path_input"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})"))
-          - set(cache["path_is_unsafe"], true) where cache["path_input"] != nil and (cache["path_root_private"] == true or IsMatch(cache["path_input"], "(?i)(?:^|/)\\.claude/projects(?:/|$)"))
-          - set(cache["path_inside_root"], false) where cache["path_input"] != nil and cache["path_root"] != nil and cache["path_is_absolute"] == true
-          - set(cache["path_inside_root"], true) where cache["path_input"] != nil and cache["path_root"] != nil and cache["path_is_absolute"] == true and cache["path_input"] == cache["path_root"]
-          - set(cache["path_inside_root"], true) where cache["path_input"] != nil and cache["path_root"] != nil and cache["path_is_absolute"] == true and not IsMatch(cache["path_input"], "(^|/)\\.\\.(/|$)") and Len(cache["path_input"]) > Len(cache["path_root"]) and Substring(cache["path_input"], 0, Len(cache["path_root"])) == cache["path_root"] and Substring(cache["path_input"], Len(cache["path_root"]), 1) == "/"
-          - set(cache["path_normalized"], ".") where cache["path_inside_root"] == true and cache["path_is_unsafe"] != true and cache["path_input"] == cache["path_root"]
-          - set(cache["path_normalized"], Substring(cache["path_input"], Len(cache["path_root"]) + 1, Len(cache["path_input"]) - Len(cache["path_root"]) - 1)) where cache["path_inside_root"] == true and cache["path_is_unsafe"] != true and cache["path_input"] != cache["path_root"]
-          - set(cache["path_scope"], "workspace") where cache["path_inside_root"] == true
-          - set(cache["path_scope"], "external") where cache["path_input"] != nil and cache["path_is_absolute"] == true and cache["path_root"] != nil and cache["path_inside_root"] == false
-          - set(cache["path_scope"], "unknown") where cache["path_input"] != nil and cache["path_is_absolute"] == true and cache["path_root"] == nil
-          - set(cache["path_scope"], "unknown") where cache["path_input"] != nil and IsMatch(cache["path_input"], "^~|[\\r\\n]")
-          - set(cache["path_scope"], "external") where cache["path_input"] != nil and not IsMatch(cache["path_input"], "^~|[\\r\\n]") and IsMatch(cache["path_input"], "(^|/)\\.\\.(/|$)") and cache["path_root"] != nil
-          - set(cache["path_scope"], "unknown") where cache["path_input"] != nil and not IsMatch(cache["path_input"], "^~|[\\r\\n]") and IsMatch(cache["path_input"], "(^|/)\\.\\.(/|$)") and cache["path_root"] == nil
-          - set(cache["path_normalized"], cache["path_input"]) where cache["path_input"] != nil and cache["path_is_absolute"] == false and cache["path_is_unsafe"] != true and not IsMatch(cache["path_input"], "^~|[\\r\\n]|(^|/)\\.\\.(/|$)")
-          - set(cache["path_scope"], "workspace") where cache["path_normalized"] != nil and cache["path_is_absolute"] == false
-          - set(cache["path_normalized"], ".") where cache["path_normalized"] == "./"
-          - set(cache["path_normalized"], Substring(cache["path_normalized"], 2, Len(cache["path_normalized"]) - 2)) where cache["path_normalized"] != nil and Len(cache["path_normalized"]) > 2 and Substring(cache["path_normalized"], 0, 2) == "./"
-          - set(cache["path_tail_eligible"], true) where cache["path_normalized"] == nil and cache["path_input"] != nil and cache["path_is_absolute"] == true and cache["path_root"] == nil and cache["path_is_unsafe"] != true and (cache["args_path_match"] != nil or cache["args_dir_match"] != nil) and not IsMatch(cache["path_input"], "(?i)[\\\\\\r\\n]|//|(^|/)\\.{1,2}(/|$)|/(?:users|home)(?:/[^/]+){0,3}/?$|^/root(?:/|$)")
-          - set(cache["path_tail_match"], ExtractPatterns(cache["path_input"], "(?i)^(?:[a-z]:)?/(?:[^/]+/)*?(?P<tail>(?:[^/:]{1,255}/)?[^/:]{1,255})$")) where cache["path_tail_eligible"] == true
-          - set(cache["path_normalized"], cache["path_tail_match"]["tail"]) where cache["path_tail_eligible"] == true and cache["path_tail_match"] != nil and IsString(cache["path_tail_match"]["tail"])
-          - set(cache["path_scope"], "relative_tail") where cache["path_tail_eligible"] == true and cache["path_normalized"] != nil
           - set(cache["patch_input"], attributes["tool.patch"]) where cache["tool_is_patch"] == true and IsString(attributes["tool.patch"])
           - set(cache["patch_input"], cache["codex_arguments"]) where cache["tool_is_patch"] == true and cache["patch_input"] == nil and cache["codex_arguments"] != nil and IsMatch(cache["codex_arguments"], "^[[:space:]]*\\*\\*\\* (Begin Patch|Add File:|Update File:|Delete File:)")
           - set(cache["patch_input"], cache["codex_arguments_object"]["input"]) where cache["tool_is_patch"] == true and cache["patch_input"] == nil and cache["codex_arguments_object"] != nil and IsString(cache["codex_arguments_object"]["input"])
-          # Validate projected paths and patch headers with the same privacy rules.
-          # Remove patch payload lines before inspecting the update and move paths.
-          - set(cache["path_candidates"], cache["path_normalized"]) where cache["path_normalized"] != nil
-          - set(cache["path_candidates"], cache["patch_input"]) where cache["patch_input"] != nil
-          - replace_pattern(cache["path_candidates"], "(?m)^(?:\\*\\*\\* (?:(?:Add|Update|Delete) File|Move to)(:[^\\r\\n]*)|[^\\r\\n]*)\\r?$", "$1") where cache["patch_input"] != nil
-          - set(cache["paths_private"], true) where cache["path_candidates"] != nil and (IsMatch(cache["path_candidates"], "(?im)^(?::[[:blank:]])?(?:\\./)*(?:(?:mnt/[^/]+|System/Volumes/Data)/)?(?:users|home)(?:/|$)|(?:^|:[[:blank:]]|/)\\.claude/projects(?:/|$)") or IsMatch(cache["path_candidates"], "(?im)(^|[^[:alnum:]])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([^[:alnum:]]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,}"))
-          - set(cache["path_scope"], "unknown") where cache["path_normalized"] != nil and (cache["paths_private"] == true or IsMatch(cache["path_normalized"], "\\\\|//|(?:^|/)\\.(?:/|$)") and cache["path_normalized"] != ".")
-          - delete_key(cache, "path_normalized") where cache["path_scope"] == "unknown"
-          - set(cache["safe"]["path_scope"], cache["path_scope"]) where cache["path_scope"] != nil
-          - set(cache["safe"]["normalization_status"], "partial") where cache["path_scope"] == "unknown"
-          - set(cache["safe"]["normalization_status"], "partial") where cache["path_is_unsafe"] == true
-          - set(cache["safe"]["normalization_status"], "partial") where cache["path_input"] != nil and cache["path_is_absolute"] == true and IsMatch(cache["path_input"], "(^|/)\\.\\.(/|$)")
-          - set(cache["safe"]["normalization_status"], "partial") where cache["path_normalized"] != nil and (Len(cache["path_normalized"]) > 512 or Len(cache["path_normalized"]) == 0)
-          - set(cache["safe"]["file_path"], cache["path_normalized"]) where cache["path_normalized"] != nil and Len(cache["path_normalized"]) > 0 and Len(cache["path_normalized"]) <= 512 and cache["tool_is_edit"] != true and cache["tool_is_write"] != true
-          - set(cache["targets"], ParseJSON("[]")) where cache["event_kind"] == "tool_activity"
-          - append(cache["targets"], cache["path_normalized"]) where cache["path_normalized"] != nil and Len(cache["path_normalized"]) > 0 and Len(cache["path_normalized"]) <= 512 and (cache["tool_is_edit"] == true or cache["tool_is_write"] == true)
+          - set(cache["path_queue"], cache["path_input"]) where cache["path_input"] != nil and not IsMatch(cache["path_input"], "[\\r\\n]")
+          - set(cache["path_invalid"], true) where cache["path_input"] != nil and cache["path_queue"] == nil
+          # Keep only headers. Payload lines, including embedded CRs, are not paths.
+          - set(cache["path_queue"], cache["patch_input"]) where cache["patch_input"] != nil
+          - replace_pattern(cache["path_queue"], "(?m)^(?:\\*\\*\\* (?:(?:Add|Update|Delete) File|Move to)(:[^\\n]*)|[^\\n]*)$", "$1") where cache["patch_input"] != nil
+          - replace_pattern(cache["path_queue"], "(?m)\\r$|^\\n", "") where cache["patch_input"] != nil
+          - set(cache["path_invalid"], true) where cache["patch_input"] != nil and IsMatch(cache["path_queue"], "(?m)^:(?:[[:blank:]]{2}|[^[:blank:]]|[[:blank:]]?$)|[[:blank:]]$")
+          - replace_pattern(cache["path_queue"], "(?m)^:[[:blank:]]|\\n$", "") where cache["patch_input"] != nil and cache["path_invalid"] != true
+
+          # All paths, including patch headers past the output cap, share these checks.
+          - set(cache["path_invalid"], true) where cache["path_root_private"] == true or (cache["path_queue"] != nil and IsMatch(cache["path_queue"], "(?im)^~|^file:|[\\\\\\x00-\\x09\\x0b-\\x1f\\x7f]|//|(^|/)\\.\\.(?:/|$)|(^|/)(?:\\.claude/projects|-(?:home|users)-[^/]+)(?:/|$)|(^|[^[:alnum:]])(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([^[:alnum:]]|$)|(^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,}"))
+          - set(cache["path_queue"], ".") where cache["path_queue"] == "./"
+          - replace_pattern(cache["path_queue"], "(?m)^(?:\\./)+|([^/\\n])/+$", "$1") where cache["path_queue"] != nil and cache["path_invalid"] != true
+          - set(cache["path_invalid"], true) where cache["path_queue"] != nil and IsMatch(cache["path_queue"], "(?m)/\\.(?:/|$)|^$|^[[:blank:]]|[[:blank:]]$")
+          - set(cache["path_places"], cache["path_queue"]) where cache["path_queue"] != nil and cache["path_invalid"] != true and (cache["home_root"]["project"] == nil or cache["home_root"]["project"] == "")
+          - set(cache["path_root_replacement"], cache["path_root"]) where cache["path_places"] != nil and cache["path_root"] != nil
+          - replace_pattern(cache["path_root_replacement"], "\\$", "$$$$") where cache["path_root_replacement"] != nil
+          - replace_pattern(cache["path_places"], "(?m)^([^/A-Za-z\\n][^\\n]*|[A-Za-z](?:[^:\\n][^\\n]*|:(?:[^/\\n][^\\n]*)?)?)$", Concat([cache["path_root_replacement"], "/$1"], "")) where cache["path_root_replacement"] != nil
+          - set(cache["path_invalid"], true) where cache["path_places"] != nil and ((cache["path_root"] != nil and IsMatch(cache["path_places"], "(?im)^(?:[a-z]:)?/(?:(?:var|System/Volumes/Data|(?:mnt|media|Volumes)/[^/\\n]+|run/media/[^/\\n]+/[^/\\n]+)/)?(?:users|home)(?:/|$)")) or (cache["path_root"] == nil and IsMatch(cache["path_places"], "(?im)^(?:users|home)(?:/|$)|/(?:users|home)(?:/[^/\\n]+){0,2}/?$")))
+
+          # Carry only the per-record projection state across OTTL statement groups.
+          - delete_key(attributes, "llmd.internal.path_state")
+          - set(attributes["llmd.internal.path_state"], ParseJSON("{}")) where cache["path_queue"] != nil and cache["path_queue"] != "" and cache["path_invalid"] != true
+          - set(attributes["llmd.internal.path_state"]["queue"], cache["path_queue"]) where attributes["llmd.internal.path_state"] != nil
+          - set(attributes["llmd.internal.path_state"]["root"], cache["path_root"]) where attributes["llmd.internal.path_state"] != nil and cache["path_root"] != nil
+          - set(attributes["llmd.internal.path_state"]["patch"], true) where attributes["llmd.internal.path_state"] != nil and cache["tool_is_patch"] == true
+          - set(attributes["llmd.internal.path_state"]["edit"], true) where attributes["llmd.internal.path_state"] != nil and (cache["tool_is_edit"] == true or cache["tool_is_write"] == true)
+          - set(attributes["llmd.internal.path_state"]["allow_tail"], true) where attributes["llmd.internal.path_state"] != nil and (cache["args_path_match"] != nil or cache["args_dir_match"] != nil)
+          - set(cache["safe"]["path_scope"], "unknown") where cache["path_input"] != nil and cache["path_invalid"] == true
+          - set(cache["safe"]["path_scope"], "external") where cache["path_root"] != nil and cache["path_input"] != nil and IsMatch(cache["path_input"], "(^|/)\\.\\.(?:/|$)")
+          - set(cache["safe"]["normalization_status"], "partial") where (cache["path_input"] != nil and cache["path_invalid"] == true) or (cache["tool_is_patch"] == true and attributes["llmd.internal.path_state"] == nil)
 
           - set(cache["search_pattern_input"], attributes["tool.pattern"]) where (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and IsString(attributes["tool.pattern"])
           - set(cache["search_pattern_input"], attributes["pattern"]) where cache["search_pattern_input"] == nil and (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and IsString(attributes["pattern"])
@@ -507,20 +499,6 @@ processors:
           - set(cache["safe"]["search_pattern"], "[REDACTED]") where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] == true
           - set(cache["safe"]["search_pattern"], cache["search_pattern_input"]) where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] != true
 
-          # Validate all headers before keeping at most twenty targets.
-          - set(cache["patch_has_unsafe_target"], true) where cache["patch_input"] != nil and (cache["paths_private"] == true or cache["path_root_private"] == true or IsMatch(cache["path_candidates"], "(?im)/\\.{1,2}(?:/|$)|^:[[:blank:]](?:\\.{1,2}$|\\.\\./|/)|//|api[-_]?key|access[-_]?key|bearer|credential|password|secret|token"))
-          - set(cache["patch_unvalidated"], cache["path_candidates"]) where cache["patch_input"] != nil and cache["patch_has_unsafe_target"] != true
-          - replace_pattern(cache["patch_unvalidated"], "(?m)^:[[:blank:]][A-Za-z0-9._/-](?:[A-Za-z0-9._/ -]{0,510}[A-Za-z0-9._/-])?$", "") where cache["patch_unvalidated"] != nil
-          - set(cache["patch_has_unsafe_target"], true) where cache["patch_unvalidated"] != nil and IsMatch(cache["patch_unvalidated"], "[^\\n]")
-          - replace_pattern(cache["path_candidates"], "(?m)^:[[:blank:]]|^\\n", "") where cache["patch_input"] != nil and cache["patch_has_unsafe_target"] != true
-          - replace_pattern(cache["path_candidates"], "\\n$", "") where cache["patch_input"] != nil and cache["patch_has_unsafe_target"] != true
-          - set(cache["patch_cap"], ExtractPatterns(cache["path_candidates"], "^(?P<paths>(?:[^\\n]+\\n){19}[^\\n]+)\\n")) where cache["patch_input"] != nil and cache["patch_has_unsafe_target"] != true
-          - set(cache["safe"]["targets_truncated"], true) where IsString(cache["patch_cap"]["paths"])
-          - set(cache["path_candidates"], cache["patch_cap"]["paths"]) where cache["safe"]["targets_truncated"] == true
-          - set(cache["targets"], Split(cache["path_candidates"], "\n")) where cache["patch_input"] != nil and cache["patch_has_unsafe_target"] != true and cache["path_candidates"] != ""
-          - set(cache["safe"]["normalization_status"], "partial") where cache["tool_is_patch"] == true and (cache["patch_has_unsafe_target"] == true or cache["safe"]["targets_truncated"] == true or Len(cache["targets"]) == 0)
-          - set(cache["safe"]["path_scope"], "workspace") where cache["tool_is_patch"] == true and Len(cache["targets"]) > 0
-          - set(cache["safe"]["target_paths"], cache["targets"]) where cache["event_kind"] == "tool_activity" and cache["path_root_private"] != true and cache["patch_has_unsafe_target"] != true and Len(cache["targets"]) > 0
 
           - set(cache["source_event_id"], attributes["event.id"]) where IsString(attributes["event.id"]) and attributes["event.id"] != ""
           - set(cache["source_event_id"], attributes["event_id"]) where cache["source_event_id"] == nil and IsString(attributes["event_id"]) and attributes["event_id"] != ""
@@ -552,6 +530,61 @@ processors:
           - set(attributes["success"], cache["safe"]["success"]) where IsBool(cache["safe"]["success"])
           - set(attributes["schema_version"], "1")
           - set(attributes["normalization_complete"], "true")
+
+      # One bounded pass per candidate, with the same projection for read, edit and patch.
+      - &project_observed_path
+        context: log
+        conditions:
+          - 'IsString(attributes["llmd.internal.path_state"]["queue"]) and attributes["llmd.internal.path_state"]["queue"] != "" and attributes["llmd.internal.path_state"]["failed"] != true'
+        statements:
+          - set(cache["candidate"], ExtractPatterns(attributes["llmd.internal.path_state"]["queue"], "(?s)^(?P<path>[^\\n]+)(?:\\n(?P<rest>.*))?$"))
+          - set(attributes["llmd.internal.path_state"]["queue"], cache["candidate"]["rest"])
+          - set(cache["path"], cache["candidate"]["path"])
+          - set(cache["root"], attributes["llmd.internal.path_state"]["root"]) where IsString(attributes["llmd.internal.path_state"]["root"])
+          - set(cache["absolute"], IsMatch(cache["path"], "^(?:[A-Za-z]:)?/"))
+          - set(cache["projection"], cache["path"]) where cache["absolute"] == false
+          - set(cache["scope"], "workspace") where cache["absolute"] == false
+          - set(cache["scope"], "external") where cache["absolute"] == true and cache["root"] != nil
+          - set(cache["scope"], "unknown") where cache["absolute"] == true and cache["root"] == nil
+          - set(cache["projection"], ".") where cache["absolute"] == true and cache["path"] == cache["root"]
+          - set(cache["projection"], Substring(cache["path"], Len(cache["root"]) + 1, Len(cache["path"]) - Len(cache["root"]) - 1)) where cache["absolute"] == true and cache["root"] != nil and Len(cache["path"]) > Len(cache["root"]) + 1 and Substring(cache["path"], 0, Len(cache["root"]) + 1) == Concat([cache["root"], "/"], "")
+          - set(cache["scope"], "workspace") where cache["projection"] != nil
+          - set(cache["tail"], ExtractPatterns(cache["path"], "(?i)^(?:[a-z]:)?/(?:[^/]+/)*?(?P<path>(?:[^/:]{1,255}/)?[^/:]{1,255})$")) where cache["scope"] == "unknown" and attributes["llmd.internal.path_state"]["allow_tail"] == true and not IsMatch(cache["path"], "(?i)^/root(?:/|$)")
+          - set(cache["projection"], cache["tail"]["path"]) where cache["tail"]["path"] != nil
+          - set(cache["scope"], "relative_tail") where cache["tail"]["path"] != nil
+          - set(body["path_scope"], cache["scope"]) where attributes["llmd.internal.path_state"]["patch"] != true
+          - set(body["normalization_status"], "partial") where cache["scope"] == "unknown" or (cache["projection"] != nil and Len(cache["projection"]) > 512)
+          - set(attributes["llmd.internal.path_state"]["failed"], true) where attributes["llmd.internal.path_state"]["patch"] == true and (cache["scope"] != "workspace" or cache["projection"] == "." or Len(cache["projection"]) > 512)
+          - append(body["target_paths"], cache["projection"]) where (attributes["llmd.internal.path_state"]["patch"] == true or attributes["llmd.internal.path_state"]["edit"] == true) and attributes["llmd.internal.path_state"]["failed"] != true and cache["projection"] != nil and Len(cache["projection"]) <= 512
+          - set(body["file_path"], cache["projection"]) where attributes["llmd.internal.path_state"]["patch"] != true and attributes["llmd.internal.path_state"]["edit"] != true and cache["projection"] != nil and Len(cache["projection"]) <= 512
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - *project_observed_path
+      - context: log
+        conditions:
+          - 'IsMap(attributes["llmd.internal.path_state"])'
+        statements:
+          - delete_key(body, "target_paths") where attributes["llmd.internal.path_state"]["failed"] == true
+          - set(body["normalization_status"], "partial") where attributes["llmd.internal.path_state"]["failed"] == true or attributes["llmd.internal.path_state"]["queue"] != ""
+          - set(body["targets_truncated"], true) where attributes["llmd.internal.path_state"]["failed"] != true and attributes["llmd.internal.path_state"]["queue"] != ""
+          - set(body["path_scope"], "workspace") where attributes["llmd.internal.path_state"]["patch"] == true and body["target_paths"] != nil
+          - delete_key(attributes, "llmd.internal.path_state")
 
   filter/drop_omp:
     error_mode: propagate
