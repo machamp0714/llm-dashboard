@@ -4827,7 +4827,7 @@ assert_claude_current_log_contract() {
         and .reference_confidence == "heuristic"
       )
     and any($lines[]; .tool_native == "Bash" and .command_category == "git" and ._cat == "vcs" and .success == false)
-    and ([$lines[] | select(.tool_native == "Bash" and .command_category == "search")] | length) == 2
+    and ([$lines[] | select(.tool_native == "Bash" and .command_category == "search")] | length) == 3
     and any($lines[];
         .tool_native == "Bash"
         and .command_category == "list_files"
@@ -4839,6 +4839,16 @@ assert_claude_current_log_contract() {
         .tool_native == "Bash"
         and .command_category == "read"
         and .file_path == "README.md"
+      )
+    and any($lines[];
+        .tool_native == "Bash"
+        and .command_category == "search"
+        and .file_path == "otelcol/config.yaml"
+      )
+    and any($lines[];
+        .tool_native == "Bash"
+        and .command_category == "read"
+        and .file_path == "docs/design.md"
       )
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude CodeのBashでtool_input由来のcommand_categoryが正規化されません' >&2
@@ -4871,11 +4881,11 @@ assert_claude_current_log_contract() {
   # 6. hook event を unknown_event にしない。
   if ! jq -e --arg s "$session_id" '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == $s)] as $lines
-    | ($lines | length) == 11
+    | ($lines | length) == 13
     and all($lines[]; .unknown_event != true)
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_start")] | length) == 1
     and ([$lines[] | select(.source_event == "claude_code.hook_execution_complete")] | length) == 1
-    and ([$lines[].event_id] | unique | length) == 11
+    and ([$lines[].event_id] | unique | length) == 13
   ' "$result_file" >/dev/null; then
     echo 'NG: Claude Codeのhook eventがunknown_eventのままか、event_idが重複しています' >&2
     jq -r '[.data.result[].values[][1] | fromjson | {source_event, unknown_event, event_id}] | tostring' "$result_file" >&2 || true
@@ -4914,7 +4924,7 @@ run_claude_current_test() {
     http://127.0.0.1:14318/v1/logs
 
   wait_for_ingestion
-  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 11 || return 1
+  wait_for_fixture_session "c0dea1e5-2b31-4a77-9f10-8fd0a1b2c3d4" 13 || return 1
   assert_claude_current_log_contract
 }
 
