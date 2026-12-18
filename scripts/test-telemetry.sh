@@ -4636,9 +4636,27 @@ assert_codex_v0149_log_contract() {
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_success: $r.stream.success}] as $lines
     | any($lines[]; .source_event == "codex.api_request" and .success == false and .duration_ms == 2100 and .attempt == 2 and .normalization_status == "complete" and ._success == "false")
+
     and any($lines[]; .tool_native == "exec_command" and .success == true and .duration_ms == 42)
   ' "$result_file" >/dev/null; then
     echo 'NG: 文字列型のduration_ms/successが正規化されていません' >&2
+    jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.api_request") | tostring' "$result_file" >&2 || true
+    return 1
+  fi
+
+  # 7b. session を持たない /models event（attempt=0）も complete にすること。
+  if ! jq -e '
+    [.data.result[] as $r | $r.values[]?[1] | fromjson] as $lines
+    | any($lines[];
+        .source_event == "codex.api_request"
+        and .duration_ms == 349
+        and .attempt == 0
+        and .success == true
+        and .normalization_status == "complete"
+        and (.session_id // null) == null
+      )
+  ' "$result_file" >/dev/null; then
+    echo 'NG: sessionを持たないcodex.api_request（attempt=0）がcompleteになりません' >&2
     jq -r '.data.result[].values[][1] | fromjson | select(.source_event == "codex.api_request") | tostring' "$result_file" >&2 || true
     return 1
   fi
