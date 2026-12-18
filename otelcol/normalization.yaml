@@ -215,6 +215,7 @@ processors:
           - set(cache["safe"]["normalization_status"], "partial") where cache["success_input"] != nil and cache["safe"]["success"] == nil
           - set(cache["safe"]["approval_decision"], cache["approval_decision_input"]) where IsString(cache["approval_decision_input"]) and IsMatch(cache["approval_decision_input"], "^(approved|approved_with_amendment|approved_for_session|denied|abort|accept|reject)$") and IsMatch(cache["safe"]["source_event"], "^(claude_code[.:]tool_decision|codex[.:]tool_decision)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["approval_decision_input"] != nil and cache["safe"]["approval_decision"] == nil
+          - set(cache["attempt_input"], Int(cache["attempt_input"])) where IsString(cache["attempt_input"]) and IsMatch(cache["attempt_input"], "^(0|[1-9][0-9]{0,3})$")
           - set(cache["safe"]["attempt"], cache["attempt_input"]) where IsInt(cache["attempt_input"]) and cache["attempt_input"] >= 1 and cache["attempt_input"] <= 100 and IsMatch(cache["safe"]["source_event"], "^(claude_code[.:](api_request|api_error|api_retries_exhausted)|codex[.:]api_request)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["attempt_input"] != nil and cache["safe"]["attempt"] == nil
           - set(cache["safe"]["success"], false) where cache["safe"]["success"] == nil and cache["safe"]["source_event"] == "claude_code.api_error"

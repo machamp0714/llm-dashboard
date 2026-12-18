@@ -4635,7 +4635,7 @@ assert_codex_v0149_log_contract() {
   # 7. 文字列で届く duration_ms / success を数値・真偽値へ寄せること。
   if ! jq -e '
     [.data.result[] as $r | $r.values[]?[1] | fromjson | select(.session_id == "01a02cb7-20b2-71a2-b5d1-49fc04a49399" or .session_id == "01a02cf9-6fa3-7cd0-9878-5ede9aa348a4") | . + {_success: $r.stream.success}] as $lines
-    | any($lines[]; .source_event == "codex.api_request" and .success == false and .duration_ms == 2100 and ._success == "false")
+    | any($lines[]; .source_event == "codex.api_request" and .success == false and .duration_ms == 2100 and .attempt == 2 and .normalization_status == "complete" and ._success == "false")
     and any($lines[]; .tool_native == "exec_command" and .success == true and .duration_ms == 42)
   ' "$result_file" >/dev/null; then
     echo 'NG: 文字列型のduration_ms/successが正規化されていません' >&2
