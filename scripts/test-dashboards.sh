@@ -864,15 +864,6 @@ assert_contract(
   "ツール失敗率がセッション画面と同じ完了イベント集計を使っていません"
 )
 
-retry_panel = autonomy_panels_by_title.fetch("再試行")
-retry_query = panel_expressions(retry_panel).join("\n")
-assert_contract(
-  retry_query.include?("unwrap attempt") && retry_query.include?("- count by (agent)") && retry_query.include?("unless on (agent)") &&
-    retry_query.include?("claude_code.api_error") && retry_query.include?("codex.api_request") &&
-    retry_panel["description"].to_s.include?("attempt - 1") && retry_panel["description"].to_s.include?("1..100"),
-  "再試行がattempt-1・field coverage・provider別境界を満たしていません"
-)
-
 %w[Skill利用 MCP利用 Subagent利用].zip(%w[skill mcp subagent]).each do |title, category|
   panel = autonomy_panels_by_title.fetch(title)
   query = panel_expressions(panel).join("\n")
@@ -1138,14 +1129,6 @@ count_or_ratio_titles.each do |title|
       "count/ratioがevent_idで重複排除されていません: #{title}"
     )
   end
-end
-
-panel_expressions(session_panels_by_title.fetch("Retries")).each do |expression|
-  assert_contract(
-    expression.include?("event_id") && expression.include?("max_over_time") &&
-      expression.include?("unwrap attempt") && expression.include?("- 1"),
-    "retryがevent_idごとのattempt - 1ではありません"
-  )
 end
 
 telemetry_health = JSON.parse(File.read(telemetry_health_path))

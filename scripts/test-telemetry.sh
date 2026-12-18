@@ -1502,7 +1502,7 @@ assert_normalized_logs() {
     "event_id", "source_event", "normalization_status", "session_id", "turn_id", "success",
     "event_timestamp", "model", "workspace", "workspace_basis", "originator",
     "session_source", "duration_ms", "app_version", "approval_policy", "sandbox_policy",
-    "approval_decision", "attempt",
+    "approval_decision", "attempt", "retry_count",
     "usage_scope", "input_tokens", "cached_input_tokens", "cache_write_input_tokens",
     "output_tokens", "reasoning_output_tokens", "reported_total_tokens",
     "logical_input_tokens", "uncached_input_tokens", "derived_total_tokens",

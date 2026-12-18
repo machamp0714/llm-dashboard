@@ -152,7 +152,11 @@ make omp-schedule-uninstall   # 定期送信を止めるとき
 pathの正規化は次の2段階になる。
 
 - workspace root（Codexの`workdir`、`repo.root`、`cwd`）が分かる場合はroot相対path（`path_scope=workspace`）
-- `tool_input` などで届く root 不明の絶対パスは、安全な場合に末尾の最大 2 要素だけを残す（`path_scope=relative_tail`）。`/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になる。ホーム直下のパスや、cwd を符号化した Claude Code のプロジェクト保存先は保存しない。短縮したパスと作業ディレクトリ相対のパスは、別ファイルとはみなさない。
+- 作業ディレクトリが不明な絶対パスは、利用者を特定する要素を除ける場合に末尾の最大2要素を残す（`path_scope=relative_tail`）。
+  たとえば `/Users/<user>/repo/cappa/app/main.ts` は `app/main.ts` になる。
+  ホーム付近のパスや、作業ディレクトリを符号化した Claude Code のプロジェクト保存先は保存しない。
+- ファイル数は下限を表示する。
+  同一セッションで `src/app/main.ts` と `app/main.ts` を観測した場合、後者が同じファイルを指す可能性があるため、別の1件としては足さない。
 
 `session_id`は同一taskの手動比較に使うためLokiのJSON本文だけへ保存する。indexed Loki labelや新規Prometheus labelにはしない。
 
@@ -282,7 +286,9 @@ session IDはLoki JSON本文にだけありindexed labelではないため、広
 
 ### 既知の制限
 
-- `search_pattern`はClaude CodeのGrep / Globだけ。shell経由の検索（Codex全般、Claude CodeのBash `rg`）はcommand categoryと対象pathまでで、検索patternは保存しない
+- `search_pattern` は Claude Code の Grep と Glob が送る専用フィールドだけから取る。
+  シェルコマンドでは、検索語やスクリプトと区別できるファイル引数だけを残す。
+  コマンドやオプションの意味を判定できない場合、参照パスは保存しない。
 - `;` や `|` を含む複合commandはpathを取り出さない（先頭commandのcategoryのみ）
 - `path_scope=workspace`にはworkspace root不明の相対pathも含まれる。実際にroot相対かどうかは`workspace_basis`（`repo` / `cwd` / `unknown`）で判別する
 
