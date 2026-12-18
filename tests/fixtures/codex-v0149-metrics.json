@@ -1,0 +1,733 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "codex"
+            }
+          },
+          {
+            "key": "agent",
+            "value": {
+              "stringValue": "CODEX_V0149_RESOURCE_AGENT_SHOULD_NOT_SURVIVE"
+            }
+          },
+          {
+            "key": "client",
+            "value": {
+              "stringValue": "CODEX_V0149_RESOURCE_CLIENT_SHOULD_NOT_SURVIVE"
+            }
+          },
+          {
+            "key": "session.id",
+            "value": {
+              "stringValue": "CODEX_V0149_RESOURCE_SESSION_SHOULD_NOT_SURVIVE"
+            }
+          },
+          {
+            "key": "originator",
+            "value": {
+              "stringValue": "codex_desktop"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "codex_otel.metrics"
+          },
+          "metrics": [
+            {
+              "name": "codex.turn.token_usage",
+              "histogram": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 1200,
+                    "min": 1200,
+                    "max": 1200,
+                    "bucketCounts": [
+                      "0",
+                      "0",
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "total"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 1000,
+                    "min": 1000,
+                    "max": 1000,
+                    "bucketCounts": [
+                      "0",
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "input"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 700,
+                    "min": 700,
+                    "max": 700,
+                    "bucketCounts": [
+                      "0",
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "cached_input"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 100,
+                    "min": 100,
+                    "max": 100,
+                    "bucketCounts": [
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "cache_write_input"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 200,
+                    "min": 200,
+                    "max": 200,
+                    "bucketCounts": [
+                      "0",
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "output"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 50,
+                    "min": 50,
+                    "max": 50,
+                    "bucketCounts": [
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "reasoning_output"
+                        }
+                      },
+                      {
+                        "key": "tmp_mem_enabled",
+                        "value": {
+                          "stringValue": "false"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "count": "1",
+                    "sum": 9,
+                    "min": 9,
+                    "max": 9,
+                    "bucketCounts": [
+                      "0",
+                      "1",
+                      "0",
+                      "0",
+                      "0",
+                      "0",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      0,
+                      100,
+                      1000,
+                      10000,
+                      100000,
+                      1000000
+                    ],
+                    "attributes": [
+                      {
+                        "key": "token_type",
+                        "value": {
+                          "stringValue": "sk-should-not-survive"
+                        }
+                      },
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_SESSION_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_MODEL_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "originator",
+                        "value": {
+                          "stringValue": "codex_desktop"
+                        }
+                      },
+                      {
+                        "key": "workspace",
+                        "value": {
+                          "stringValue": "CODEX_V0149_DATAPOINT_WORKSPACE_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "prompt",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_PROMPT_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "tool.command",
+                        "value": {
+                          "stringValue": "CODEX_V0149_RAW_TOOL_COMMAND_SHOULD_NOT_SURVIVE"
+                        }
+                      },
+                      {
+                        "key": "opaque.path",
+                        "value": {
+                          "stringValue": "/Users/metric-fixture/CODEX_V0149_ABSOLUTE_PATH_SHOULD_NOT_SURVIVE"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "codex.tool.call",
+              "sum": {
+                "aggregationTemporality": 1,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "5",
+                    "attributes": [
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "exec_command"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "stringValue": "true"
+                        }
+                      },
+                      {
+                        "key": "command_category",
+                        "value": {
+                          "stringValue": "search"
+                        }
+                      },
+                      {
+                        "key": "sandbox",
+                        "value": {
+                          "stringValue": "workspace-write"
+                        }
+                      },
+                      {
+                        "key": "sandbox_policy",
+                        "value": {
+                          "stringValue": "workspace-write"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "3",
+                    "attributes": [
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "exec_command"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "stringValue": "true"
+                        }
+                      },
+                      {
+                        "key": "command_category",
+                        "value": {
+                          "stringValue": "read"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "2",
+                    "attributes": [
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "apply_patch"
+                        }
+                      },
+                      {
+                        "key": "success",
+                        "value": {
+                          "stringValue": "true"
+                        }
+                      },
+                      {
+                        "key": "command_category",
+                        "value": {
+                          "stringValue": "unknown"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "__TIME_MINUS_30S__",
+                    "timeUnixNano": "__TIME_UNIX_NANO__",
+                    "asInt": "1",
+                    "attributes": [
+                      {
+                        "key": "tool",
+                        "value": {
+                          "stringValue": "sk-abcdefgh12345678"
+                        }
+                      },
+                      {
+                        "key": "command_category",
+                        "value": {
+                          "stringValue": "password=hunter2"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

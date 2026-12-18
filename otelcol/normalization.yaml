@@ -19,18 +19,18 @@ processors:
           - set(attributes["client"], "cli") where attributes["agent"] == "claude_code"
           - set(attributes["client"], "unknown") where attributes["agent"] == "codex"
           - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
-          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_cli_rs|cli|exec)$")
-          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
           - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex_desktop|desktop|app)$")
           - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex_desktop|desktop|app)$")
-          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(vscode|jetbrains|ide)$")
-          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(vscode|jetbrains|ide)$")
-          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
-          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["originator"] != nil and IsMatch(resource.attributes["originator"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and resource.attributes["session_source"] != nil and IsMatch(resource.attributes["session_source"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
+          - set(attributes["client"], "cli") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
           - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
           - set(attributes["client"], "desktop") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
-          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
-          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
+          - set(attributes["client"], "ide") where attributes["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
 
   transform/sanitize_metrics:
     error_mode: propagate
@@ -49,8 +49,12 @@ processors:
           - delete_key(attributes, "model") where IsString(attributes["model"]) and IsMatch(attributes["model"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
           - delete_key(attributes, "skill_name") where IsString(attributes["skill_name"]) and IsMatch(attributes["skill_name"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
           - delete_key(attributes, "agent_name") where IsString(attributes["agent_name"]) and IsMatch(attributes["agent_name"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
+          - delete_key(attributes, "token_type") where attributes["token_type"] != nil and (not IsString(attributes["token_type"]) or not IsMatch(attributes["token_type"], "^(total|input|cached_input|cache_write_input|non_cached_input|output|reasoning_output)$"))
+          - delete_key(attributes, "command_category") where attributes["command_category"] != nil and (not IsString(attributes["command_category"]) or not IsMatch(attributes["command_category"], "^(read|list_files|search|mixed|unknown|execute|build|git|test)$"))
+          - delete_key(attributes, "tool") where attributes["tool"] != nil and (not IsString(attributes["tool"]) or Len(attributes["tool"]) < 1 or Len(attributes["tool"]) > 64 or not IsMatch(attributes["tool"], "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$") or IsMatch(attributes["tool"], "(?i)(^|[._-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._-]|$)"))
+          - delete_key(attributes, "tool") where IsString(attributes["tool"]) and IsMatch(attributes["tool"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
           - set(resource.attributes, ParseJSON("{}"))
-          - keep_keys(attributes, ["agent", "client", "model", "type", "query_source", "skill_name", "agent_name", "decision"])
+          - keep_keys(attributes, ["agent", "client", "model", "type", "token_type", "tool", "command_category", "query_source", "skill_name", "agent_name", "decision"])
           - set(attributes["session_id"], cache["claude_session_id"]) where cache["claude_session_id"] != nil
           - delete_key(attributes, "session_id") where IsString(attributes["session_id"]) and IsMatch(attributes["session_id"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
 
@@ -133,14 +137,15 @@ processors:
           - set(cache["safe"]["success"], true) where cache["success_input"] == nil and IsBool(cache["is_error_input"]) and cache["is_error_input"] == false
           - set(cache["safe"]["success"], false) where cache["success_input"] == nil and IsBool(cache["is_error_input"]) and cache["is_error_input"] == true
           - set(cache["safe"]["normalization_status"], "partial") where cache["success_input"] == nil and cache["is_error_input"] != nil and not IsBool(cache["is_error_input"])
+          - set(cache["duration_input"], Int(cache["duration_input"])) where IsString(cache["duration_input"]) and IsMatch(cache["duration_input"], "^(0|[1-9][0-9]{0,14})$")
           - set(cache["safe"]["duration_ms"], cache["duration_input"]) where IsInt(cache["duration_input"]) and cache["duration_input"] >= 0
           - set(cache["safe"]["duration_ms"], cache["duration_input"]) where IsDouble(cache["duration_input"]) and cache["duration_input"] >= 0 and cache["duration_input"] <= 1.7976931348623157e308
           - set(cache["safe"]["normalization_status"], "partial") where cache["duration_input"] != nil and cache["safe"]["duration_ms"] == nil
           - set(cache["safe"]["model"], cache["model_input"]) where IsString(cache["model_input"]) and IsMatch(cache["model_input"], "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$") and not IsMatch(cache["model_input"], "(?i)(^|[._:-])(api[-_]?key|token|secret|password|sk)([._:-]|$)")
           - set(cache["safe"]["normalization_status"], "partial") where cache["model_input"] != nil and cache["safe"]["model"] == nil
-          - set(cache["safe"]["originator"], cache["originator_input"]) where IsString(cache["originator_input"]) and IsMatch(cache["originator_input"], "^(codex_cli_rs|cli|exec|codex_desktop|desktop|app|vscode|jetbrains|ide)$")
+          - set(cache["safe"]["originator"], cache["originator_input"]) where IsString(cache["originator_input"]) and IsMatch(cache["originator_input"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec|codex_desktop|desktop|app|codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["originator_input"] != nil and cache["safe"]["originator"] == nil
-          - set(cache["safe"]["session_source"], cache["session_source_input"]) where IsString(cache["session_source_input"]) and IsMatch(cache["session_source_input"], "^(codex_cli_rs|cli|exec|codex_desktop|desktop|app|vscode|jetbrains|ide)$")
+          - set(cache["safe"]["session_source"], cache["session_source_input"]) where IsString(cache["session_source_input"]) and IsMatch(cache["session_source_input"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec|codex_desktop|desktop|app|codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["session_source_input"] != nil and cache["safe"]["session_source"] == nil
           - set(cache["safe"]["app_version"], cache["app_version_input"]) where IsString(cache["app_version_input"]) and IsMatch(cache["app_version_input"], "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$") and not IsMatch(cache["app_version_input"], "(?i)(api[-_]?key|token|secret|password)")
           - set(cache["safe"]["normalization_status"], "partial") where cache["app_version_input"] != nil and cache["safe"]["app_version"] == nil
@@ -156,11 +161,18 @@ processors:
           - set(cache["safe"]["source_event"], Substring(cache["safe"]["source_event"], 0, 128)) where Len(cache["safe"]["source_event"]) > 128
           - set(cache["safe"]["session_id"], attributes["session.id"]) where IsString(attributes["session.id"])
           - set(cache["safe"]["session_id"], attributes["session_id"]) where cache["safe"]["session_id"] == nil and IsString(attributes["session_id"])
+          - set(cache["conversation_id_input"], attributes["conversation.id"]) where cache["safe"]["session_id"] == nil and IsString(attributes["conversation.id"])
+          - set(cache["conversation_id_input"], attributes["conversation_id"]) where cache["safe"]["session_id"] == nil and cache["conversation_id_input"] == nil and IsString(attributes["conversation_id"])
+          - set(cache["conversation_id_input"], attributes["thread.id"]) where cache["safe"]["session_id"] == nil and cache["conversation_id_input"] == nil and IsString(attributes["thread.id"])
+          - set(cache["safe"]["session_id"], cache["conversation_id_input"]) where cache["conversation_id_input"] != nil and Len(cache["conversation_id_input"]) >= 1 and Len(cache["conversation_id_input"]) <= 256 and IsMatch(cache["conversation_id_input"], "^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$") and not IsMatch(cache["conversation_id_input"], "(?i)(^|[._:-])(api[-_]?key|access[-_]?key|bearer|credential|password|secret|token)([._:-]|$)") and not IsMatch(cache["conversation_id_input"], "(?i)((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["conversation_id_input"] != nil and cache["safe"]["session_id"] == nil
           - set(cache["safe"]["session_id"], Substring(cache["safe"]["session_id"], 0, 256)) where cache["safe"]["session_id"] != nil and Len(cache["safe"]["session_id"]) > 256
           - set(cache["safe"]["turn_id"], attributes["turn.id"]) where IsString(attributes["turn.id"])
           - set(cache["safe"]["turn_id"], attributes["turn_id"]) where cache["safe"]["turn_id"] == nil and IsString(attributes["turn_id"])
           - set(cache["safe"]["turn_id"], Substring(cache["safe"]["turn_id"], 0, 256)) where cache["safe"]["turn_id"] != nil and Len(cache["safe"]["turn_id"]) > 256
           - set(cache["safe"]["event_timestamp"], UnixNano(time))
+          - set(cache["safe"]["event_timestamp"], UnixNano(observed_time)) where cache["safe"]["event_timestamp"] <= 0 and UnixNano(observed_time) > 0
+          - set(cache["safe"]["normalization_status"], "partial") where cache["safe"]["event_timestamp"] <= 0
 
           - set(cache["agent"], "claude_code") where resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^claude[-_]?code")
           - set(cache["agent"], "claude_code") where cache["agent"] == nil and IsMatch(cache["safe"]["source_event"], "^claude[-_]?code[.:]")
@@ -169,15 +181,15 @@ processors:
           - set(cache["client"], "cli") where cache["agent"] == "claude_code"
           - set(cache["client"], "unknown") where cache["agent"] == "codex"
           - set(cache["client"], "cli") where cache["agent"] == "codex" and resource.attributes["service.name"] == "codex_cli_rs"
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|cli|exec)$")
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|cli|exec)$")
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex_desktop|desktop|app)$")
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex_desktop|desktop|app)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(vscode|jetbrains|ide)$")
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(vscode|jetbrains|ide)$")
-          - set(cache["client"], "cli") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_cli_rs|cli|exec)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_cli_rs|cli|exec)$")))
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["originator"] != nil and IsMatch(attributes["originator"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and attributes["session_source"] != nil and IsMatch(attributes["session_source"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")
+          - set(cache["client"], "cli") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_cli_rs|codex-tui|codex_tui|codex-exec|codex_exec|cli|exec)$")))
           - set(cache["client"], "desktop") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex_desktop|desktop|app)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex_desktop|desktop|app)$")))
-          - set(cache["client"], "ide") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(vscode|jetbrains|ide)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(vscode|jetbrains|ide)$")))
+          - set(cache["client"], "ide") where cache["agent"] == "codex" and ((cache["safe"]["originator"] != nil and IsMatch(cache["safe"]["originator"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")) or (cache["safe"]["session_source"] != nil and IsMatch(cache["safe"]["session_source"], "^(codex-vscode|codex_vscode|vscode|jetbrains|ide)$")))
 
           - set(cache["safe"]["source_event"], "claude_code.api_request") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "api_request"
           - set(cache["safe"]["source_event"], "claude_code.api_error") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "api_error"
@@ -187,12 +199,19 @@ processors:
           - set(cache["safe"]["source_event"], "claude_code.compaction") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "compaction"
           - set(cache["safe"]["source_event"], "claude_code.skill_activated") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "skill_activated"
           - set(cache["safe"]["source_event"], "claude_code.subagent_completed") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "subagent_completed"
-          - set(cache["known_event"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(api_refusal|claude_code[.:]api_refusal|claude_code[.:](session_start|api_request|api_error|api_retries_exhausted|tool_decision|compaction|skill_activated|subagent_completed)|(?:tool_result|claude_code[.:]tool_result)(:[A-Za-z0-9_.-]+)?)$")
-          - set(cache["known_event"], true) where cache["agent"] == "codex" and (IsMatch(cache["safe"]["source_event"], "^codex[.:](conversation_starts|api_request|approval_request|approval[.:]requested|tool_decision|turn[.:]token_usage|task[.:]compact|skill[.:]injected|multi_agent[.:]spawn)$") or IsMatch(cache["safe"]["source_event"], "^codex([.:]sse_event)?[:.]response[._]completed$") or IsMatch(cache["safe"]["source_event"], "^codex[.:]tool_result(?::[A-Za-z0-9_.-]+)?$"))
+          - set(cache["safe"]["source_event"], "claude_code.hook_execution_start") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "hook_execution_start"
+          - set(cache["safe"]["source_event"], "claude_code.hook_execution_complete") where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "hook_execution_complete"
+          - set(cache["event_kind_input"], attributes["event.kind"]) where IsString(attributes["event.kind"])
+          - set(cache["safe"]["source_event"], Concat([cache["safe"]["source_event"], cache["event_kind_input"]], ":")) where cache["agent"] == "codex" and cache["safe"]["source_event"] == "codex.sse_event" and cache["event_kind_input"] != nil and IsMatch(cache["event_kind_input"], "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+          - set(cache["safe"]["normalization_status"], "partial") where cache["agent"] == "codex" and cache["safe"]["source_event"] == "codex.sse_event" and cache["event_kind_input"] != nil
+          - set(cache["known_event"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(api_refusal|claude_code[.:]api_refusal|claude_code[.:](session_start|api_request|api_error|api_retries_exhausted|tool_decision|compaction|skill_activated|subagent_completed|hook_execution_start|hook_execution_complete)|(?:tool_result|claude_code[.:]tool_result)(:[A-Za-z0-9_.-]+)?)$")
+          - set(cache["known_event"], true) where cache["agent"] == "codex" and (IsMatch(cache["safe"]["source_event"], "^codex[.:](conversation_starts|api_request|approval_request|approval[.:]requested|tool_decision|turn[.:]token_usage|task[.:]compact|skill[.:]injected|multi_agent[.:]spawn)$") or IsMatch(cache["safe"]["source_event"], "^codex([.:]sse_event)?[:.]response[._]completed$") or IsMatch(cache["safe"]["source_event"], "^codex[.:]tool_result(?::[A-Za-z0-9_.-]+)?$") or IsMatch(cache["safe"]["source_event"], "^codex[.:]sse_event(?::[A-Za-z0-9._-]+)?$") or IsMatch(cache["safe"]["source_event"], "^codex[.:](websocket_request|websocket_connect|websocket_event|startup_phase|agent_communication|turn_ttft|turn_cost|sandbox_outcome|auth_recovery|plugin_install_suggestion|plugin_install_elicitation_sent|user_prompt)$"))
           - set(cache["safe"]["unknown_event"], true) where cache["agent"] != nil and cache["known_event"] != true
           - set(cache["safe"]["normalization_status"], "partial") where cache["agent"] != nil and cache["known_event"] != true
           - set(cache["safe"]["success"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^claude_code[.:](tool_result|compaction)$") and cache["success_input"] == "true"
           - set(cache["safe"]["success"], false) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^claude_code[.:](tool_result|compaction)$") and cache["success_input"] == "false"
+          - set(cache["safe"]["success"], true) where cache["agent"] == "codex" and cache["safe"]["success"] == nil and cache["success_input"] == "true"
+          - set(cache["safe"]["success"], false) where cache["agent"] == "codex" and cache["safe"]["success"] == nil and cache["success_input"] == "false"
           - set(cache["safe"]["normalization_status"], "partial") where cache["success_input"] != nil and cache["safe"]["success"] == nil
           - set(cache["safe"]["approval_decision"], cache["approval_decision_input"]) where IsString(cache["approval_decision_input"]) and IsMatch(cache["approval_decision_input"], "^(approved|approved_with_amendment|approved_for_session|denied|abort|accept|reject)$") and IsMatch(cache["safe"]["source_event"], "^(claude_code[.:]tool_decision|codex[.:]tool_decision)$")
           - set(cache["safe"]["normalization_status"], "partial") where cache["approval_decision_input"] != nil and cache["safe"]["approval_decision"] == nil
@@ -232,6 +251,13 @@ processors:
           - set(cache["token_reported_total"], attributes["total_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and attributes["total_token_count"] != nil
           - set(cache["token_reported_total"], attributes["total_tokens"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_reported_total"] == nil and attributes["total_tokens"] != nil
 
+          - set(cache["token_reported_total"], attributes["tool_token_count"]) where cache["agent"] == "codex" and cache["usage_scope"] == "model_response" and cache["token_reported_total"] == nil and attributes["tool_token_count"] != nil
+          - set(cache["token_input"], Int(cache["token_input"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_input"]) and IsMatch(cache["token_input"], "^(0|[1-9][0-9]{0,14})$")
+          - set(cache["token_output"], Int(cache["token_output"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_output"]) and IsMatch(cache["token_output"], "^(0|[1-9][0-9]{0,14})$")
+          - set(cache["token_cached"], Int(cache["token_cached"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_cached"]) and IsMatch(cache["token_cached"], "^(0|[1-9][0-9]{0,14})$")
+          - set(cache["token_cache_write"], Int(cache["token_cache_write"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_cache_write"]) and IsMatch(cache["token_cache_write"], "^(0|[1-9][0-9]{0,14})$")
+          - set(cache["token_reasoning"], Int(cache["token_reasoning"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_reasoning"]) and IsMatch(cache["token_reasoning"], "^(0|[1-9][0-9]{0,14})$")
+          - set(cache["token_reported_total"], Int(cache["token_reported_total"])) where cache["usage_scope"] == "model_response" and IsString(cache["token_reported_total"]) and IsMatch(cache["token_reported_total"], "^(0|[1-9][0-9]{0,14})$")
           - set(cache["token_input_valid"], true) where cache["usage_scope"] == "model_response" and IsInt(cache["token_input"]) and cache["token_input"] >= 0
           - set(cache["token_cached_valid"], true) where cache["usage_scope"] == "model_response" and IsInt(cache["token_cached"]) and cache["token_cached"] >= 0
           - set(cache["token_cache_write_valid"], true) where cache["usage_scope"] == "model_response" and IsInt(cache["token_cache_write"]) and cache["token_cache_write"] >= 0
@@ -272,16 +298,22 @@ processors:
           - set(cache["tool_is_edit"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(tool_result|claude_code[.:]tool_result)(:[A-Za-z0-9_.-]+)?$") and cache["tool_native_input"] == "Edit"
           - set(cache["tool_is_write"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(tool_result|claude_code[.:]tool_result)(:[A-Za-z0-9_.-]+)?$") and cache["tool_native_input"] == "Write"
           - set(cache["tool_is_shell"], true) where cache["agent"] == "claude_code" and IsMatch(cache["safe"]["source_event"], "^(tool_result|claude_code[.:]tool_result)(:[A-Za-z0-9_.-]+)?$") and cache["tool_native_input"] == "Bash"
-          - set(cache["tool_is_shell"], true) where cache["agent"] == "codex" and cache["tool_native_input"] == "exec_command"
+          - set(cache["tool_is_shell"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["tool_native_input"], "^(exec_command|unified_exec|shell|local_shell)$")
+          - set(cache["tool_is_code_mode"], true) where cache["agent"] == "codex" and cache["tool_native_input"] == "exec"
           - set(cache["tool_is_patch"], true) where cache["agent"] == "codex" and cache["tool_native_input"] == "apply_patch"
           - set(cache["tool_is_mcp"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["tool_native_input"], "^(mcp__|mcp_call$)")
           - set(cache["tool_is_web"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["tool_native_input"], "^(web__run|web_search)$")
           - set(cache["tool_is_skill"], true) where cache["agent"] == "codex" and (cache["tool_native_input"] == "skill" or cache["tool_native_input"] == "Skill")
-          - set(cache["tool_is_subagent"], true) where cache["agent"] == "codex" and (cache["tool_native_input"] == "spawn_agent" or cache["tool_native_input"] == "subagent" or cache["tool_native_input"] == "Agent")
+          - set(cache["tool_is_subagent"], true) where cache["agent"] == "codex" and cache["tool_native_input"] != nil and IsMatch(cache["tool_native_input"], "^(collaboration)?(spawn_agent|wait_agent|list_agents|send_message|followup_task|subagent|Agent)$")
+          - set(cache["tool_is_mcp"], true) where cache["agent"] == "codex" and IsString(attributes["mcp_server"]) and attributes["mcp_server"] != ""
+          - set(cache["tool_is_shell"], false) where cache["tool_is_mcp"] == true
+          - set(cache["tool_is_patch"], false) where cache["tool_is_mcp"] == true
+          - set(cache["tool_is_subagent"], false) where cache["tool_is_mcp"] == true
+          - set(cache["tool_is_code_mode"], false) where cache["tool_is_mcp"] == true
           - set(cache["tool_is_skill"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.skill_activated"
           - set(cache["tool_is_subagent"], true) where cache["agent"] == "claude_code" and cache["safe"]["source_event"] == "claude_code.subagent_completed"
 
-          - set(cache["event_kind"], "tool_activity") where cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true or cache["tool_is_shell"] == true or cache["tool_is_patch"] == true or cache["tool_is_mcp"] == true or cache["tool_is_web"] == true or cache["tool_is_skill"] == true or cache["tool_is_subagent"] == true
+          - set(cache["event_kind"], "tool_activity") where cache["tool_is_code_mode"] == true or cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true or cache["tool_is_shell"] == true or cache["tool_is_patch"] == true or cache["tool_is_mcp"] == true or cache["tool_is_web"] == true or cache["tool_is_skill"] == true or cache["tool_is_subagent"] == true
 
           - set(cache["tool_category"], "file") where cache["tool_is_read"] == true
           - set(cache["safe"]["operation"], "read") where cache["tool_is_read"] == true
@@ -308,8 +340,12 @@ processors:
           - set(cache["safe"]["operation"], "execute") where cache["tool_is_subagent"] == true
           - set(cache["safe"]["tool_native"], "subagent") where cache["tool_is_subagent"] == true
 
-          - set(cache["safe"]["reference_confidence"], "exact") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true
-          - set(cache["safe"]["detection_source"], "dedicated_tool") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true and cache["tool_is_mcp"] != true and cache["tool_is_web"] != true and cache["tool_is_skill"] != true and cache["tool_is_subagent"] != true
+          - set(cache["tool_category"], "code_mode") where cache["tool_is_code_mode"] == true
+          - set(cache["safe"]["operation"], "execute") where cache["tool_is_code_mode"] == true
+          - set(cache["safe"]["tool_native"], "exec") where cache["tool_is_code_mode"] == true
+          - set(cache["safe"]["reference_confidence"], "exact") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true and cache["tool_is_code_mode"] != true
+          - set(cache["safe"]["detection_source"], "code_mode") where cache["tool_is_code_mode"] == true
+          - set(cache["safe"]["detection_source"], "dedicated_tool") where cache["event_kind"] == "tool_activity" and cache["tool_is_shell"] != true and cache["tool_is_code_mode"] != true and cache["tool_is_mcp"] != true and cache["tool_is_web"] != true and cache["tool_is_skill"] != true and cache["tool_is_subagent"] != true
           - set(cache["safe"]["detection_source"], "mcp") where cache["tool_is_mcp"] == true
           - set(cache["safe"]["detection_source"], "web") where cache["tool_is_web"] == true
           - set(cache["safe"]["detection_source"], "skill") where cache["tool_is_skill"] == true
@@ -317,6 +353,19 @@ processors:
 
           - set(cache["shell_command"], attributes["tool.command"]) where cache["tool_is_shell"] == true and IsString(attributes["tool.command"])
           - set(cache["shell_command"], attributes["command"]) where cache["tool_is_shell"] == true and cache["shell_command"] == nil and IsString(attributes["command"])
+          - set(cache["tool_args_json"], attributes["tool_input"]) where cache["agent"] == "claude_code" and IsString(attributes["tool_input"]) and Len(attributes["tool_input"]) <= 65536
+          - set(cache["tool_args_json"], attributes["tool_parameters"]) where cache["agent"] == "claude_code" and cache["tool_args_json"] == nil and IsString(attributes["tool_parameters"]) and Len(attributes["tool_parameters"]) <= 65536
+          - set(cache["codex_arguments"], attributes["arguments"]) where cache["agent"] == "codex" and IsString(attributes["arguments"]) and Len(attributes["arguments"]) <= 65536
+          - set(cache["claude_cmd_match"], ExtractPatterns(cache["tool_args_json"], "(?:^|[{,])[[:space:]]*\"command\"[[:space:]]*:[[:space:]]*\"(?P<cmd>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["tool_is_shell"] == true and cache["shell_command"] == nil and cache["tool_args_json"] != nil
+          - set(cache["shell_command"], cache["claude_cmd_match"]["cmd"]) where cache["claude_cmd_match"] != nil and IsString(cache["claude_cmd_match"]["cmd"])
+          - replace_pattern(cache["shell_command"], "\\\\n", "\n") where cache["claude_cmd_match"] != nil and cache["shell_command"] != nil
+          - replace_pattern(cache["shell_command"], "\\\\t", "\t") where cache["claude_cmd_match"] != nil and cache["shell_command"] != nil
+          - replace_pattern(cache["shell_command"], "\\\\\"", "\"") where cache["claude_cmd_match"] != nil and cache["shell_command"] != nil
+          - set(cache["codex_cmd_match"], ExtractPatterns(cache["codex_arguments"], "(?:^|[{,])[[:space:]]*\"cmd\"[[:space:]]*:[[:space:]]*\"(?P<cmd>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["tool_is_shell"] == true and cache["shell_command"] == nil and cache["codex_arguments"] != nil
+          - set(cache["shell_command"], cache["codex_cmd_match"]["cmd"]) where cache["codex_cmd_match"] != nil and IsString(cache["codex_cmd_match"]["cmd"])
+          - replace_pattern(cache["shell_command"], "\\\\n", "\n") where cache["codex_cmd_match"] != nil and cache["shell_command"] != nil
+          - replace_pattern(cache["shell_command"], "\\\\t", "\t") where cache["codex_cmd_match"] != nil and cache["shell_command"] != nil
+          - replace_pattern(cache["shell_command"], "\\\\\"", "\"") where cache["codex_cmd_match"] != nil and cache["shell_command"] != nil
           - set(cache["safe"]["tool_native"], "Bash") where cache["tool_is_shell"] == true and cache["agent"] == "claude_code"
           - set(cache["safe"]["tool_native"], "exec_command") where cache["tool_is_shell"] == true and cache["agent"] == "codex"
           - set(cache["safe"]["reference_confidence"], "heuristic") where cache["tool_is_shell"] == true
@@ -341,6 +390,8 @@ processors:
           - set(cache["repo_root"], resource.attributes["repo.root"]) where cache["repo_root"] == nil and IsString(resource.attributes["repo.root"]) and IsMatch(resource.attributes["repo.root"], "^/") and not IsMatch(resource.attributes["repo.root"], "[\\r\\n]")
           - set(cache["repo_root"], resource.attributes["workspace.root"]) where cache["repo_root"] == nil and IsString(resource.attributes["workspace.root"]) and IsMatch(resource.attributes["workspace.root"], "^/") and not IsMatch(resource.attributes["workspace.root"], "[\\r\\n]")
           - set(cache["repo_root"], Substring(cache["repo_root"], 0, Len(cache["repo_root"]) - 1)) where cache["repo_root"] != nil and Len(cache["repo_root"]) > 1 and IsMatch(cache["repo_root"], "/$")
+          - set(cache["codex_workdir_match"], ExtractPatterns(cache["codex_arguments"], "(?:^|[{,])[[:space:]]*\"workdir\"[[:space:]]*:[[:space:]]*\"(?P<workdir>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["repo_root"] == nil and cache["codex_arguments"] != nil
+          - set(cache["cwd_root"], cache["codex_workdir_match"]["workdir"]) where cache["repo_root"] == nil and cache["codex_workdir_match"] != nil and IsString(cache["codex_workdir_match"]["workdir"]) and IsMatch(cache["codex_workdir_match"]["workdir"], "^/") and not IsMatch(cache["codex_workdir_match"]["workdir"], "[\\r\\n\\\\]")
           - set(cache["cwd_root"], attributes["cwd"]) where cache["repo_root"] == nil and IsString(attributes["cwd"]) and IsMatch(attributes["cwd"], "^/") and not IsMatch(attributes["cwd"], "[\\r\\n]")
           - set(cache["cwd_root"], attributes["process.cwd"]) where cache["repo_root"] == nil and cache["cwd_root"] == nil and IsString(attributes["process.cwd"]) and IsMatch(attributes["process.cwd"], "^/") and not IsMatch(attributes["process.cwd"], "[\\r\\n]")
           - set(cache["cwd_root"], resource.attributes["cwd"]) where cache["repo_root"] == nil and cache["cwd_root"] == nil and IsString(resource.attributes["cwd"]) and IsMatch(resource.attributes["cwd"], "^/") and not IsMatch(resource.attributes["cwd"], "[\\r\\n]")
@@ -359,6 +410,10 @@ processors:
           - set(cache["path_input"], attributes["file_path"]) where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and IsString(attributes["file_path"])
           - set(cache["path_input"], attributes["path"]) where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and IsString(attributes["path"])
           - set(cache["path_input"], attributes["tool.target"]) where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and IsString(attributes["tool.target"])
+          - set(cache["args_path_match"], ExtractPatterns(cache["tool_args_json"], "(?:^|[{,])[[:space:]]*\"file_path\"[[:space:]]*:[[:space:]]*\"(?P<p>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true) and cache["tool_args_json"] != nil
+          - set(cache["path_input"], cache["args_path_match"]["p"]) where cache["args_path_match"] != nil and IsString(cache["args_path_match"]["p"])
+          - set(cache["args_dir_match"], ExtractPatterns(cache["tool_args_json"], "(?:^|[{,])[[:space:]]*\"path\"[[:space:]]*:[[:space:]]*\"(?P<p>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["path_input"] == nil and (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and cache["tool_args_json"] != nil
+          - set(cache["path_input"], cache["args_dir_match"]["p"]) where cache["args_dir_match"] != nil and IsString(cache["args_dir_match"]["p"])
           - set(cache["safe"]["normalization_status"], "partial") where cache["path_input"] == nil and (cache["tool_is_read"] == true or cache["tool_is_grep"] == true or cache["tool_is_glob"] == true or cache["tool_is_edit"] == true or cache["tool_is_write"] == true)
           - set(cache["shell_path_match"], ExtractPatterns(cache["shell_command"], "^[[:space:]]*(?:rg|grep|find|fd)(?:[[:space:]]+[^[:space:]\\\"|><;&]+)*[[:space:]]+(?P<path>(?:/|\\./|\\.\\./)[^[:space:]\\\"|><;&]+)[[:space:]]*$")) where cache["tool_is_shell"] == true and cache["command_category"] == "search" and cache["shell_command"] != nil
           - set(cache["path_input"], cache["shell_path_match"]["path"]) where cache["tool_is_shell"] == true and cache["command_category"] == "search" and cache["shell_path_match"] != nil and IsString(cache["shell_path_match"]["path"])
@@ -382,6 +437,11 @@ processors:
           - set(cache["path_scope"], "workspace") where cache["path_normalized"] != nil and cache["path_is_absolute"] == false
           - set(cache["path_normalized"], ".") where cache["path_normalized"] == "./"
           - set(cache["path_normalized"], Substring(cache["path_normalized"], 2, Len(cache["path_normalized"]) - 2)) where cache["path_normalized"] != nil and Len(cache["path_normalized"]) > 2 and Substring(cache["path_normalized"], 0, 2) == "./"
+          - set(cache["path_tail_eligible"], true) where cache["path_normalized"] == nil and cache["path_input"] != nil and cache["path_is_absolute"] == true and cache["path_root"] == nil and cache["path_is_unsafe"] != true and not IsMatch(cache["path_input"], "^~|[\\r\\n]") and not IsMatch(cache["path_input"], "(^|/)\\.\\.(/|$)")
+          - set(cache["path_tail_match"], ExtractPatterns(cache["path_input"], "(?P<tail>[^/]{1,255}/[^/]{1,255})$")) where cache["path_tail_eligible"] == true
+          - set(cache["path_tail_match"], ExtractPatterns(cache["path_input"], "(?P<tail>[^/]{1,255})$")) where cache["path_tail_eligible"] == true and cache["path_tail_match"] == nil
+          - set(cache["path_normalized"], cache["path_tail_match"]["tail"]) where cache["path_tail_eligible"] == true and cache["path_tail_match"] != nil and IsString(cache["path_tail_match"]["tail"])
+          - set(cache["path_scope"], "relative_tail") where cache["path_tail_eligible"] == true and cache["path_normalized"] != nil
           - set(cache["safe"]["path_scope"], cache["path_scope"]) where cache["path_scope"] != nil
           - set(cache["safe"]["normalization_status"], "partial") where cache["path_scope"] == "unknown"
           - set(cache["safe"]["normalization_status"], "partial") where cache["path_is_unsafe"] == true
@@ -393,6 +453,8 @@ processors:
 
           - set(cache["search_pattern_input"], attributes["tool.pattern"]) where (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and IsString(attributes["tool.pattern"])
           - set(cache["search_pattern_input"], attributes["pattern"]) where cache["search_pattern_input"] == nil and (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and IsString(attributes["pattern"])
+          - set(cache["args_pattern_match"], ExtractPatterns(cache["tool_args_json"], "(?:^|[{,])[[:space:]]*\"pattern\"[[:space:]]*:[[:space:]]*\"(?P<p>(?:[^\"\\\\]|\\\\.){1,256})\"")) where cache["search_pattern_input"] == nil and (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true) and cache["tool_args_json"] != nil
+          - set(cache["search_pattern_input"], cache["args_pattern_match"]["p"]) where cache["args_pattern_match"] != nil and IsString(cache["args_pattern_match"]["p"])
           - set(cache["safe"]["normalization_status"], "partial") where cache["search_pattern_input"] == nil and (cache["tool_is_grep"] == true or cache["tool_is_glob"] == true)
           - set(cache["safe"]["normalization_status"], "partial") where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) > 256
           - set(cache["search_pattern_allowlisted"], true) where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and IsMatch(cache["search_pattern_input"], "^[A-Za-z0-9_][A-Za-z0-9_-]*$")
@@ -406,6 +468,10 @@ processors:
           - set(cache["safe"]["search_pattern"], cache["search_pattern_input"]) where cache["search_pattern_input"] != nil and Len(cache["search_pattern_input"]) <= 256 and cache["search_pattern_sensitive"] != true
 
           - set(cache["patch_input"], attributes["tool.patch"]) where cache["tool_is_patch"] == true and IsString(attributes["tool.patch"])
+          - set(cache["codex_patch_match"], ExtractPatterns(cache["codex_arguments"], "(?:^|[{,])[[:space:]]*\"input\"[[:space:]]*:[[:space:]]*\"(?P<patch>(?:[^\"\\\\]|\\\\.){1,1000})\"")) where cache["tool_is_patch"] == true and cache["patch_input"] == nil and cache["codex_arguments"] != nil
+          - set(cache["patch_input"], cache["codex_patch_match"]["patch"]) where cache["codex_patch_match"] != nil and IsString(cache["codex_patch_match"]["patch"])
+          - replace_pattern(cache["patch_input"], "\\\\n", "\n") where cache["codex_patch_match"] != nil and cache["patch_input"] != nil
+          - replace_pattern(cache["patch_input"], "\\\\\"", "\"") where cache["codex_patch_match"] != nil and cache["patch_input"] != nil
           - set(cache["patch_targets"], ExtractPatterns(cache["patch_input"], "(?ms).*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p01>[^\\r\\n]+)(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p02>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p03>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p04>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p05>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p06>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p07>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p08>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p09>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p10>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p11>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p12>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p13>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p14>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p15>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p16>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p17>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p18>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p19>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p20>[^\\r\\n]+))?(?:\\r?\\n.*?^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]](?P<p21>[^\\r\\n]+))?")) where cache["tool_is_patch"] == true and cache["patch_input"] != nil
           - set(cache["patch_has_unsafe_target"], true) where cache["tool_is_patch"] == true and cache["patch_input"] != nil and IsMatch(cache["patch_input"], "(?im)^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]][^\\r\\n]*(?:api[-_]?key|access[-_]?key|bearer|credential|password|secret|token|(?:^|[/._-])sk-[A-Za-z0-9_-]{8,})[^\\r\\n]*$")
           - set(cache["patch_has_unsafe_target"], true) where cache["tool_is_patch"] == true and cache["patch_input"] != nil and IsMatch(cache["patch_input"], "(?im)^\\*\\*\\* (?:Add|Update|Delete) File:[[:space:]][^\\r\\n]*((^|[^a-z0-9])sk-[a-z0-9_-]{8,}|akia[a-z0-9]{16}|gh[pousr]_[a-z0-9]{20,}|(api[-_]?key|password|secret)[=:][^[:space:]]+|bearer[[:space:]]+[a-z0-9._=-]{8,}|[^[:space:]@]+@[^[:space:]@]+[.][a-z]{2,})[^\\r\\n]*$")
@@ -458,8 +524,12 @@ processors:
           - set(cache["source_event_id"], attributes["event.id"]) where IsString(attributes["event.id"]) and attributes["event.id"] != ""
           - set(cache["source_event_id"], attributes["event_id"]) where cache["source_event_id"] == nil and IsString(attributes["event_id"]) and attributes["event_id"] != ""
           - set(cache["source_event_id"], attributes["call_id"]) where cache["source_event_id"] == nil and IsString(attributes["call_id"]) and attributes["call_id"] != ""
+          - set(cache["source_event_id"], attributes["tool_use_id"]) where cache["source_event_id"] == nil and IsString(attributes["tool_use_id"]) and attributes["tool_use_id"] != ""
+          - set(cache["source_event_id"], attributes["request_id"]) where cache["source_event_id"] == nil and IsString(attributes["request_id"]) and attributes["request_id"] != ""
+          - set(cache["source_event_id"], attributes["request.id"]) where cache["source_event_id"] == nil and IsString(attributes["request.id"]) and attributes["request.id"] != ""
           - set(cache["source_event_id"], Concat([trace_id, span_id], "|")) where cache["source_event_id"] == nil and (trace_id != TraceID(0x00000000000000000000000000000000) or span_id != SpanID(0x0000000000000000))
-          - set(cache["safe"]["normalization_status"], "partial") where cache["source_event_id"] == nil
+          - set(cache["safe"]["event_id_basis"], "source_id") where cache["source_event_id"] != nil
+          - set(cache["safe"]["event_id_basis"], "derived") where cache["source_event_id"] == nil
           - set(cache["hash_session_id"], "")
           - set(cache["hash_session_id"], cache["safe"]["session_id"]) where cache["safe"]["session_id"] != nil
           - set(cache["event_id_seed"], Concat([cache["agent"], cache["hash_session_id"], cache["safe"]["source_event"], cache["source_event_id"]], "|")) where cache["source_event_id"] != nil
