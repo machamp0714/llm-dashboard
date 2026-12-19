@@ -1,7 +1,0 @@
-[mcp_servers.grafana]
-command = "uvx"
-args = ["mcp-grafana", "-t", "stdio", "--disable-write"]
-cwd = "/Users/ooidetatsuya/repo/claude-code-dashboard"
-env = { GRAFANA_URL = "http://127.0.0.1:3005", GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE = ".codex/grafana-token" }
-startup_timeout_sec = 60
-tool_timeout_sec = 60
