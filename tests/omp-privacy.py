@@ -73,7 +73,12 @@ def main(loki):
     now = time.time_ns() - 2 * 10**9
     save(now, LABELS, {'success': 'true'})
     verify_storage(now, LABELS, {'success': 'true'})
-    checks = [audit('clean', 0, '形式=0件、値=0件')]
+    for index, shard in enumerate(('0', '12'), start=1):
+        when = now - index * 10**7
+        labels = dict(LABELS, __stream_shard__=shard)
+        save(when, labels)
+        verify_storage(when, labels, {})
+    checks = [audit('clean with and without Loki stream shards', 0, '形式=0件、値=0件')]
 
     # Begin with a stream-label-only leak near the oldest end of the 30-day window.
     old = now - 30 * DAY_NS + 1800 * 10**9
@@ -96,6 +101,11 @@ def main(loki):
     save(now + 2 * 10**7, LABELS, metadata)
     verify_storage(now + 2 * 10**7, LABELS, metadata)
     checks.append(audit('structured metadata value', 1, '形式=2件、値=2件'))
+
+    labels = dict(LABELS, __stream_shard__='not-a-shard')
+    save(now + 3 * 10**7, labels)
+    verify_storage(now + 3 * 10**7, labels, {})
+    checks.append(audit('invalid stream shard value', 1, '形式=2件、値=3件'))
 
     failures = [failure for failure in checks if failure]
     check(not failures, '\n'.join(failures))

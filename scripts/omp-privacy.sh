@@ -84,6 +84,8 @@ dimension_rules=(
   'schema_version=2'
   "tool_category=$categories"
   'success=true|false'
+  # Loki's distributor formats zero-based shard numbers as decimal ints.
+  "__stream_shard__=0|$positive_int"
 )
 dimension_keys=()
 dimension_fields=()
